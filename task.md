@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-18
+> Last updated: 2026-12-19
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -81,6 +81,24 @@
 - [x] **告警历史与审计 diff UI**：仪表盘趋势与最近告警；告警历史页签；审计字段级 before/after；decK 导入前 dry-run 预览
 - [x] **测试**：覆盖 RBAC、预览 diff、增强环境同步、审计钩子、告警历史、调试代理 SSRF 防护、decK dry-run
 
+## Code Review Backlog (commit `982d26d` · 2026-12-19)
+
+> 专家评审总体评分：**7.5 / 10**。认可平台库优先 → 推 Kong → 失败回滚主路径、Kong Client 重试/结构化错误/路径转义、RBAC 清晰度以及产品体验（审计、告警历史、Diff 预览、服务详情页、结构化插件表单）。
+
+### High Priority（生产上线前重点加固）
+
+- [ ] **收紧 CORS 策略**：替换当前 `Access-Control-Allow-Origin: *` 全开配置，改为按环境变量配置白名单 Origin
+- [ ] **Kong Admin API 客户端认证**：为 Kong Admin API 请求增加认证支持（Token / Custom Header / Basic Auth，按集群或环境变量配置）
+- [ ] **加固删除类操作的回滚逻辑**：优化“先删平台库再删 Kong”在失败时的脆弱回滚（例如先软删/标记或先删 Kong 再提交平台库删除，避免回滚重建丢失关联数据）
+- [ ] **统一租户隔离中间件校验**：减少对调用方传参的隐式依赖，在中间件层统一解析并强制校验租户上下文与资源归属
+
+### Medium Priority（后续工程质量优化）
+
+- [ ] **统一错误处理风格**：规范 handler/service/repository 层的错误码、错误包装与响应结构
+- [ ] **进一步厘清配置版本与“保存即生效”语义**：在文档与交互上持续减少“版本快照”与“实时生效”的认知混淆
+- [ ] **均衡测试覆盖**：补齐薄弱模块（含边界条件、回滚路径、前后端联调场景）的自动化测试
+- [ ] **收敛前端租户/环境切换后的状态刷新**：统一全局上下文驱动的数据刷新机制，避免各页面刷新逻辑分散
+
 ## Future / P2 — 暂不实现
 
 - [ ] SSO / OIDC 登录
@@ -126,4 +144,4 @@
 
 ---
 
-**Next action**: Product & UX Polish P0/P1 is implemented. Remaining work is a live `docker compose up` smoke test, branch protection on `main`, and the v0.1.0 tag. SSO, approval workflows, dual-key grace periods, AI proxy/SSE presets, MCP, and commercialization stay under Future/P2.
+**Next action**: Product & UX Polish P0/P1 is implemented; expert Code Review backlog (commit `982d26d`, 7.5/10) is recorded above for pre-production hardening. Remaining work before `v0.1.0` includes a live `docker compose up` smoke test, branch protection on `main`, and addressing high-priority security hardening items (CORS allowlist, Kong Admin API auth, delete rollback safety, unified tenant middleware) before production launch.
