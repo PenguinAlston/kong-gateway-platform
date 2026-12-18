@@ -1,0 +1,95 @@
+# Product Feature Reprioritization (Based on User Value)
+
+## 1. Core Users and the Value Proposition
+
+| Role | Core need | Problem the product must solve |
+|------|----------|------------------|
+| **Platform administrator** | Unified control, security and compliance, and the ability to operate the platform | One platform manages many tenants, and configuration changes are controllable and auditable |
+| **Tenant administrator** | Self-service configuration, usage under their control, and transparent cost | Manage their own routes and policies without asking the platform team |
+| **Developer (caller)** | Fast integration, clear documentation, and problems they can investigate | Fewer pitfalls, and the ability to finish onboarding and troubleshooting on their own |
+| **Business owner** | Usage and cost are visible | Know where the money goes, and whether any of it is wasted |
+
+**One-line product positioning**:
+> An enterprise API gateway that can be configured self-service, supports multi-tenancy, and includes a developer experience.
+
+---
+
+## 2. Reprioritized Product Features
+
+### P0: Must have (determines whether the product can be used at all)
+
+| Feature | User value | Description |
+|------|----------|------|
+| Visual configuration of services / routes | Lowers the barrier to use | UI operations replace hand-written configuration |
+| Basic authentication (API Key + JWT) | Secure onboarding | Callers can obtain credentials quickly |
+| Multi-tenant isolation | Can be sold to more than one customer | Data and configuration do not interfere with each other |
+| Configuration publishing and rollback | Fit for production | Changes are traceable and can be reverted |
+| Basic rate limiting | Protects backends | Keeps them from being overwhelmed |
+| Developer portal (minimal) | Lowers the cost of integration | API documentation + online debugging + self-service key requests |
+| Usage statistics (by tenant/API) | Makes the product operable | Know who is calling, and how much |
+
+### P1: Should have (determines whether the product is good to use, and whether it can be sold)
+
+| Feature | User value | Description |
+|------|----------|------|
+| Quota management | Cost stays under control | Cap usage per tenant |
+| Operation audit | Compliance and accountability | It is obvious who changed what |
+| SSO / OIDC login | Enterprise customers always ask for it | Integrate with the identity system they already have |
+| Environment management (dev/staging/prod) | Lowers risk | Configuration can be isolated and verified |
+| Configuration import and export | Migration and backup | decK format is supported |
+| Alerting (basic) | Surfaces problems proactively | Notify on abnormal error rates and latency |
+| Tenant self-service management | Lowers the platform's operating cost | Tenant administrators can operate on their own |
+
+### P2: Nice to have (improves competitiveness and deal size)
+
+| Feature | User value | Description |
+|------|----------|------|
+| Approval workflow for configuration changes | Compliance for large enterprises | Important changes require approval |
+| Richer policies (IP control, request rewriting) | Fits more situations | Covers complex scenarios |
+| Cost analysis and optimization recommendations | Differentiation | Helps customers spend less |
+| Unified multi-cluster management | Mid-size and large customers | One console manages multiple Kong clusters |
+| Billing and bill export | Closes the commercial loop | Supports usage-based billing |
+| Advanced developer portal (SDKs, samples, version management) | A better developer experience | Raises caller satisfaction |
+
+---
+
+## 3. The Redefined MVP (what the first version must deliver)
+
+**MVP goal**: Let a tenant, within 30 minutes, "configure a route + obtain an API Key + call successfully + see usage".
+
+**The MVP must include**:
+1. UI configuration of services / routes
+2. API Key issuance and authentication
+3. Basic rate limiting
+4. Configuration publishing (including a simple rollback)
+5. Basic multi-tenant isolation
+6. A minimal developer portal (documentation + requesting a key)
+7. Basic usage statistics
+8. User login and permissions
+
+**The MVP explicitly excludes**:
+- Complex approval workflows
+- Billing and bills
+- Multiple clusters
+- Advanced policies
+- A complete monitoring and alerting system
+
+---
+
+## 4. Product Roadmap (delivered by value)
+
+| Phase | Theme | Core delivery | Target users |
+|------|------|----------|----------|
+| **MVP** | Usable | UI configuration + API Key + basic rate limiting + a minimal portal + usage | Platform administrators + developers |
+| **V1.1** | Easy to use | Quotas + audit + environment isolation + SSO | Tenant administrators + enterprise customers |
+| **V1.2** | Operable | Alerting + import/export + tenant self-service | Platform operations |
+| **V2.0** | Ready to commercialize | Billing data + approval workflow + cost analysis | Commercial customers |
+
+---
+
+## 5. Recommendations on Key Product Decisions
+
+1. **Build the developer portal first**, ahead of complex management features. Without an experience for callers, the gateway is only an internal tool.
+2. **Instrument usage statistics from day one**. Backfilling them later is painful.
+3. **Multi-tenancy is not finished once the technical isolation is in place**. It also needs the permissions and the UI for a tenant administrator to get things done on their own.
+4. **Keep the MVP small**. First close the loop of "configure → call → see the data".

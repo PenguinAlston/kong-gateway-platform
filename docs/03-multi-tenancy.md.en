@@ -1,0 +1,68 @@
+# Multi-Tenancy Detailed Design
+
+## 1. Goals
+
+- The management platform supports multi-tenancy, with data and configuration fully isolated
+- Each tenant has an independent gateway configuration space
+- Tenant administrators can manage their own tenant's resources on a self-service basis
+- Platform administrators can govern across tenants
+
+## 2. Tenant Model
+
+### 2.1 Tenant
+- id, name, code (unique identifier)
+- status (active/suspended/trial)
+- plan (Basic / Professional / Enterprise)
+- quota (route-count limit, QPS limit, plugin-count limit)
+- created_at, expires_at
+
+### 2.2 TenantUser
+- user_id, tenant_id, role (tenant_admin/tenant_user)
+- A user may belong to more than one tenant
+
+## 3. Isolation Strategy
+
+| Layer | Isolation method |
+|------|----------|
+| Data layer | Every business table carries tenant_id, and queries are always filtered by it |
+| Configuration layer | Each tenant's Service/Route/Plugin lives in an independent namespace |
+| Runtime | On the Kong side, distinguish tenants by route tags or a dedicated workspace (OSS has no workspaces; use a name prefix) |
+| Credential layer | API Keys / JWT secrets are issued in isolation, per tenant |
+
+## 4. Request Identification
+
+Three methods (they can be combined):
+1. **Domain**: `tenantA.gateway.example.com`
+2. **Path prefix**: `/t/tenantA/api/...`
+3. **Header**: `X-Tenant-ID: tenantA`
+
+Recommended: a dual mode of domain + header. Use the domain for browser access and the header for service-to-service calls.
+
+## 5. Quotas and Rate Limiting
+
+- A tenant-level QPS cap (Kong rate-limiting plugin + platform quota checks)
+- Resource-count caps (routes, plugins, credentials)
+- Over-limit policy: reject creation / alert / automatic scale-up request
+
+## 6. Permission Model
+
+| Role | Permissions |
+|------|------|
+| Platform administrator | Management of all tenants, users, plans, and clusters |
+| Tenant administrator | This tenant's configuration, users, keys, and usage visibility |
+| Tenant user | Read-only access to this tenant, plus limited configuration permissions |
+| Developer | Developer portal only: documentation, requesting a key, and viewing their own call volume |
+
+## 7. Tenant Lifecycle
+
+```
+Provision (trial/paid) → Configure → Use → Adjust quota → Suspend/Delete
+```
+- Suspend: configuration is retained, but traffic is rejected
+- Delete: soft delete, plus a data retention period (for example, 30 days), then physical cleanup
+
+## 8. Kong-Side Implementation Details
+
+- The OSS edition has no workspaces. Distinguish tenants with a **route name prefix**: `{tenant_code}-service-xxx`
+- Or run an independent Kong instance per tenant (suited to large customers, P2)
+- Inject a tenant_id tag into plugin configuration so that monitoring can aggregate by tenant

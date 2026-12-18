@@ -1,0 +1,233 @@
+# Enterprise API Gateway Product Architecture Design Document
+
+**Version**: V1.0  
+**Date**: 2026-12-19  
+**Based on**: Kong Gateway OSS
+
+---
+
+## 1. Document Overview
+
+### 1.1 Background
+Build an **independent, UI-configurable, multi-tenant** enterprise API gateway product around Kong Gateway. It can serve business systems such as Bisheng, and it can also be offered as a general-purpose gateway capability.
+
+### 1.2 Design Goals
+- UI-based configuration, to lower the barrier to use
+- Support for multi-tenancy, multiple users, and multiple environments
+- An independent product that can be reused across different business systems
+- Enterprise capabilities such as configuration publishing, rollback, and audit
+- Decoupled from Kong, interacting through standard interfaces
+
+### 1.3 Design Principles
+- **Separate the data plane from the control plane**: Kong handles traffic; the management platform handles configuration and governance
+- **Independently reusable**: not bound to any specific business system
+- **Declarative first**: support UI configuration, while remaining compatible with declarative tools such as decK
+- **Secure by default**: authentication, isolation, and audit are enabled by default
+
+---
+
+## 2. Overall Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                       Clients / Callers                        │
+└──────────────────────────────┬──────────────────────────────┘
+                               │ HTTPS
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│                    Kong Gateway (Data Plane)                  │
+│         Route · Auth · Rate Limit · Plugin · LB · Health         │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+          ┌────────────────────┼────────────────────┐
+          ▼                    ▼                    ▼
+   Bisheng Backend      Other Services       Custom Services
+          ▲
+          │ Admin API
+          │
+┌─────────────────────────────────────────────────────────────┐
+│           Gateway Manager (Control Plane · Standalone)           │
+│  ┌─────────────┐  ┌─────────────┐  ┌──────────────────┐    │
+│  │  Frontend    │  │  Backend     │  │    Platform DB    │    │
+│  │  (Console)   │◄─┤  (API Svc)   │◄─┤  PostgreSQL     │    │
+│  └─────────────┘  └──────┬──────┘  └──────────────────┘    │
+│                          │                                   │
+│               ┌──────────┼──────────┐                        │
+│               ▼          ▼          ▼                        │
+│          Config Ctr   Policy     Observe                         │
+│            Publish   Auth & RL    Audit                          │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Layered Responsibilities
+
+| Layer | Component | Responsibility | Built in-house |
+|------|------|------|----------|
+| Data plane | Kong Gateway | Traffic processing and plugin execution | No |
+| Control plane | Gateway management platform | Configuration, tenants, permissions, publishing, and audit | Yes |
+| Business layer | Bisheng and others | Business logic | No |
+| Observability layer | Monitoring / logs | Metrics, logs, and alerts | Partially in-house |
+
+---
+
+## 4. Core Module Design
+
+### 4.1 Management Frontend (Console)
+- Dashboard
+- Service / route / plugin management
+- Credential management (API Key, JWT)
+- Policy management (rate limiting, quotas, access control)
+- Tenant and user permission management
+- Environment management
+- Configuration versions and publishing
+- Audit logs
+- Monitoring and alert configuration
+
+### 4.2 Management Backend
+- User authentication and RBAC
+- Multi-tenant isolation
+- Kong Admin API adapter layer
+- Configuration version management (draft → publish → rollback)
+- Credential and policy management
+- Audit log service
+- Environment and cluster management
+
+### 4.3 Configuration Center
+- Support for drafts, versions, publishing, and rollback
+- Configuration change diffs
+- Export to decK / YAML
+- Multi-environment configuration isolation and synchronization
+
+### 4.4 Policy Center
+- Unified authentication policies (JWT, API Key, OAuth2, custom)
+- Rate limiting and quotas (by tenant, user, and API)
+- Access control (IP whitelists and blacklists)
+- Request/response rewrite rules
+
+### 4.5 Observability Center
+- Request volume, latency, and error-rate statistics
+- Audit logs (operator, time, and change content)
+- Alert rule configuration
+- Integration with Prometheus / logging systems
+
+---
+
+## 5. Multi-Tenancy Design
+
+| Dimension | Implementation |
+|------|----------|
+| Platform multi-tenancy | Management-platform data is isolated by `tenant_id` |
+| Configuration isolation | Each tenant has its own service, route, and plugin space |
+| Request identification | Domain name, path prefix, or header (`X-Tenant-ID`) |
+| Resource quotas | Limit the number of routes, plugins, QPS, and similar resources a tenant can create |
+| Permissions | A tenant administrator can manage only that tenant's resources |
+
+---
+
+## 6. Configuration Publish Flow
+
+```
+Edit config → Save draft → Create version → Publish to Kong → Record audit
+                                                   ↓
+                                           Supports rollback
+```
+
+- Configuration can be validated before publishing
+- Canary releases are supported (optional)
+- Publish records are traceable
+
+---
+
+## 7. Security and Authentication Design
+
+- The management platform itself: login + RBAC
+- Data-plane authentication: JWT, API Key, and OAuth2, extensible with custom plugins
+- Unified credential management: issuance, revocation, permission binding, and expiry control
+- Request propagation: after authentication succeeds, propagate user and tenant information to the backend through headers
+- Audit: record every configuration change and critical operation
+
+---
+
+## 8. Integration with Business Systems
+
+Using Bisheng as an example:
+
+| Integration item | Approach |
+|--------|------|
+| Routing | Kong forwards the configured paths to the Bisheng backend |
+| Authentication | The gateway authenticates centrally and propagates user information |
+| Tenant | Extract the tenant ID from the token/header and propagate it |
+| Rate limiting | Rate-limit by tenant/user at the gateway layer |
+| Logs | The gateway collects access logs centrally |
+
+Business systems should require as little modification as possible, and should rely mainly on header propagation.
+
+---
+
+## 9. Technology Choices
+
+| Component | Recommended technology |
+|------|----------|
+| Management backend | Go or Java |
+| Management frontend | React + Ant Design, or Vue 3 + Element Plus |
+| Database | PostgreSQL (platform database + Kong database) |
+| Cache | Redis (optional) |
+| Integration with Kong | Admin API |
+| Monitoring | Prometheus + Grafana |
+| Deployment | Docker Compose (to start) → Kubernetes |
+
+---
+
+## 10. Deployment Architecture (Initial Version)
+
+```
+docker-compose
+├── kong                  # Data plane
+├── kong-database         # Kong config database
+├── gateway-manager-backend
+├── gateway-manager-frontend
+├── manager-database      # Platform database
+└── redis (optional)
+```
+
+Kubernetes deployment and multi-cluster management will be supported later.
+
+---
+
+## 11. Feature Coverage List
+
+| Feature | Priority | Description |
+|------|--------|------|
+| Service/route/plugin management | P0 | Baseline capability |
+| Multi-tenancy | P0 | Core requirement |
+| Configuration publishing and rollback | P0 | Required for production |
+| API Key / credential management | P0 | Essential for multi-tenancy |
+| Rate limiting and quotas | P0 | Enterprise scenarios |
+| Operation audit | P0 | Required for compliance |
+| Environment management | P1 | Required for an independent product |
+| Health checks and circuit-breaker configuration | P1 | Stability |
+| Configuration import and export | P1 | Migration and GitOps |
+| Monitoring and alerting | P1 | Observability |
+| Developer portal | P2 | Later expansion |
+| Billing statistics | P2 | Commercial expansion |
+
+---
+
+## 12. Evolution Roadmap
+
+| Phase | Goal |
+|------|------|
+| Phase 1 (MVP) | Basic routing, plugins, multi-tenancy, UI configuration, and simple publishing |
+| Phase 2 | Configuration versions and rollback, API Keys, quotas, and audit |
+| Phase 3 | Environment management, monitoring and alerting, import and export |
+| Phase 4 | Developer portal, multi-cluster, and advanced policies |
+
+---
+
+## 13. Summary
+
+This architecture uses Kong as the data plane and a purpose-built management platform as the control plane, decoupled through the Admin API. As an independent product, the management platform provides enterprise capabilities such as multi-tenancy, UI configuration, publishing and rollback, and audit, and it can serve Bisheng and other business systems.
+
+Core principle: **Kong handles traffic; the management platform handles configuration and governance.**

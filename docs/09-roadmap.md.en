@@ -1,0 +1,57 @@
+# Evolution Roadmap
+
+## Phase 1: MVP (4-6 weeks)
+
+**Goal**: Close the loop of "configure → call → see the data"
+
+- [x] Project initialization and docs
+- [ ] Management backend skeleton (Go + Gin + PostgreSQL)
+- [ ] Management frontend skeleton (React + Ant Design)
+- [ ] Service / route CRUD + push through the Kong Admin API
+- [ ] API Key issuance and key-auth plugin integration
+- [ ] Basic rate limiting (rate-limiting)
+- [ ] Multi-tenant data isolation (tenant_id)
+- [ ] Simple publishing (no versions; push directly)
+- [ ] User login + basic RBAC
+- [ ] A minimal developer portal (static documentation + a request-a-key form)
+- [ ] Basic usage statistics (Redis counters + simple charts)
+- [ ] One-command startup with Docker Compose
+
+**Out of scope**: version rollback, quotas, audit, SSO, environment management, and alerting
+
+## Phase 2: V1.1 (4-6 weeks)
+
+- [ ] Configuration version management (draft → version → publish → rollback)
+- [ ] Quota management (Redis counters + an over-limit policy)
+- [ ] Operation audit (a full record + a query UI)
+- [ ] Environment management (dev/staging/prod isolation)
+- [ ] SSO / OIDC integration
+- [ ] Credential rotation and expiry cleanup
+- [ ] Policy center (IP control, request rewriting)
+- [ ] A tenant self-service management UI
+
+## Phase 3: V1.2 (4-6 weeks)
+
+- [ ] Monitoring and alerting (Prometheus + Grafana + alert rules)
+- [ ] Configuration import and export (decK)
+- [ ] Health-check and circuit-breaker configuration
+- [ ] Log correlation (request_id end to end)
+- [ ] Tenant lifecycle management (provision / suspend / delete flow)
+- [ ] Help documentation and an integration guide
+
+## Phase 4: V2.0 (6-8 weeks)
+
+- [ ] Developer portal enhancements (SDKs, online debugging, version management)
+- [ ] Billing data and bill export
+- [ ] An approval workflow for configuration changes
+- [ ] Cost analysis and optimization recommendations
+- [ ] Unified management of multiple clusters
+- [ ] Kubernetes / Helm deployment support
+- [ ] A high-availability design document
+
+## Risks and Dependencies
+
+- Kong OSS has no workspaces. Runtime isolation for multi-tenancy depends on a name-prefix scheme, and the complexity is higher than expected
+- "Online debugging" in the developer portal has to deal with CORS and credential security
+- Accurate quota accounting under high concurrency needs a Redis performance load test
+- How fluent the team is with Go and React directly affects the Phase 1 schedule

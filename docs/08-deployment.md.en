@@ -1,0 +1,113 @@
+# Deployment and Technology Choices Detailed Design
+
+## 1. Technology Choices
+
+| Component | Choice | Rationale |
+|------|------|------|
+| Management backend | Go (Gin) or Java (Spring Boot) | Prefer what the team already knows; Go is lighter and fits the services around a gateway |
+| Management frontend | React + Ant Design | A mature ecosystem, and high productivity for enterprise admin UIs |
+| Platform database | PostgreSQL 15+ | Reliable, strong JSON support, and the same technology stack as Kong |
+| Kong database | PostgreSQL (a separate instance, or a different database on the same instance) | Kong's official recommendation |
+| Cache | Redis 7+ | Quota counters, sessions, and rate-limiting support |
+| Monitoring | Prometheus + Grafana | Natively supported by Kong |
+| Logs | Loki or ELK | Follow the stack the team already runs |
+| Deployment | Docker Compose → K8s | Simple to start with, and straightforward to migrate later |
+
+## 2. Initial Docker Compose Setup
+
+```yaml
+version: '3.8'
+services:
+  kong-db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: kong
+      POSTGRES_USER: kong
+      POSTGRES_PASSWORD: kong
+    volumes: [kong-db-data:/var/lib/postgresql/data]
+
+  kong:
+    image: kong:3.9
+    depends_on: [kong-db]
+    environment:
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: kong-db
+      KONG_PG_USER: kong
+      KONG_PG_PASSWORD: kong
+    ports: ['8000:8000', '8443:8443', '8001:8001']
+
+  manager-db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: gateway_manager
+      POSTGRES_USER: manager
+      POSTGRES_PASSWORD: manager
+    volumes: [manager-db-data:/var/lib/postgresql/data]
+
+  manager-backend:
+    build: ./backend
+    depends_on: [manager-db, kong, redis]
+    ports: ['8080:8080']
+    environment:
+      DATABASE_URL: postgres://manager:manager@manager-db/gateway_manager
+      KONG_ADMIN_URL: http://kong:8001
+      REDIS_URL: redis://redis:6379
+
+  manager-frontend:
+    build: ./frontend
+    ports: ['3000:80']
+
+  redis:
+    image: redis:7
+
+volumes:
+  kong-db-data:
+  manager-db-data:
+```
+
+## 3. Backend Project Structure (Go Example)
+
+```
+backend/
+├── cmd/server/main.go
+├── internal/
+│   ├── config/        # Configuration loading
+│   ├── model/         # Data models
+│   ├── repository/    # Data access
+│   ├── service/       # Business logic
+│   ├── handler/       # HTTP interfaces
+│   ├── kong/          # Kong Admin API client
+│   ├── middleware/    # Authentication, authorization, and audit middleware
+│   └── worker/        # Background jobs (quota reset, expiry cleanup, drift detection)
+├── migrations/        # Database migrations
+├── Dockerfile
+└── go.mod
+```
+
+## 4. Database Migrations
+
+- Use golang-migrate or goose
+- Keep migration files under version control
+- Run them automatically in CI
+
+## 5. Environment Plan
+
+| Environment | Purpose |
+|------|------|
+| dev | Development and debugging |
+| staging | Pre-production verification |
+| prod | Production |
+
+- Each environment gets its own docker-compose stack, or its own Kubernetes namespace
+- Distinguish configuration with environment variables; do not hardcode it
+
+## 6. CI/CD
+
+- GitHub Actions: lint → test → build → push the image
+- Deployment: manual approval, or automatic (automatic for staging, approval required for prod)
+
+## 7. Later Migration to Kubernetes
+
+- Kong Ingress Controller or Kong Gateway Operator
+- Deploy the management platform as a Deployment + Service
+- Package it with a Helm chart
