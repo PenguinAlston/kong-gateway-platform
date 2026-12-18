@@ -100,7 +100,12 @@ func (s *GatewayService) SetRouteRateLimit(ctx context.Context, routeID, callerT
 	if err != nil {
 		return err
 	}
-	return s.ensureRoutePlugin(ctx, rt, "rate-limiting", string(raw))
+	if err := s.ensureRoutePlugin(ctx, rt, "rate-limiting", string(raw)); err != nil {
+		return err
+	}
+	return recordChange(ctx, s.auditor, "route.rate_limit", "route", rt.ID, rt.TenantID, nil, map[string]any{
+		"second": second, "minute": minute,
+	})
 }
 
 func (s *GatewayService) ensureRoutePlugin(ctx context.Context, rt *model.Route, pluginName, configJSON string) error {

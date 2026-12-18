@@ -17,10 +17,15 @@ import (
 type AuthService struct {
 	userRepo  *repository.UserRepo
 	jwtSecret string
+	auditor   Auditor
 }
 
 func NewAuthService(userRepo *repository.UserRepo, secret string) *AuthService {
 	return &AuthService{userRepo: userRepo, jwtSecret: secret}
+}
+
+func (s *AuthService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
 }
 
 type LoginRequest struct {
@@ -105,6 +110,9 @@ func (s *AuthService) CreateUser(ctx context.Context, username, password, role s
 		Username: username, PasswordHash: hash, Role: role, TenantID: tenantID, Status: "active",
 	}
 	if err := s.userRepo.Create(ctx, user); err != nil {
+		return nil, err
+	}
+	if err := recordChange(ctx, s.auditor, "user.create", "user", user.ID, *tenantID, nil, user); err != nil {
 		return nil, err
 	}
 	return user, nil

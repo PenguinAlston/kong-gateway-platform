@@ -62,7 +62,7 @@ func CreateTenant(tenants *service.TenantService, auth *service.AuthService) gin
 			Name: req.Name, Code: req.Code, Plan: req.Plan,
 			QuotaRoutes: req.QuotaRoutes, QuotaQPS: req.QuotaQPS, Status: "active",
 		}
-		if err := tenants.Create(c.Request.Context(), t); err != nil {
+		if err := tenants.Create(requestContext(c), t); err != nil {
 			writeError(c, err)
 			return
 		}

@@ -95,6 +95,104 @@ const alertSelect = `
 	SELECT id, tenant_id, name, metric, threshold, window_minutes, webhook_url, enabled, created_at, updated_at
 	FROM alert_rules`
 
+func (r *AlertRepo) InsertEvent(ctx context.Context, event *model.AlertEvent) error {
+	if event.ID == "" {
+		event.ID = uuid.NewString()
+	}
+	if event.FiredAt.IsZero() {
+		event.FiredAt = time.Now().UTC()
+	}
+	if event.Status == "" {
+		event.Status = "firing"
+	}
+	_, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO alert_events (id, rule_id, tenant_id, rule_name, metric, threshold, value, status, message, fired_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		event.ID, nullable(event.RuleID), event.TenantID, event.RuleName, event.Metric, event.Threshold, event.Value, event.Status, event.Message, event.FiredAt)
+	return err
+}
+
+func (r *AlertRepo) ListEvents(ctx context.Context, tenantID string, limit, offset int) ([]model.AlertEvent, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int
+	if err := r.db.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM alert_events WHERE ($1 = '' OR tenant_id = $1)`, tenantID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.db.Pool.Query(ctx, alertEventSelect+`
+		WHERE ($1 = '' OR tenant_id = $1)
+		ORDER BY fired_at DESC
+		LIMIT $2 OFFSET $3`, tenantID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	list, err := collectEvents(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+func (r *AlertRepo) RecentEvents(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.AlertEvent, int, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	var total int
+	if err := r.db.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM alert_events
+		WHERE ($1 = '' OR tenant_id = $1) AND fired_at >= $2`, tenantID, since).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.db.Pool.Query(ctx, alertEventSelect+`
+		WHERE ($1 = '' OR tenant_id = $1) AND fired_at >= $2
+		ORDER BY fired_at DESC
+		LIMIT $3`, tenantID, since, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	list, err := collectEvents(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+func (r *AlertRepo) FiredSince(ctx context.Context, ruleID string, since time.Time) (bool, error) {
+	var fired bool
+	err := r.db.Pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM alert_events WHERE rule_id = $1 AND fired_at >= $2)`, ruleID, since).Scan(&fired)
+	return fired, err
+}
+
+const alertEventSelect = `
+	SELECT id, COALESCE(rule_id, ''), tenant_id, rule_name, metric, threshold, value, status, message, fired_at
+	FROM alert_events`
+
+func collectEvents(rows pgx.Rows) ([]model.AlertEvent, error) {
+	list := make([]model.AlertEvent, 0)
+	for rows.Next() {
+		var event model.AlertEvent
+		if err := rows.Scan(&event.ID, &event.RuleID, &event.TenantID, &event.RuleName, &event.Metric, &event.Threshold, &event.Value, &event.Status, &event.Message, &event.FiredAt); err != nil {
+			return nil, err
+		}
+		list = append(list, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 func scanAlert(row rowScanner) (*model.AlertRule, error) {
 	var rule model.AlertRule
 	if err := row.Scan(&rule.ID, &rule.TenantID, &rule.Name, &rule.Metric, &rule.Threshold, &rule.WindowMinutes, &rule.WebhookURL, &rule.Enabled, &rule.CreatedAt, &rule.UpdatedAt); err != nil {

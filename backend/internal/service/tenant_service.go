@@ -9,15 +9,23 @@ import (
 )
 
 type TenantService struct {
-	repo *repository.TenantRepo
+	repo    *repository.TenantRepo
+	auditor Auditor
 }
 
 func NewTenantService(repo *repository.TenantRepo) *TenantService {
 	return &TenantService{repo: repo}
 }
 
+func (s *TenantService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
+}
+
 func (s *TenantService) Create(ctx context.Context, t *model.Tenant) error {
-	return s.repo.Create(ctx, t)
+	if err := s.repo.Create(ctx, t); err != nil {
+		return err
+	}
+	return recordChange(ctx, s.auditor, "tenant.create", "tenant", t.ID, t.ID, nil, t)
 }
 
 func (s *TenantService) List(ctx context.Context) ([]model.Tenant, error) {
@@ -36,8 +44,19 @@ func (s *TenantService) UpdateQuota(ctx context.Context, id string, routes, qps 
 	if routes < 0 || qps < 0 {
 		return nil, fmt.Errorf("%w: quotas must be zero or positive", ErrInvalid)
 	}
+	prev, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.repo.UpdateQuota(ctx, id, routes, qps); err != nil {
 		return nil, err
 	}
-	return s.repo.GetByID(ctx, id)
+	next, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := recordChange(ctx, s.auditor, "tenant.quota", "tenant", id, id, prev, next); err != nil {
+		return nil, err
+	}
+	return next, nil
 }
