@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
@@ -223,6 +224,29 @@ func ListEnvironments(gateway *service.GatewayService) gin.HandlerFunc {
 	}
 }
 
+func PreviewSync(gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		req, ok := bindSyncRequest(c)
+		if !ok {
+			return
+		}
+		if tenantID == "" {
+			tenantID = req.TenantID
+		}
+		diff, err := gateway.PreviewSync(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, diff)
+	}
+}
+
 func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)
@@ -230,24 +254,36 @@ func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		var req struct {
-			TenantID string `json:"tenant_id"`
-			From     string `json:"from"`
-			To       string `json:"to"`
-		}
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		req, ok := bindSyncRequest(c)
+		if !ok {
 			return
 		}
 		if tenantID == "" {
 			tenantID = req.TenantID
 		}
-		if err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To); err != nil {
+		diff, err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
+		if err != nil {
 			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To})
+		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To, "diff": diff})
 	}
+}
+
+type syncBody struct {
+	TenantID          string                   `json:"tenant_id"`
+	From              string                   `json:"from"`
+	To                string                   `json:"to"`
+	UpstreamOverrides []model.UpstreamOverride `json:"upstream_overrides"`
+}
+
+func bindSyncRequest(c *gin.Context) (syncBody, bool) {
+	var req syncBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return syncBody{}, false
+	}
+	return req, true
 }
 
 func ExportConfig(config *service.ConfigService) gin.HandlerFunc {
@@ -277,6 +313,7 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 			TenantID    string `json:"tenant_id"`
 			Environment string `json:"environment"`
 			YAML        string `json:"yaml"`
+			DryRun      bool   `json:"dry_run"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -284,6 +321,19 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 		}
 		if tenantID == "" {
 			tenantID = req.TenantID
+		}
+		dryRun := req.DryRun || c.Query("dry_run") == "true" || c.Query("dry_run") == "1"
+		if dryRun {
+			plan, err := config.PreviewImport(requestContext(c), tenantID, req.Environment, req.YAML)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, plan)
+			return
+		}
+		if !middleware.AllowWrite(c) {
+			return
 		}
 		if err := config.ImportYAML(requestContext(c), tenantID, req.Environment, req.YAML); err != nil {
 			writeError(c, err)

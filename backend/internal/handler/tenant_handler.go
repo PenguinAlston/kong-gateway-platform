@@ -3,13 +3,23 @@ package handler
 import (
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
-	"github.com/gin-gonic/gin"
 )
 
 func ListTenants(s *service.TenantService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if stringFrom(c, "role") == "platform_admin" {
+			list, err := s.List(c.Request.Context())
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, list)
+			return
+		}
 		tenantID, _, err := caller(c)
 		if err != nil {
 			writeError(c, err)

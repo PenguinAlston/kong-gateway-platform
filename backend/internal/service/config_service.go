@@ -40,6 +40,69 @@ func (s *ConfigService) List(ctx context.Context, tenantID, env string) ([]model
 	return s.configs.List(ctx, tenantID, env)
 }
 
+func (s *ConfigService) PreviewPublish(ctx context.Context, tenantID, env string) (model.PreviewDiff, error) {
+	if tenantID == "" {
+		return model.PreviewDiff{}, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(env)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	current, err := s.gateway.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	previous, err := s.latestPublished(ctx, tenantID, env)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	return DiffCatalog(previous, current)
+}
+
+func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versionID string) (model.PreviewDiff, error) {
+	target, err := s.configs.Get(ctx, versionID)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	if err := authorize(target.TenantID, callerTenant); err != nil {
+		return model.PreviewDiff{}, err
+	}
+	var desired model.Snapshot
+	if err := json.Unmarshal([]byte(target.ConfigSnapshot), &desired); err != nil {
+		return model.PreviewDiff{}, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
+	}
+	current, err := s.gateway.Snapshot(ctx, target.TenantID, target.Environment)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	return DiffCatalog(&current, desired)
+}
+
+func (s *ConfigService) latestPublished(ctx context.Context, tenantID, env string) (*model.Snapshot, error) {
+	list, err := s.configs.List(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	var best *model.ConfigVersion
+	for i := range list {
+		if list[i].Status != "published" {
+			continue
+		}
+		if best == nil || list[i].VersionNumber > best.VersionNumber {
+			copy := list[i]
+			best = &copy
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	var snap model.Snapshot
+	if err := json.Unmarshal([]byte(best.ConfigSnapshot), &snap); err != nil {
+		return nil, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
+	}
+	return &snap, nil
+}
+
 func (s *ConfigService) Get(ctx context.Context, id, callerTenant string) (*model.ConfigVersion, error) {
 	version, err := s.configs.Get(ctx, id)
 	if err != nil {

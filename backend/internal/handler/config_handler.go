@@ -40,6 +40,59 @@ func GetConfigVersion(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func PreviewPublish(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Environment string `json:"environment"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if req.Environment == "" {
+			req.Environment = c.Query("environment")
+		}
+		diff, err := s.PreviewPublish(requestContext(c), tenantID, req.Environment)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, diff)
+	}
+}
+
+func PreviewRollback(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			VersionID string `json:"version_id"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if req.VersionID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "version_id is required"})
+			return
+		}
+		diff, err := s.PreviewRollback(requestContext(c), tenantID, req.VersionID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, diff)
+	}
+}
+
 func PublishConfig(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, userID, err := caller(c)
