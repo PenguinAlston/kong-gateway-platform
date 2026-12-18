@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Table, Button, Modal, Form, Input, Space, Popconfirm, message, Tag, Typography } from 'antd'
+import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
-import { credentials } from '../api/client'
+import { credentials, errorMessage } from '../api/client'
 
 const { Paragraph } = Typography
 
@@ -9,61 +9,98 @@ export default function CredentialsPage() {
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
-  const [newKey, setNewKey] = useState(null)
+  const [issued, setIssued] = useState(null)
   const [form] = Form.useForm()
 
   const load = () => {
     setLoading(true)
-    credentials.list().then(setList).catch(() => {}).finally(() => setLoading(false))
+    credentials.list()
+      .then((rows) => setList(rows || []))
+      .catch((err) => message.error(errorMessage(err, '加载失败')))
+      .finally(() => setLoading(false))
   }
   useEffect(load, [])
 
   const onCreate = async (values) => {
     try {
       const res = await credentials.create(values)
-      setNewKey(res.api_key)
-      message.success('创建成功'); form.resetFields(); load()
+      setIssued(res)
+      message.success('签发成功')
+      form.resetFields()
+      load()
     } catch (err) {
-      message.error(err?.response?.data?.error || '创建失败')
+      message.error(errorMessage(err, '签发失败'))
     }
   }
 
   const onRevoke = async (id) => {
-    try { await credentials.revoke(id); message.success('已吊销'); load() } catch (err) { message.error(err?.response?.data?.error || '吊销失败') }
+    try {
+      await credentials.revoke(id)
+      message.success('已吊销')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '吊销失败'))
+    }
   }
 
-  const columns = [
-    { title: '名称', dataIndex: 'name' },
-    { title: '类型', dataIndex: 'type', width: 90 },
-    { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={v === 'active' ? 'green' : 'default'}> {v} </Tag> },
-    { title: '创建时间', dataIndex: 'created_at' },
-    { title: '操作', width: 100, render: (_, r) => r.status === 'active' ? (
-      <Popconfirm title="确认吊销？" onConfirm={() => onRevoke(r.id)}><Button type="link" danger size="small">吊销</Button></Popconfirm>
-    ) : '-' },
-  ]
+  const onRotate = async (id) => {
+    try {
+      const res = await credentials.rotate(id)
+      setIssued(res)
+      setOpen(true)
+      message.success('已轮换')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '轮换失败'))
+    }
+  }
 
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setNewKey(null); setOpen(true) }}>签发 API Key</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setIssued(null); setOpen(true) }}>签发凭证</Button>
       </Space>
-      <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={list}
+        size="middle"
+        columns={[
+          { title: '名称', dataIndex: 'name' },
+          { title: '类型', dataIndex: 'type', width: 100 },
+          { title: '前缀', dataIndex: 'key_prefix' },
+          { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
+          { title: '创建时间', dataIndex: 'created_at' },
+          { title: '操作', width: 160, render: (_, row) => row.status === 'active' ? (
+            <Space>
+              <Button type="link" size="small" onClick={() => onRotate(row.id)}>轮换</Button>
+              <Popconfirm title="确认吊销？" onConfirm={() => onRevoke(row.id)}>
+                <Button type="link" danger size="small">吊销</Button>
+              </Popconfirm>
+            </Space>
+          ) : '-' },
+        ]}
+      />
       <Modal
-        title="签发 API Key"
+        title={issued ? '请保存凭证' : '签发凭证'}
         open={open}
         destroyOnClose
-        okText={newKey ? '关闭' : '签发'}
+        okText={issued ? '关闭' : '签发'}
         onCancel={() => setOpen(false)}
-        onOk={() => { if (newKey) { setOpen(false); return } form.submit() }}
+        onOk={() => { if (issued) { setOpen(false); return } form.submit() }}
       >
-        {newKey ? (
+        {issued ? (
           <div>
-            <Paragraph copyable strong> {newKey} </Paragraph>
-            <p style={{ color: '#999' }} >请立即复制保存，关闭后无法再次查看完整密钥。</p>
+            {issued.key && <Paragraph copyable>Issuer: {issued.key}</Paragraph>}
+            <Paragraph copyable strong>{issued.secret}</Paragraph>
+            <p style={{ color: '#999' }}>关闭后无法再次查看完整密钥。</p>
           </div>
         ) : (
-          <Form form={form} layout="vertical" onFinish={onCreate}>
-            <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input placeholder="如生产环境调用方" /></Form.Item>
+          <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ type: 'api_key' }}>
+            <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+            <Form.Item name="type" label="类型">
+              <Select options={[{ value: 'api_key', label: 'API Key' }, { value: 'jwt', label: 'JWT' }]} />
+            </Form.Item>
           </Form>
         )}
       </Modal>

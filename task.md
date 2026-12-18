@@ -52,6 +52,7 @@
 - [x] Config import/export in decK format
 - [x] Basic alerting: error-rate and latency thresholds → webhook notification
 - [x] Tenant self-service: tenant admin can manage own routes/keys/users without platform admin
+- [x] Console pages: Login, Dashboard, Tenants, Services, Routes, Plugins, Credentials, Quotas, Config Versions, Audit Logs, Alerts
 - [ ] **MCP gateway (P1, not core)**: wrap existing REST APIs as MCP tools via OpenAPI mapping; register MCP servers as Kong services with auth + rate limiting. Deferred until API gateway core is stable.
 
 ## P2 — Commercialization (later)
@@ -72,7 +73,7 @@
 - [x] GitHub Actions CI workflow (Go + npm + docker dry-run)
 - [x] P0 compile and frontend build blockers cleared (`handler.Dashboard`, `form.submit()`, icon imports, JSX tags)
 - [ ] Add branch protection on `main` (require CI pass)
-- [ ] Add CODEOWNERS
+- [x] Add CODEOWNERS
 - [ ] Tag v0.1.0 once CI is green and smoke test passes
 
 ## Open Questions
@@ -85,4 +86,4 @@
 
 ---
 
-**Next action**: apply platform migrations on startup, then finish Kong sync, tenant isolation, and the P1 console.
+**Next action**: open the pull request, wait for GitHub Actions, then tag v0.1.0 after a live `docker compose up` smoke test. Branch protection on `main` still needs a repository admin.
