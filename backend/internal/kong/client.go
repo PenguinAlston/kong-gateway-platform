@@ -3,6 +3,7 @@ package kong
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,34 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("kong %s %s: status %d: %s", e.Method, e.Path, e.Status, e.Body)
 }
 
+// NotFound reports whether err is a Kong Admin API 404.
+func NotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
+}
+
+// Auth holds optional Kong Admin API credentials. Empty fields keep local unauthenticated Kong working.
+type Auth struct {
+	Token        string
+	Username     string
+	Password     string
+	APIKey       string
+	APIKeyHeader string
+}
+
+func (a Auth) secrets() []string {
+	out := make([]string, 0, 4)
+	for _, value := range []string{a.Token, a.Password, a.APIKey} {
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	if a.Username != "" && a.Password != "" {
+		out = append(out, base64.StdEncoding.EncodeToString([]byte(a.Username+":"+a.Password)))
+	}
+	return out
+}
+
 // Retryable reports whether the status is worth another attempt.
 func (e *APIError) Retryable() bool {
 	switch e.Status {
@@ -41,14 +70,23 @@ type Client struct {
 	httpClient *http.Client
 	retries    int
 	backoff    time.Duration
+	auth       Auth
 }
 
 func NewClient(baseURL string) *Client {
+	return NewAuthenticatedClient(baseURL, Auth{})
+}
+
+func NewAuthenticatedClient(baseURL string, auth Auth) *Client {
+	if auth.APIKeyHeader == "" {
+		auth.APIKeyHeader = "apikey"
+	}
 	return &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{Timeout: 10 * time.Second},
 		retries:    3,
 		backoff:    100 * time.Millisecond,
+		auth:       auth,
 	}
 }
 
@@ -293,9 +331,10 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 	if len(payload) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	c.applyAuth(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("kong request failed: %s", c.redact(err.Error()))
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
@@ -307,7 +346,10 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 		return err
 	}
 	if resp.StatusCode >= 300 {
-		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Body: string(respBody)}
+		if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Body: c.redact(string(respBody))}
 	}
 	if out == nil || len(bytes.TrimSpace(respBody)) == 0 {
 		return nil
@@ -316,4 +358,33 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 		return fmt.Errorf("decode kong response: %w", err)
 	}
 	return nil
+}
+
+func (c *Client) applyAuth(req *http.Request) {
+	if c.auth.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.auth.Token)
+	} else if c.auth.Username != "" && c.auth.Password != "" {
+		req.SetBasicAuth(c.auth.Username, c.auth.Password)
+	}
+	if c.auth.APIKey != "" {
+		header := c.auth.APIKeyHeader
+		if header == "" {
+			header = "apikey"
+		}
+		req.Header.Set(header, c.auth.APIKey)
+	}
+}
+
+func (c *Client) redact(value string) string {
+	if value == "" {
+		return value
+	}
+	out := value
+	for _, secret := range c.auth.secrets() {
+		if secret == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, secret, "[redacted]")
+	}
+	return out
 }

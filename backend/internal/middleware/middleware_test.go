@@ -92,6 +92,10 @@ func TestRequireWriter(t *testing.T) {
 			r := gin.New()
 			r.Use(func(c *gin.Context) {
 				c.Set("role", tt.role)
+				if tt.role == "tenant_admin" {
+					c.Set("tenant_id", "tenant-1")
+					c.Set("active_tenant_id", "tenant-1")
+				}
 				c.Next()
 			})
 			r.POST("/services", RequireWriter(), func(c *gin.Context) {
@@ -111,6 +115,108 @@ func TestRequireWriter(t *testing.T) {
 				t.Fatalf("status = %d body %s, want %d", rec.Code, rec.Body.String(), tt.want)
 			}
 		})
+	}
+}
+
+func TestCORSAllowlist(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(CORS([]string{"http://localhost:5173"}))
+	r.GET("/healthz", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	allowed := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	allowed.Header.Set("Origin", "http://localhost:5173")
+	allowedRec := httptest.NewRecorder()
+	r.ServeHTTP(allowedRec, allowed)
+	if allowedRec.Code != http.StatusOK {
+		t.Fatalf("allowed status = %d", allowedRec.Code)
+	}
+	if got := allowedRec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
+		t.Fatalf("allow origin = %q", got)
+	}
+	if got := allowedRec.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("vary = %q", got)
+	}
+
+	denied := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	denied.Header.Set("Origin", "https://evil.example")
+	deniedRec := httptest.NewRecorder()
+	r.ServeHTTP(deniedRec, denied)
+	if deniedRec.Code != http.StatusForbidden {
+		t.Fatalf("denied status = %d body %s", deniedRec.Code, deniedRec.Body.String())
+	}
+	if deniedRec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("disallowed origin must not receive ACAO")
+	}
+
+	preflight := httptest.NewRequest(http.MethodOptions, "/healthz", nil)
+	preflight.Header.Set("Origin", "http://localhost:5173")
+	preflightRec := httptest.NewRecorder()
+	r.ServeHTTP(preflightRec, preflight)
+	if preflightRec.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d", preflightRec.Code)
+	}
+}
+
+func TestTenantScopeRejectsForgedTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("tenant_id", "tenant-1")
+		c.Next()
+	})
+	r.Use(TenantScope())
+	r.GET("/services", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"tenant": ActiveTenant(c)})
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/services", nil)
+	req.Header.Set("X-Tenant-ID", "tenant-2")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+
+	okReq := httptest.NewRequest(http.MethodGet, "/services", nil)
+	okReq.Header.Set("X-Tenant-ID", "tenant-1")
+	okRec := httptest.NewRecorder()
+	r.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("matched tenant status = %d", okRec.Code)
+	}
+	if !strings.Contains(okRec.Body.String(), "tenant-1") {
+		t.Fatalf("body = %s", okRec.Body.String())
+	}
+}
+
+func TestTenantScopePlatformAdminRequiresConsistentSelection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("role", "platform_admin")
+		c.Next()
+	})
+	r.Use(TenantScope())
+	r.GET("/services", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"tenant": ActiveTenant(c)})
+	})
+
+	mismatch := httptest.NewRequest(http.MethodGet, "/services?tenant_id=tenant-2", nil)
+	mismatch.Header.Set("X-Tenant-ID", "tenant-1")
+	mismatchRec := httptest.NewRecorder()
+	r.ServeHTTP(mismatchRec, mismatch)
+	if mismatchRec.Code != http.StatusBadRequest {
+		t.Fatalf("mismatch status = %d", mismatchRec.Code)
+	}
+
+	selected := httptest.NewRequest(http.MethodGet, "/services", nil)
+	selected.Header.Set("X-Tenant-ID", "tenant-9")
+	selectedRec := httptest.NewRecorder()
+	r.ServeHTTP(selectedRec, selected)
+	if selectedRec.Code != http.StatusOK || !strings.Contains(selectedRec.Body.String(), "tenant-9") {
+		t.Fatalf("selected body = %s status %d", selectedRec.Body.String(), selectedRec.Code)
 	}
 }
 
