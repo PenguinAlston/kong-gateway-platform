@@ -16,6 +16,7 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/handler"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/migrate"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
@@ -29,8 +30,22 @@ func main() {
 	}
 	defer db.Close()
 
-	redisClient := repository.NewRedis(cfg.RedisURL)
-	defer redisClient.Close()
+	if err := migrate.Apply(context.Background(), db); err != nil {
+		log.Fatal("failed to apply migrations: ", err)
+	}
+	if err := migrate.SeedCluster(context.Background(), db, cfg.KongAdminURL); err != nil {
+		log.Fatal("failed to seed kong cluster: ", err)
+	}
+
+	redisClient, err := repository.NewRedis(cfg.RedisURL)
+	if err != nil {
+		log.Fatal("failed to connect redis: ", err)
+	}
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("redis close: %v", err)
+		}
+	}()
 
 	kongClient := kong.NewClient(cfg.KongAdminURL)
 
@@ -41,8 +56,8 @@ func main() {
 	credentialRepo := repository.NewCredentialRepo(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
-	if err := authService.EnsureAdmin(context.Background(), "admin", "admin123"); err != nil {
-		log.Printf("failed to ensure admin user: %v", err)
+	if err := authService.EnsureAdmin(context.Background(), cfg.AdminUsername, cfg.AdminPassword); err != nil {
+		log.Fatal("failed to ensure admin user: ", err)
 	}
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)

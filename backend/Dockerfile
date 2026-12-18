@@ -1,4 +1,4 @@
-# 后端 Dockerfile
+# Management API image.
 FROM golang:1.23-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum* ./

@@ -5,11 +5,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 )
 
 type AuthService struct {
@@ -66,6 +67,9 @@ func (s *AuthService) EnsureAdmin(ctx context.Context, username, password string
 	_, err := s.userRepo.FindByUsername(ctx, username)
 	if err == nil {
 		return nil
+	}
+	if !errors.Is(err, repository.ErrNotFound) {
+		return err
 	}
 	hash, err := HashPassword(password)
 	if err != nil {

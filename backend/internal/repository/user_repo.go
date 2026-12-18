@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,9 @@ func (r *UserRepo) FindByUsername(ctx context.Context, username string) (*model.
 		 FROM users WHERE username = $1`, username)
 	var u model.User
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &u, nil
@@ -35,6 +39,9 @@ func (r *UserRepo) FindByID(ctx context.Context, id string) (*model.User, error)
 		 FROM users WHERE id = $1`, id)
 	var u model.User
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &u, nil
@@ -65,8 +72,8 @@ func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.U
 		}
 		users = append(users, u)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return users, nil
 }
-
-// ensure pgx import used for future extensions
-var _ = pgx.ErrNoRows

@@ -1,153 +1,104 @@
--- Kong Gateway Platform - Initial Database Schema
--- Version: 1.0
--- Date: 2026-12-19
+-- Remaining product tables plus upgrades for databases created from an older 001_init.sql.
+-- Seven platform tables: tenants, users, credentials, audit_logs (001_init.sql),
+-- kong_clusters, config_versions, usage_stats (this file).
 
--- Enable UUID extension
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- ==================== Tenants (Multi-tenancy) ====================
-CREATE TABLE tenants (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name            VARCHAR(128) NOT NULL,
-    slug            VARCHAR(64) NOT NULL UNIQUE,  -- URL-friendly identifier
-    status          VARCHAR(16) NOT NULL DEFAULT 'active',  -- active / suspended / trial
-    plan            VARCHAR(32) NOT NULL DEFAULT 'free',    -- free / pro / enterprise
-    quota_routes    INT NOT NULL DEFAULT 10,               -- max routes allowed
-    quota_qps       INT NOT NULL DEFAULT 100,              -- max QPS allowed
-    settings        JSONB DEFAULT '{}',                     -- tenant-level config
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deleted_at      TIMESTAMPTZ                            -- soft delete
-);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(128) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-CREATE INDEX idx_tenants_slug ON tenants(slug);
-CREATE INDEX idx_tenants_status ON tenants(status);
+ALTER TABLE services ADD COLUMN IF NOT EXISTS kong_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE services ADD COLUMN IF NOT EXISTS environment VARCHAR(16) NOT NULL DEFAULT 'dev';
+ALTER TABLE services ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- ==================== Users ====================
-CREATE TABLE users (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    username        VARCHAR(64) NOT NULL,
-    email           VARCHAR(255) NOT NULL,
-    password_hash   VARCHAR(255) NOT NULL,
-    display_name    VARCHAR(128),
-    role            VARCHAR(32) NOT NULL DEFAULT 'user',  -- platform_admin / tenant_admin / user
-    status          VARCHAR(16) NOT NULL DEFAULT 'active', -- active / disabled
-    last_login_at   TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deleted_at      TIMESTAMPTZ,
-    UNIQUE(tenant_id, username),
-    UNIQUE(tenant_id, email)
-);
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS kong_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS environment VARCHAR(16) NOT NULL DEFAULT 'dev';
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS strip_path BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-CREATE INDEX idx_users_tenant ON users(tenant_id);
-CREATE INDEX idx_users_email ON users(email);
-CREATE INDEX idx_users_role ON users(role);
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS key_prefix VARCHAR(32) NOT NULL DEFAULT '';
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS kong_credential_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS secret_hint VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- ==================== API Keys (Credentials) ====================
-CREATE TABLE api_keys (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    user_id         UUID REFERENCES users(id) ON DELETE SET NULL,
-    name            VARCHAR(128) NOT NULL,          -- human-readable label
-    key_prefix      VARCHAR(16) NOT NULL,           -- first 8 chars for display
-    key_hash        VARCHAR(255) NOT NULL,          -- bcrypt/argon2 hash of full key
-    scopes          JSONB DEFAULT '[]',             -- permission scopes
-    rate_limit      INT,                            -- per-key QPS override
-    expires_at      TIMESTAMPTZ,                    -- NULL = never expires
-    last_used_at    TIMESTAMPTZ,
-    status          VARCHAR(16) NOT NULL DEFAULT 'active', -- active / revoked
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    revoked_at      TIMESTAMPTZ
-);
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS username VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS resource_type VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS resource_id VARCHAR(128) NOT NULL DEFAULT '';
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS before_data JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS after_data JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS user_agent VARCHAR(512) NOT NULL DEFAULT '';
 
-CREATE INDEX idx_api_keys_tenant ON api_keys(tenant_id);
-CREATE INDEX idx_api_keys_prefix ON api_keys(key_prefix);
-CREATE INDEX idx_api_keys_status ON api_keys(status);
-
--- ==================== Kong Cluster Registry ====================
-CREATE TABLE kong_clusters (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenant_id       UUID REFERENCES tenants(id) ON DELETE CASCADE,  -- NULL = platform-level
-    name            VARCHAR(128) NOT NULL,
-    admin_url       VARCHAR(512) NOT NULL,          -- Kong Admin API URL
-    admin_token     VARCHAR(512),                   -- optional admin token (encrypted at app level)
-    status          VARCHAR(16) NOT NULL DEFAULT 'active',
-    last_health_at  TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_kong_clusters_tenant ON kong_clusters(tenant_id);
-
--- ==================== Config Versions (Draft / Publish / Rollback) ====================
-CREATE TABLE config_versions (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    cluster_id      UUID NOT NULL REFERENCES kong_clusters(id) ON DELETE CASCADE,
-    version_number  INT NOT NULL,
-    status          VARCHAR(16) NOT NULL DEFAULT 'draft', -- draft / published / rolled_back
-    config_snapshot JSONB NOT NULL,                 -- full config snapshot
-    change_summary  TEXT,                           -- what changed
-    published_by    UUID REFERENCES users(id),
-    published_at    TIMESTAMPTZ,
-    created_by      UUID NOT NULL REFERENCES users(id),
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(cluster_id, version_number)
-);
-
-CREATE INDEX idx_config_versions_tenant ON config_versions(tenant_id);
-CREATE INDEX idx_config_versions_cluster ON config_versions(cluster_id, version_number DESC);
-CREATE INDEX idx_config_versions_status ON config_versions(status);
-
--- ==================== Audit Logs ====================
-CREATE TABLE audit_logs (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tenant_id       UUID REFERENCES tenants(id) ON DELETE SET NULL,
-    user_id         UUID REFERENCES users(id) ON DELETE SET NULL,
-    action          VARCHAR(64) NOT NULL,           -- e.g. route.create, key.revoke
-    resource_type   VARCHAR(64) NOT NULL,           -- e.g. route, api_key, tenant
-    resource_id     VARCHAR(128),
-    detail          JSONB DEFAULT '{}',             -- before/after snapshot
-    ip_address      VARCHAR(45),
-    user_agent      VARCHAR(512),
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_audit_logs_tenant ON audit_logs(tenant_id);
-CREATE INDEX idx_audit_logs_user ON audit_logs(user_id);
-CREATE INDEX idx_audit_logs_action ON audit_logs(action);
-CREATE INDEX idx_audit_logs_created ON audit_logs(created_at DESC);
-
--- ==================== Usage Stats (for metering) ====================
-CREATE TABLE usage_stats (
-    id              BIGSERIAL PRIMARY KEY,
-    tenant_id       UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    api_key_id      UUID REFERENCES api_keys(id) ON DELETE SET NULL,
-    route_id        VARCHAR(128),                   -- Kong route ID
-    date            DATE NOT NULL,
-    request_count   BIGINT NOT NULL DEFAULT 0,
-    error_count     BIGINT NOT NULL DEFAULT 0,
-    total_latency_ms BIGINT NOT NULL DEFAULT 0,
-    UNIQUE(tenant_id, api_key_id, route_id, date)
-);
-
-CREATE INDEX idx_usage_stats_tenant_date ON usage_stats(tenant_id, date DESC);
-CREATE INDEX idx_usage_stats_date ON usage_stats(date);
-
--- ==================== Updated-at trigger ====================
-CREATE OR REPLACE FUNCTION update_updated_at_column()
-RETURNS TRIGGER AS $$
+-- Generated slug cannot be added with ADD COLUMN IF NOT EXISTS on every engine path.
+-- Fresh installs get slug from 001_init.sql. Skip when the column already exists.
+DO $$
 BEGIN
-    NEW.updated_at = NOW();
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'tenants' AND column_name = 'slug'
+    ) THEN
+        ALTER TABLE tenants ADD COLUMN slug VARCHAR(64) GENERATED ALWAYS AS (code) STORED;
+        ALTER TABLE tenants ADD CONSTRAINT tenants_slug_key UNIQUE (slug);
+    END IF;
+END $$;
 
-CREATE TRIGGER trg_tenants_updated_at BEFORE UPDATE ON tenants
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
-CREATE TRIGGER trg_kong_clusters_updated_at BEFORE UPDATE ON kong_clusters
-    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+ALTER TABLE services DROP CONSTRAINT IF EXISTS services_tenant_id_name_key;
+ALTER TABLE routes DROP CONSTRAINT IF EXISTS routes_tenant_id_name_key;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'services_tenant_env_name_key') THEN
+        ALTER TABLE services ADD CONSTRAINT services_tenant_env_name_key UNIQUE (tenant_id, environment, name);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'routes_tenant_env_name_key') THEN
+        ALTER TABLE routes ADD CONSTRAINT routes_tenant_env_name_key UNIQUE (tenant_id, environment, name);
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS kong_clusters (
+    id             VARCHAR(36) PRIMARY KEY,
+    tenant_id      VARCHAR(36) REFERENCES tenants(id) ON DELETE CASCADE,
+    name           VARCHAR(128) NOT NULL,
+    admin_url      VARCHAR(512) NOT NULL,
+    environment    VARCHAR(16)  NOT NULL DEFAULT 'dev',
+    status         VARCHAR(16)  NOT NULL DEFAULT 'active',
+    last_health_at TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT kong_clusters_name_key UNIQUE (name)
+);
+
+CREATE TABLE IF NOT EXISTS config_versions (
+    id              VARCHAR(36) PRIMARY KEY,
+    tenant_id       VARCHAR(36) NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    cluster_id      VARCHAR(36) REFERENCES kong_clusters(id) ON DELETE SET NULL,
+    environment     VARCHAR(16) NOT NULL DEFAULT 'dev',
+    version_number  INT         NOT NULL,
+    status          VARCHAR(16) NOT NULL DEFAULT 'draft',
+    config_snapshot JSONB       NOT NULL,
+    change_summary  TEXT        NOT NULL DEFAULT '',
+    rollback_from   VARCHAR(36),
+    created_by      VARCHAR(36),
+    published_at    TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT config_versions_tenant_env_version_key UNIQUE (tenant_id, environment, version_number)
+);
+
+CREATE TABLE IF NOT EXISTS usage_stats (
+    id               BIGSERIAL PRIMARY KEY,
+    tenant_id        VARCHAR(36) NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    credential_id    VARCHAR(36) NOT NULL DEFAULT '',
+    route_id         VARCHAR(36) NOT NULL DEFAULT '',
+    stat_date        DATE        NOT NULL,
+    request_count    BIGINT      NOT NULL DEFAULT 0,
+    error_count      BIGINT      NOT NULL DEFAULT 0,
+    total_latency_ms BIGINT      NOT NULL DEFAULT 0,
+    CONSTRAINT usage_stats_tenant_route_date_key UNIQUE (tenant_id, route_id, stat_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_kong_clusters_tenant ON kong_clusters(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_config_versions_tenant ON config_versions(tenant_id, environment, version_number DESC);
+CREATE INDEX IF NOT EXISTS idx_usage_stats_tenant_date ON usage_stats(tenant_id, stat_date DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);

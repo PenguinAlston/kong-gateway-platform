@@ -32,12 +32,12 @@
 
 ## P0 — MVP Core (after CI green)
 
-- [ ] Apply `backend/migrations/001_init_schema.sql` against the platform Postgres (7 tables: tenants, users, credentials, kong_clusters, config_versions, audit_logs, usage_stats)
-- [ ] Verify `docker compose up` brings up: Kong + Kong DB + manager backend + manager frontend + platform DB + Redis
+- [x] Apply `backend/migrations/001_init.sql`, `001_init_schema.sql`, and `002_gateway_resources.sql` on backend startup (tenants, users, credentials, kong_clusters, config_versions, audit_logs, usage_stats, plus services, routes, plugins, environments, rate limits, alert rules)
+- [ ] Verify `docker compose up` brings up: Kong + Kong DB + manager backend + manager frontend + platform DB + Redis (compose file defines separate platform Postgres and Kong Postgres, healthchecks, and env vars; live boot still needs a Docker daemon)
 - [ ] End-to-end smoke test: register tenant → login → create service → create route → issue API key → call through Kong → see usage in dashboard
 - [ ] Kong Admin API client: finish route/service sync error handling and retry logic
 - [ ] JWT middleware: verify token claims (sub, role, tenant_id) propagate into handlers
-- [ ] Seed script: create default platform_admin account on first boot
+- [x] Seed script: create default platform_admin account on first boot (after migrations; default cluster row seeded too)
 
 ## P1 — Product Features (next milestone)
 
@@ -73,11 +73,11 @@
 
 ## Open Questions
 
-1. Management backend framework: currently Gin — keep or switch?
-2. Should platform DB and Kong DB share one Postgres instance in MVP, or stay separate?
-3. Kong deployment mode for MVP: DB mode (Postgres) vs DB-less + decK?
-4. Frontend: React + Ant Design locked in, or evaluate Vue?
-5. When to start the MCP-to-API conversion layer — after P0 CI fixes or after P1 quota/audit?
+1. Management backend framework: Gin. Decision: keep Gin.
+2. Platform DB and Kong DB: separate Postgres services in `docker-compose.yml`.
+3. Kong deployment mode: DB mode (Postgres).
+4. Frontend: React + Ant Design.
+5. MCP-to-API conversion: deferred until the API gateway core is stable.
 
 ---
 
