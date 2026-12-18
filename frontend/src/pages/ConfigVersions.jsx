@@ -13,6 +13,7 @@ export default function ConfigVersionsPage() {
   const [yaml, setYaml] = useState('')
   const [open, setOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [importPlan, setImportPlan] = useState(null)
   const [publishDiff, setPublishDiff] = useState(null)
   const [rollback, setRollback] = useState(null)
   const [syncDiff, setSyncDiff] = useState(null)
@@ -95,13 +96,26 @@ export default function ConfigVersionsPage() {
 
   const onImport = async (values) => {
     try {
-      await configVersions.importYaml({ environment, yaml: values.yaml })
+      const plan = await configVersions.importYaml({ environment, yaml: values.yaml }, true)
+      setImportPlan({ yaml: values.yaml, plan })
+    } catch (err) {
+      message.error(errorMessage(err, '预检失败'))
+    }
+  }
+
+  const onApplyImport = async () => {
+    setBusy(true)
+    try {
+      await configVersions.importYaml({ environment, yaml: importPlan.yaml })
       message.success('已导入')
+      setImportPlan(null)
       setImportOpen(false)
       form.resetFields()
       load()
     } catch (err) {
       message.error(errorMessage(err, '导入失败'))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -199,10 +213,30 @@ export default function ConfigVersionsPage() {
       <Modal title="decK YAML" open={open} onCancel={() => setOpen(false)} onOk={() => setOpen(false)} width={720}>
         <Input.TextArea rows={16} value={yaml} readOnly />
       </Modal>
-      <Modal title="导入 decK YAML" open={importOpen} onCancel={() => setImportOpen(false)} onOk={() => form.submit()} destroyOnClose>
+      <Modal title="导入 decK YAML" open={importOpen} onCancel={() => setImportOpen(false)} onOk={() => form.submit()} okText="预检" destroyOnClose>
         <Form form={form} layout="vertical" onFinish={onImport}>
           <Form.Item name="yaml" label="YAML" rules={[{ required: true }]}><Input.TextArea rows={12} /></Form.Item>
         </Form>
+      </Modal>
+      <Modal
+        title="decK 导入预检"
+        open={Boolean(importPlan)}
+        onCancel={() => setImportPlan(null)}
+        onOk={onApplyImport}
+        confirmLoading={busy}
+        okText="应用导入"
+        okButtonProps={{ disabled: importPlan ? !importPlan.plan?.valid : true }}
+        width={720}
+      >
+        <Alert
+          type={importPlan?.plan?.valid ? 'success' : 'error'}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={importPlan?.plan?.valid ? '预检通过，尚未写入数据库或 Kong' : '存在冲突，不能导入'}
+        />
+        <Table size="small" pagination={false} rowKey={(row, index) => `c-${index}`} dataSource={importPlan?.plan?.creates || []} columns={[{ title: '创建', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
+        <Table size="small" pagination={false} rowKey={(row, index) => `u-${index}`} dataSource={importPlan?.plan?.updates || []} columns={[{ title: '更新', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
+        <Table size="small" pagination={false} rowKey={(row, index) => `x-${index}`} dataSource={importPlan?.plan?.conflicts || []} columns={[{ title: '冲突', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }, { title: '原因', dataIndex: 'reason' }]} />
       </Modal>
       <Modal title={`保存 ${environment} 版本快照`} open={Boolean(publishDiff)} onCancel={() => setPublishDiff(null)} onOk={onPublish} confirmLoading={busy} width={860} okText="确认保存">
         <DiffView diff={publishDiff} />

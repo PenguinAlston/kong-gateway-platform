@@ -63,7 +63,7 @@
 - [x] **快照 / 回滚 / 环境同步预览**：只读 diff，展示 added / updated / deleted / skipped、插件差异，以及跨环境 upstream host/port 差异
 - [x] **环境同步增强**：更新已存在的服务和路由（不只创建缺失项）、同步插件，并接受目标环境可选的 upstream host/port 覆盖，避免把 dev 地址原样拷进 prod
 - [x] **decK 导入 dry-run**：`?dry_run=true` 校验 YAML，返回计划中的 create / update / conflict，不写平台库也不调 Kong
-- [ ] **高风险确认**：快照按钮改为「保存版本快照」，并说明服务/路由/插件保存会立即作用到 Kong；删除服务前展示级联的路由和插件数量；prod 下删除或回滚需要输入资源名确认
+- [x] **高风险确认**：快照按钮改为「保存版本快照」，并说明服务/路由/插件保存会立即作用到 Kong；删除服务前展示级联的路由和插件数量；prod 下删除或回滚需要输入资源名确认
 
 ### P1 — 可观测、导航与配置体验
 
@@ -76,10 +76,10 @@
 - [x] **行内编辑与可读列表**：服务、路由（含 `strip_path` 和按环境过滤的服务选择）、插件（启用开关，挂到服务或路由）可编辑；列表显示服务名而不是 UUID；路径和方法用 Tag；系统托管插件有徽章
 - [x] **结构化插件表单**：`rate-limiting`、`key-auth`、`jwt`、`cors`、`ip-restriction`、`request-transformer` 用表单配置，可切换「高级 JSON 模式」并做客户端 JSON 校验
 - [x] **凭证体验**：租户范围说明、`expires_at` 日期选择和列表列、轮换旧密钥立即失效的二次确认
-- [ ] **业务系统接入向导**：服务 → 路由 → 认证/限流 → 验证，内置毕昇 (BISHENG) 预设
-- [ ] **在线调试与 curl**：独立调试页和服务详情测试页，调用调试代理，一键复制 curl
-- [ ] **告警历史与审计 diff UI**：仪表盘趋势与最近告警；告警历史页签；审计字段级 before/after；decK 导入前 dry-run 预览
-- [ ] **测试**：覆盖 RBAC、预览 diff、增强环境同步、审计钩子、告警历史、调试代理 SSRF 防护、decK dry-run
+- [x] **业务系统接入向导**：服务 → 路由 → 认证/限流 → 验证，内置毕昇 (BISHENG) 预设
+- [x] **在线调试与 curl**：独立调试页和服务详情测试页，调用调试代理，一键复制 curl
+- [x] **告警历史与审计 diff UI**：仪表盘趋势与最近告警；告警历史页签；审计字段级 before/after；decK 导入前 dry-run 预览
+- [x] **测试**：覆盖 RBAC、预览 diff、增强环境同步、审计钩子、告警历史、调试代理 SSRF 防护、decK dry-run
 
 ## Future / P2 — 暂不实现
 
@@ -126,4 +126,4 @@
 
 ---
 
-**Next action**: finish the Product & UX Polish checklist (P0 RBAC, previews, env sync, decK dry-run, then P1 observability and console UX). SSO, approval workflows, dual-key grace periods, AI proxy/SSE presets, MCP, and commercialization stay under Future/P2. Tag v0.1.0 only after a live `docker compose up` smoke test. Branch protection on `main` still needs a repository admin.
+**Next action**: Product & UX Polish P0/P1 is implemented. Remaining work is a live `docker compose up` smoke test, branch protection on `main`, and the v0.1.0 tag. SSO, approval workflows, dual-key grace periods, AI proxy/SSE presets, MCP, and commercialization stay under Future/P2.
