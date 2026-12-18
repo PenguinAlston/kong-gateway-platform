@@ -1,23 +1,27 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-19
+> Last updated: 2026-12-18
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
 
 ## P0 — CI Fixes (blocking everything)
 
-- [ ] **Fix `backend/internal/handler/auth_handler.go`**
-  - Import path case wrong: `penguinalston` → `PenguinAlston`
-  - Remove non-existent `pkg/response` import
-  - Remove trailing `var _ = time.Now` placeholder
-- [ ] **Fix `frontend/src/pages/Services.jsx`**
-  - Line 3: `import { Plus outlined }` → `import { Plus }`
+- [x] **Review fixes for commit `69db6d84` (auth compile + import grouping)**
+  - `backend/internal/handler/auth_handler.go`: remove unused `internal/model` import; remove unused `github.com/google/uuid` import and `var _ = uuid.Nil`; group imports stdlib → third-party → internal (`PenguinAlston`)
+  - `backend/internal/repository/user_repo.go`: add `FindByID(ctx context.Context, id string) (*model.User, error)` matching `FindByUsername` (`WHERE id = $1`); group imports stdlib → third-party → internal
+  - `backend/cmd/server/main.go`: group imports stdlib → third-party (`gin`) → internal; handle `EnsureAdmin` error with `log.Printf` instead of `_ =`
+  - Keep `main.go` routes as `69db6d84` left them: do not re-add `protected.GET("/auth/me", handler.Me(userRepo))` (frontend only calls `/auth/login`; `Me` stays available on the handler)
+- [x] **Fix `backend/internal/handler/auth_handler.go` import path / response pkg**
+  - Import path already uses `PenguinAlston`; non-existent `pkg/response` import already removed in `69db6d84`
+- [x] **Fix `frontend/src/pages/Services.jsx`**
+  - Line 3 already `import { Plus } from '@ant-design/icons'`
 - [ ] **Fix `frontend/src/pages/Credentials.jsx`**
   - `form提交()` (Chinese mixed into code) → `form submitting()`
   - Remove duplicate `onOk` prop on Modal
-- [ ] **Delete `backend/internal/service/gateway_service_iface.go`**
-  - Defines a second `GatewayService` struct conflicting with `gateway_service.go`
+  - Still present on `main` (`form submitting()`); out of scope for the `69db6d84` review fix
+- [x] **Delete `backend/internal/service/gateway_service_iface.go`**
+  - Removed; no duplicate `GatewayService` struct remains
 - [ ] Re-run CI and confirm all three jobs (backend vet/build/test, frontend build, docker dry-run) pass
 
 ## P0 — MVP Core (after CI green)
@@ -56,7 +60,7 @@
 - [x] Go backend skeleton (models, repos, services, handlers, JWT, Kong client)
 - [x] React frontend skeleton (6 pages, sidebar, API client, Docker)
 - [x] GitHub Actions CI workflow (Go + npm + docker dry-run)
-- [~] CI currently red — 4 known defects listed under P0 fixes above
+- [~] CI not yet green — `69db6d84` auth review fixes are in; `handler.Dashboard` is still undefined (`main.go` route, pre-existing) and `Credentials.jsx` still has `form submitting()`
 - [ ] Add branch protection on `main` (require CI pass)
 - [ ] Add CODEOWNERS
 - [ ] Tag v0.1.0 once CI is green and smoke test passes
@@ -71,4 +75,4 @@
 
 ---
 
-**Next action**: fix the 4 P0 code defects, push, confirm CI green.
+**Next action**: `69db6d84` review fixes are done locally. Remaining compile blocker outside that review: define `handler.Dashboard` (called from `main.go`, symbol does not exist). Then fix `Credentials.jsx` and confirm CI.

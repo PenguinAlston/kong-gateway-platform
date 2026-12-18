@@ -10,13 +10,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/config"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/handler"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
-	"github.com/gin-gonic/gin"
 )
 
 func main() {
@@ -40,7 +41,9 @@ func main() {
 	credentialRepo := repository.NewCredentialRepo(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
-	_ = authService.EnsureAdmin(context.Background(), "admin", "admin123")
+	if err := authService.EnsureAdmin(context.Background(), "admin", "admin123"); err != nil {
+		log.Printf("failed to ensure admin user: %v", err)
+	}
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)
 	credentialService := service.NewCredentialService(credentialRepo, kongClient)

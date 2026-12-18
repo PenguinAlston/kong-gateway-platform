@@ -3,11 +3,10 @@ package handler
 import (
 	"net/http"
 
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/gin-gonic/gin"
+
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 // Login handles POST /api/v1/auth/login.
@@ -76,6 +75,3 @@ func Me(userRepo *repository.UserRepo) gin.HandlerFunc {
 		})
 	}
 }
-
-// ensure uuid import referenced for future handler extensions
-var _ = uuid.Nil
