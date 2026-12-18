@@ -2,121 +2,318 @@ package kong
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
+// APIError is a non-2xx response from the Kong Admin API.
+type APIError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("kong %s %s: status %d: %s", e.Method, e.Path, e.Status, e.Body)
+}
+
+// Retryable reports whether the status is worth another attempt.
+func (e *APIError) Retryable() bool {
+	switch e.Status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Client talks to Kong only through the Admin API.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
+	retries    int
+	backoff    time.Duration
 }
 
 func NewClient(baseURL string) *Client {
 	return &Client{
-		baseURL: baseURL,
+		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{Timeout: 10 * time.Second},
+		retries:    3,
+		backoff:    100 * time.Millisecond,
 	}
 }
 
-type KongService struct {
-	ID       string `json:"id,omitepty"`
-	Name     string `json:"name"`
-	Protocol string `json:"protocol"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Path     string `json:"path"`
+type Ref struct {
+	ID string `json:"id"`
 }
 
-type KongRoute struct {
-	ID        string   `json:"id,omitepty"`
-	Name      string   `json:"name"`
-	Service   string   `json:"service"`
-	Paths     []string `json:"paths"`
-	Methods   []string `json:"methods"`
-	StripPath bool     `json:"strip_path"`
+type Service struct {
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Path     string `json:"path,omitempty"`
 }
 
-type KongConsumer struct {
-	ID       string `json:"id,omitepty"`
-	Username string `json:"username"`
+type Route struct {
+	ID        string   `json:"id,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Paths     []string `json:"paths,omitempty"`
+	Methods   []string `json:"methods,omitempty"`
+	StripPath *bool    `json:"strip_path,omitempty"`
+	Service   *Ref     `json:"service,omitempty"`
 }
 
-type KongKeyAuth struct {
-	Key string `json:"key"`
+type Plugin struct {
+	ID      string         `json:"id,omitempty"`
+	Name    string         `json:"name"`
+	Config  map[string]any `json:"config,omitempty"`
+	Enabled *bool          `json:"enabled,omitempty"`
+	Service *Ref           `json:"service,omitempty"`
+	Route   *Ref           `json:"route,omitempty"`
 }
 
-func (c *Client) CreateService(s KongService) (*KongService, error) {
-	return post[KongService](c, "/services", s)
+type Consumer struct {
+	ID       string `json:"id,omitempty"`
+	Username string `json:"username,omitempty"`
+	CustomID string `json:"custom_id,omitempty"`
 }
 
-func (c *Client) DeleteService(id string) error {
-	return del(c, "/services/"+id)
+type KeyAuth struct {
+	ID  string `json:"id,omitempty"`
+	Key string `json:"key,omitempty"`
 }
 
-func (c *Client) CreateRoute(r KongRoute) (*KongRoute, error) {
-	return post[KongRoute](c, "/routes", r)
+type JWTCredential struct {
+	ID        string `json:"id,omitempty"`
+	Key       string `json:"key,omitempty"`
+	Secret    string `json:"secret,omitempty"`
+	Algorithm string `json:"algorithm,omitempty"`
 }
 
-func (c *Client) DeleteRoute(id string) error {
-	return del(c, "/routes/"+id)
+type Status struct {
+	Database struct {
+		Reachable bool `json:"reachable"`
+	} `json:"database"`
 }
 
-func (c *Client) CreateConsumer(username string) (*KongConsumer, error) {
-	return post[KongConsumer](c, "/consumers", KongConsumer{Username: username})
-}
-
-func (c *Client) CreateKeyAuth(consumer string, key string) (*KongKeyAuth, error) {
-	return post[KongKeyAuth](c, "/consumers/"+consumer+"/key-auth", KongKeyAuth{Key: key})
-}
-
-func (c *Client) DeleteKeyAuth(consumer, key string) error {
-	return del(c, "/consumers/"+consumer+"/key-auth/"+key)
-}
-
-func (c *Client) EnablePlugin(routeID, name string, config map[string]interface{}) error {
-	payload := map[string]interface{}{
-		"name":   name,
-		"route":  map[string]string{"id": routeID},
-		"config": config,
-	}
-	_, err := post[map[string]interface{}](c, "/plugins", payload)
-	return err
-}
-
-func post[T any](c *Client, path string, body interface{}) (*T, error) {
-	b, _ := json.Marshal(body)
-	resp, err := c.httpClient.Post(c.baseURL+path, "application/json", bytes.NewReader(b))
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("kong error %d: %s", resp.StatusCode, string(msg))
-	}
-	var out T
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+func (c *Client) CreateService(ctx context.Context, body Service) (*Service, error) {
+	var out Service
+	if err := c.do(ctx, http.MethodPost, "/services", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-func del(c *Client, path string) error {
-	req, err := http.NewRequest(http.MethodDelete, c.baseURL+path, nil)
+func (c *Client) UpdateService(ctx context.Context, id string, body Service) (*Service, error) {
+	var out Service
+	if err := c.do(ctx, http.MethodPatch, "/services/"+url.PathEscape(id), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteService(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/services/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) CreateRoute(ctx context.Context, serviceID string, body Route) (*Route, error) {
+	var out Route
+	path := "/services/" + url.PathEscape(serviceID) + "/routes"
+	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateRoute(ctx context.Context, id string, body Route) (*Route, error) {
+	var out Route
+	if err := c.do(ctx, http.MethodPatch, "/routes/"+url.PathEscape(id), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteRoute(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/routes/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) CreatePlugin(ctx context.Context, body Plugin) (*Plugin, error) {
+	var out Plugin
+	if err := c.do(ctx, http.MethodPost, "/plugins", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdatePlugin(ctx context.Context, id string, body Plugin) (*Plugin, error) {
+	var out Plugin
+	if err := c.do(ctx, http.MethodPatch, "/plugins/"+url.PathEscape(id), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeletePlugin(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/plugins/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) CreateConsumer(ctx context.Context, username, customID string) (*Consumer, error) {
+	var out Consumer
+	body := Consumer{Username: username, CustomID: customID}
+	if err := c.do(ctx, http.MethodPost, "/consumers", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) GetConsumer(ctx context.Context, usernameOrID string) (*Consumer, error) {
+	var out Consumer
+	if err := c.do(ctx, http.MethodGet, "/consumers/"+url.PathEscape(usernameOrID), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteConsumer(ctx context.Context, usernameOrID string) error {
+	return c.do(ctx, http.MethodDelete, "/consumers/"+url.PathEscape(usernameOrID), nil, nil)
+}
+
+func (c *Client) CreateKeyAuth(ctx context.Context, consumer, key string) (*KeyAuth, error) {
+	var out KeyAuth
+	path := "/consumers/" + url.PathEscape(consumer) + "/key-auth"
+	if err := c.do(ctx, http.MethodPost, path, KeyAuth{Key: key}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteKeyAuth(ctx context.Context, consumer, idOrKey string) error {
+	path := "/consumers/" + url.PathEscape(consumer) + "/key-auth/" + url.PathEscape(idOrKey)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func (c *Client) CreateJWT(ctx context.Context, consumer string, cred JWTCredential) (*JWTCredential, error) {
+	var out JWTCredential
+	path := "/consumers/" + url.PathEscape(consumer) + "/jwt"
+	if err := c.do(ctx, http.MethodPost, path, cred, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteJWT(ctx context.Context, consumer, id string) error {
+	path := "/consumers/" + url.PathEscape(consumer) + "/jwt/" + url.PathEscape(id)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func (c *Client) Status(ctx context.Context) (*Status, error) {
+	var out Status
+	if err := c.do(ctx, http.MethodGet, "/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Healthy(ctx context.Context) error {
+	status, err := c.Status(ctx)
 	if err != nil {
 		return err
+	}
+	if !status.Database.Reachable {
+		return errors.New("kong database unreachable")
+	}
+	return nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	var payload []byte
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = encoded
+	}
+	attempts := c.retries
+	if attempts < 1 {
+		attempts = 1
+	}
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			delay := c.backoff * time.Duration(1<<uint(attempt-1))
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		err := c.doOnce(ctx, method, path, payload, out)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			if apiErr.Retryable() {
+				continue
+			}
+			return err
+		}
+	}
+	return lastErr
+}
+
+func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte, out any) (err error) {
+	var reader io.Reader
+	if len(payload) > 0 {
+		reader = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if len(payload) > 0 {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
+			err = closeErr
+		}
+	}()
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("kong error %d: %s", resp.StatusCode, string(msg))
+		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Body: string(respBody)}
+	}
+	if out == nil || len(bytes.TrimSpace(respBody)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(respBody, out); err != nil {
+		return fmt.Errorf("decode kong response: %w", err)
 	}
 	return nil
 }

@@ -35,7 +35,9 @@
 - [x] Apply `backend/migrations/001_init.sql`, `001_init_schema.sql`, and `002_gateway_resources.sql` on backend startup (tenants, users, credentials, kong_clusters, config_versions, audit_logs, usage_stats, plus services, routes, plugins, environments, rate limits, alert rules)
 - [ ] Verify `docker compose up` brings up: Kong + Kong DB + manager backend + manager frontend + platform DB + Redis (compose file defines separate platform Postgres and Kong Postgres, healthchecks, and env vars; live boot still needs a Docker daemon)
 - [ ] End-to-end smoke test: register tenant → login → create service → create route → issue API key → call through Kong → see usage in dashboard
-- [ ] Kong Admin API client: finish route/service sync error handling and retry logic
+- [x] Kong Admin API client: services, routes, plugins, consumers, key-auth, JWT, health, structured errors, and retry with backoff
+- [x] Service, route, and plugin CRUD saves the platform DB first and rolls the row back when the Kong push fails
+- [x] Config versions: snapshot, publish, list, and rollback to a previous version
 - [ ] JWT middleware: verify token claims (sub, role, tenant_id) propagate into handlers
 - [x] Seed script: create default platform_admin account on first boot (after migrations; default cluster row seeded too)
 

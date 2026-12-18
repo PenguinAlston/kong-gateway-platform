@@ -53,14 +53,18 @@ func main() {
 	tenantRepo := repository.NewTenantRepo(db)
 	serviceRepo := repository.NewServiceRepo(db)
 	routeRepo := repository.NewRouteRepo(db)
+	pluginRepo := repository.NewPluginRepo(db)
 	credentialRepo := repository.NewCredentialRepo(db)
+	configRepo := repository.NewConfigRepo(db)
+	catalog := repository.NewCatalog(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
 	if err := authService.EnsureAdmin(context.Background(), cfg.AdminUsername, cfg.AdminPassword); err != nil {
 		log.Fatal("failed to ensure admin user: ", err)
 	}
 	tenantService := service.NewTenantService(tenantRepo)
-	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)
+	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, pluginRepo, catalog, kongClient)
+	configService := service.NewConfigService(gatewayService, configRepo)
 	credentialService := service.NewCredentialService(credentialRepo, kongClient)
 	usageService := service.NewUsageService(redisClient)
 
@@ -90,6 +94,16 @@ func main() {
 			protected.POST("/routes", handler.CreateRoute(gatewayService))
 			protected.PUT("/routes/:id", handler.UpdateRoute(gatewayService))
 			protected.DELETE("/routes/:id", handler.DeleteRoute(gatewayService))
+
+			protected.GET("/plugins", handler.ListPlugins(gatewayService))
+			protected.POST("/plugins", handler.CreatePlugin(gatewayService))
+			protected.PUT("/plugins/:id", handler.UpdatePlugin(gatewayService))
+			protected.DELETE("/plugins/:id", handler.DeletePlugin(gatewayService))
+
+			protected.GET("/config/versions", handler.ListConfigVersions(configService))
+			protected.GET("/config/versions/:id", handler.GetConfigVersion(configService))
+			protected.POST("/config/publish", handler.PublishConfig(configService))
+			protected.POST("/config/rollback", handler.RollbackConfig(configService))
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 			protected.POST("/credentials", handler.CreateCredential(credentialService))

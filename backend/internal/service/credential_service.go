@@ -13,7 +13,7 @@ import (
 )
 
 type CredentialService struct {
-	repo  *repository.CredentialRepo
+	repo *repository.CredentialRepo
 	kong *kong.Client
 }
 
@@ -28,10 +28,10 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, createdB
 	}
 	key := hex.EncodeToString(keyBytes)
 	consumerName := fmtUsername(tenantID, name)
-	if _, err := s.kong.CreateConsumer(consumerName); err != nil {
+	if _, err := s.kong.CreateConsumer(ctx, consumerName, tenantID); err != nil {
 		return "", err
 	}
-	if _, err := s.kong.CreateKeyAuth(consumerName, key); err != nil {
+	if _, err := s.kong.CreateKeyAuth(ctx, consumerName, key); err != nil {
 		return "", err
 	}
 	c := &model.Credential{
@@ -56,7 +56,7 @@ func (s *CredentialService) Revoke(ctx context.Context, id string) error {
 	if err := s.repo.Revoke(ctx, id); err != nil {
 		return err
 	}
-	return s.kong.DeleteKeyAuth(c.ConsumerID, c.KeyHash)
+	return s.kong.DeleteKeyAuth(ctx, c.ConsumerID, c.KeyHash)
 }
 
 func fmtUsername(parts ...string) string {
