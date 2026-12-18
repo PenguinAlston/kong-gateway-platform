@@ -16,32 +16,43 @@
   - Import path already uses `PenguinAlston`; non-existent `pkg/response` import already removed in `69db6d84`
 - [x] **Fix `frontend/src/pages/Services.jsx`**
   - Line 3 already `import { Plus } from '@ant-design/icons'`
-- [ ] **Fix `frontend/src/pages/Credentials.jsx`**
-  - `form提交()` (Chinese mixed into code) → `form submitting()`
-  - Remove duplicate `onOk` prop on Modal
-  - Still present on `main` (`form submitting()`); out of scope for the `69db6d84` review fix
+- [x] **Fix `frontend/src/pages/Credentials.jsx`**
+  - `form submitting()` replaced with `form.submit()`
+  - Modal keeps a single `onOk` prop
+  - Icon import uses `PlusOutlined`
+- [x] **Fix remaining frontend build blockers**
+  - `Services.jsx`, `Routes.jsx`, `Tenants.jsx` call `form.submit()`
+  - Ant Design icons use PascalCase `Outlined` suffix
+  - Route elements are JSX tags (`<Dashboard />`)
+- [x] **Define `handler.Dashboard`**
+  - `GET /api/v1/dashboard` returns the last 7 days of usage
 - [x] **Delete `backend/internal/service/gateway_service_iface.go`**
   - Removed; no duplicate `GatewayService` struct remains
-- [ ] Re-run CI and confirm all three jobs (backend vet/build/test, frontend build, docker dry-run) pass
+- [x] Re-run local `go vet`, `go build`, `go test`, and `npm run build` (CI jobs run on the pull request)
 
 ## P0 — MVP Core (after CI green)
 
-- [ ] Apply `backend/migrations/001_init_schema.sql` against the platform Postgres (7 tables: tenants, users, credentials, kong_clusters, config_versions, audit_logs, usage_stats)
-- [ ] Verify `docker compose up` brings up: Kong + Kong DB + manager backend + manager frontend + platform DB + Redis
+- [x] Apply `backend/migrations/001_init.sql`, `001_init_schema.sql`, and `002_gateway_resources.sql` on backend startup (tenants, users, credentials, kong_clusters, config_versions, audit_logs, usage_stats, plus services, routes, plugins, environments, rate limits, alert rules)
+- [ ] Verify `docker compose up` brings up: Kong + Kong DB + manager backend + manager frontend + platform DB + Redis (compose file defines separate platform Postgres and Kong Postgres, healthchecks, and env vars; live boot still needs a Docker daemon)
 - [ ] End-to-end smoke test: register tenant → login → create service → create route → issue API key → call through Kong → see usage in dashboard
-- [ ] Kong Admin API client: finish route/service sync error handling and retry logic
-- [ ] JWT middleware: verify token claims (sub, role, tenant_id) propagate into handlers
-- [ ] Seed script: create default platform_admin account on first boot
+- [x] Kong Admin API client: services, routes, plugins, consumers, key-auth, JWT, health, structured errors, and retry with backoff
+- [x] Service, route, and plugin CRUD saves the platform DB first and rolls the row back when the Kong push fails
+- [x] Config versions: snapshot, publish, list, and rollback to a previous version
+- [x] JWT middleware: `sub`, `role`, and `tenant_id` are strings on the request context; HS256 only
+- [x] API key and JWT credentials: issue, list, rotate, and revoke, synced to Kong consumers and `key-auth` / `jwt` plugins, with platform rollback if Kong fails
+- [x] Multi-tenant isolation: tenant users only access their tenant; `platform_admin` can operate across tenants
+- [x] Seed script: create default platform_admin account on first boot (after migrations; default cluster row seeded too)
 
 ## P1 — Product Features (next milestone)
 
-- [ ] Quota management: per-tenant route count / QPS limits enforced at gateway layer
-- [ ] Audit log: record who changed what, before/after diff, queryable in console
-- [ ] Environment management: dev / staging / prod config isolation + sync
+- [x] Quota management: per-tenant route count / QPS limits enforced at gateway layer (`rate-limiting` plugin)
+- [x] Audit log: record who changed what, before/after diff, queryable in console
+- [x] Environment management: dev / staging / prod config isolation + sync
 - [ ] SSO / OIDC login integration
-- [ ] Config import/export in decK format
-- [ ] Basic alerting: error-rate and latency thresholds → notification (webhook/email)
-- [ ] Tenant self-service: tenant admin can manage own routes/keys without platform admin
+- [x] Config import/export in decK format
+- [x] Basic alerting: error-rate and latency thresholds → webhook notification
+- [x] Tenant self-service: tenant admin can manage own routes/keys/users without platform admin
+- [x] Console pages: Login, Dashboard, Tenants, Services, Routes, Plugins, Credentials, Quotas, Config Versions, Audit Logs, Alerts
 - [ ] **MCP gateway (P1, not core)**: wrap existing REST APIs as MCP tools via OpenAPI mapping; register MCP servers as Kong services with auth + rate limiting. Deferred until API gateway core is stable.
 
 ## P2 — Commercialization (later)
@@ -60,19 +71,19 @@
 - [x] Go backend skeleton (models, repos, services, handlers, JWT, Kong client)
 - [x] React frontend skeleton (6 pages, sidebar, API client, Docker)
 - [x] GitHub Actions CI workflow (Go + npm + docker dry-run)
-- [~] CI not yet green — `69db6d84` auth review fixes are in; `handler.Dashboard` is still undefined (`main.go` route, pre-existing) and `Credentials.jsx` still has `form submitting()`
+- [x] P0 compile and frontend build blockers cleared (`handler.Dashboard`, `form.submit()`, icon imports, JSX tags)
 - [ ] Add branch protection on `main` (require CI pass)
-- [ ] Add CODEOWNERS
+- [x] Add CODEOWNERS
 - [ ] Tag v0.1.0 once CI is green and smoke test passes
 
 ## Open Questions
 
-1. Management backend framework: currently Gin — keep or switch?
-2. Should platform DB and Kong DB share one Postgres instance in MVP, or stay separate?
-3. Kong deployment mode for MVP: DB mode (Postgres) vs DB-less + decK?
-4. Frontend: React + Ant Design locked in, or evaluate Vue?
-5. When to start the MCP-to-API conversion layer — after P0 CI fixes or after P1 quota/audit?
+1. Management backend framework: Gin. Decision: keep Gin.
+2. Platform DB and Kong DB: separate Postgres services in `docker-compose.yml`.
+3. Kong deployment mode: DB mode (Postgres).
+4. Frontend: React + Ant Design.
+5. MCP-to-API conversion: deferred until the API gateway core is stable.
 
 ---
 
-**Next action**: `69db6d84` review fixes are done locally. Remaining compile blocker outside that review: define `handler.Dashboard` (called from `main.go`, symbol does not exist). Then fix `Credentials.jsx` and confirm CI.
+**Next action**: open the pull request, wait for GitHub Actions, then tag v0.1.0 after a live `docker compose up` smoke test. Branch protection on `main` still needs a repository admin.

@@ -1,0 +1,361 @@
+package handler
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
+)
+
+func Dashboard(stats *repository.UsageRepo, usage *service.UsageService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		counts, err := stats.Counts(requestContext(c), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		series, err := stats.Series(requestContext(c), tenantID, 7)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		daily, err := usage.Daily(requestContext(c), tenantID, 7)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if daily == nil {
+			daily = map[string]int64{}
+		}
+		var total int64
+		for _, n := range daily {
+			total += n
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"tenant_count":      counts.TenantCount,
+			"service_count":     counts.ServiceCount,
+			"route_count":       counts.RouteCount,
+			"credential_count":  counts.CredentialCount,
+			"plugin_count":      counts.PluginCount,
+			"usage_series":      series,
+			"usage_last_7_days": daily,
+			"total_requests":    total,
+		})
+	}
+}
+
+func IngestUsage(token string, routes *repository.RouteRepo, stats *repository.UsageRepo, usage *service.UsageService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if subtleEquals(c.GetHeader("X-Usage-Token"), token) == false {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			return
+		}
+		var body struct {
+			Latencies struct {
+				Request int `json:"request"`
+			} `json:"latencies"`
+			Response struct {
+				Status int `json:"status"`
+			} `json:"response"`
+			Route struct {
+				ID string `json:"id"`
+			} `json:"route"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if body.Route.ID == "" {
+			c.Status(http.StatusNoContent)
+			return
+		}
+		route, err := routes.GetByKongID(c.Request.Context(), body.Route.ID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				c.Status(http.StatusNoContent)
+				return
+			}
+			writeError(c, err)
+			return
+		}
+		failed := body.Response.Status >= 500
+		if err := stats.Increment(c.Request.Context(), route.TenantID, route.ID, failed, int64(body.Latencies.Request)); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := usage.Incr(c.Request.Context(), route.TenantID, route.ID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+func ListAudit(audit *service.AuditService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		filter := model.AuditFilter{
+			TenantID:     tenantID,
+			UserID:       c.Query("user_id"),
+			Action:       c.Query("action"),
+			ResourceType: c.Query("resource_type"),
+		}
+		if raw := c.Query("from"); raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "from must be RFC3339"})
+				return
+			}
+			filter.From = &parsed
+		}
+		if raw := c.Query("to"); raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "to must be RFC3339"})
+				return
+			}
+			filter.To = &parsed
+		}
+		list, err := audit.List(requestContext(c), filter)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func GetQuota(tenants *service.TenantService, gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if tenantID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+			return
+		}
+		tenant, err := tenants.Get(requestContext(c), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		routes, err := gateway.ListRoutes(requestContext(c), tenantID, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"tenant_id": tenant.ID, "quota_routes": tenant.QuotaRoutes, "quota_qps": tenant.QuotaQPS,
+			"route_count": len(routes),
+		})
+	}
+}
+
+func UpdateQuota(tenants *service.TenantService, gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req struct {
+			QuotaRoutes int `json:"quota_routes"`
+			QuotaQPS    int `json:"quota_qps"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		tenant, err := tenants.UpdateQuota(requestContext(c), c.Param("id"), req.QuotaRoutes, req.QuotaQPS)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := gateway.ReapplyQuota(requestContext(c), tenant.ID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, tenant)
+	}
+}
+
+func SetRateLimit(gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Second int `json:"second"`
+			Minute int `json:"minute"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if err := gateway.SetRouteRateLimit(requestContext(c), c.Param("id"), tenantID, req.Second, req.Minute); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "updated"})
+	}
+}
+
+func ListEnvironments(gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusOK, []gin.H{
+			{"name": "dev", "description": "Development"},
+			{"name": "staging", "description": "Staging"},
+			{"name": "prod", "description": "Production"},
+		})
+	}
+}
+
+func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			TenantID string `json:"tenant_id"`
+			From     string `json:"from"`
+			To       string `json:"to"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if tenantID == "" {
+			tenantID = req.TenantID
+		}
+		if err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To})
+	}
+}
+
+func ExportConfig(config *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		document, err := config.ExportYAML(requestContext(c), tenantID, c.Query("environment"))
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"yaml": document})
+	}
+}
+
+func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			TenantID    string `json:"tenant_id"`
+			Environment string `json:"environment"`
+			YAML        string `json:"yaml"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if tenantID == "" {
+			tenantID = req.TenantID
+		}
+		if err := config.ImportYAML(requestContext(c), tenantID, req.Environment, req.YAML); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "imported"})
+	}
+}
+
+func ListAlerts(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		list, err := alerts.List(requestContext(c), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func CreateAlert(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var rule model.AlertRule
+		if err := c.ShouldBindJSON(&rule); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if tenantID == "" {
+			tenantID = rule.TenantID
+		}
+		rule.TenantID = tenantID
+		rule.Enabled = true
+		if err := alerts.Create(requestContext(c), &rule); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, rule)
+	}
+}
+
+func DeleteAlert(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := alerts.Delete(requestContext(c), c.Param("id"), tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+	}
+}
+
+func subtleEquals(got, want string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	diff := 0
+	for i := 0; i < len(got); i++ {
+		diff |= int(got[i] ^ want[i])
+	}
+	return diff == 0
+}

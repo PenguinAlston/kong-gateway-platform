@@ -2,10 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 )
 
 type TenantRepo struct {
@@ -44,7 +47,35 @@ func (r *TenantRepo) List(ctx context.Context) ([]model.Tenant, error) {
 		}
 		tenants = append(tenants, t)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if tenants == nil {
+		tenants = []model.Tenant{}
+	}
 	return tenants, nil
+}
+
+func (r *TenantRepo) UpdateQuota(ctx context.Context, id string, routes, qps int) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE tenants SET quota_routes = $2, quota_qps = $3 WHERE id = $1`, id, routes, qps)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *TenantRepo) Delete(ctx context.Context, id string) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (r *TenantRepo) GetByID(ctx context.Context, id string) (*model.Tenant, error) {
@@ -52,6 +83,9 @@ func (r *TenantRepo) GetByID(ctx context.Context, id string) (*model.Tenant, err
 		`SELECT id, name, code, status, plan, quota_routes, quota_qps, created_at FROM tenants WHERE id = $1`, id)
 	var t model.Tenant
 	if err := row.Scan(&t.ID, &t.Name, &t.Code, &t.Status, &t.Plan, &t.QuotaRoutes, &t.QuotaQPS, &t.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &t, nil

@@ -3,80 +3,896 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 )
 
-type GatewayService struct {
-	serviceRepo *repository.ServiceRepo
-	routeRepo   *repository.RouteRepo
-	kong       *kong.Client
+type ServiceStore interface {
+	Create(ctx context.Context, s *model.Service) error
+	Update(ctx context.Context, s *model.Service) error
+	Delete(ctx context.Context, id string) error
+	GetByID(ctx context.Context, id string) (*model.Service, error)
+	List(ctx context.Context, tenantID, env string) ([]model.Service, error)
 }
 
-func NewGatewayService(sr *repository.ServiceRepo, rr *repository.RouteRepo, k *kong.Client) *GatewayService {
-	return &GatewayService{serviceRepo: sr, routeRepo: rr, kong: k}
+type RouteStore interface {
+	Create(ctx context.Context, rt *model.Route) error
+	Update(ctx context.Context, rt *model.Route) error
+	Delete(ctx context.Context, id string) error
+	GetByID(ctx context.Context, id string) (*model.Route, error)
+	List(ctx context.Context, tenantID, env string) ([]model.Route, error)
+	ListByService(ctx context.Context, serviceID string) ([]model.Route, error)
+	Count(ctx context.Context, tenantID string) (int, error)
+}
+
+type PluginStore interface {
+	Create(ctx context.Context, p *model.Plugin) error
+	Update(ctx context.Context, p *model.Plugin) error
+	Delete(ctx context.Context, id string) error
+	GetByID(ctx context.Context, id string) (*model.Plugin, error)
+	List(ctx context.Context, tenantID, env string) ([]model.Plugin, error)
+	ListByService(ctx context.Context, serviceID string) ([]model.Plugin, error)
+	ListByRoute(ctx context.Context, routeID string) ([]model.Plugin, error)
+}
+
+type EnvironmentReplacer interface {
+	Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin) error
+}
+
+type KongGateway interface {
+	CreateService(ctx context.Context, body kong.Service) (*kong.Service, error)
+	UpdateService(ctx context.Context, id string, body kong.Service) (*kong.Service, error)
+	DeleteService(ctx context.Context, id string) error
+	CreateRoute(ctx context.Context, serviceID string, body kong.Route) (*kong.Route, error)
+	UpdateRoute(ctx context.Context, id string, body kong.Route) (*kong.Route, error)
+	DeleteRoute(ctx context.Context, id string) error
+	CreatePlugin(ctx context.Context, body kong.Plugin) (*kong.Plugin, error)
+	UpdatePlugin(ctx context.Context, id string, body kong.Plugin) (*kong.Plugin, error)
+	DeletePlugin(ctx context.Context, id string) error
+}
+
+type CredentialLookup interface {
+	ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error)
+}
+
+type GatewayService struct {
+	services    ServiceStore
+	routes      RouteStore
+	plugins     PluginStore
+	catalog     EnvironmentReplacer
+	kong        KongGateway
+	lookup      CredentialLookup
+	tenants     TenantReader
+	auditor     Auditor
+	usageIngest string
+	usageToken  string
+}
+
+type TenantReader interface {
+	GetByID(ctx context.Context, id string) (*model.Tenant, error)
+}
+
+func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginStore, catalog EnvironmentReplacer, kongClient KongGateway) *GatewayService {
+	return &GatewayService{services: services, routes: routes, plugins: plugins, catalog: catalog, kong: kongClient}
+}
+
+func (s *GatewayService) SetCredentialLookup(lookup CredentialLookup) {
+	s.lookup = lookup
+}
+
+func (s *GatewayService) SetTenantReader(tenants TenantReader) {
+	s.tenants = tenants
+}
+
+func (s *GatewayService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
+}
+
+func (s *GatewayService) SetUsageIngest(endpoint, token string) {
+	s.usageIngest = endpoint
+	s.usageToken = token
+}
+
+func (s *GatewayService) ListServices(ctx context.Context, tenantID, env string) ([]model.Service, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.services.List(ctx, tenantID, env)
 }
 
 func (s *GatewayService) CreateService(ctx context.Context, svc *model.Service) error {
-	if err := s.serviceRepo.Create(ctx, svc); err != nil {
+	if err := prepareService(svc); err != nil {
 		return err
 	}
-	_, err := s.kong.CreateService(kong.KongService{
-		Name: fmt.Sprint(svc.TenantID, "-", svc.Name), Protocol: svc.Protocol, Host: svc.Host, Port: svc.Port, Path: svc.Path,
-	})
-	return err
+	if err := s.services.Create(ctx, svc); err != nil {
+		return err
+	}
+	if err := s.pushService(ctx, svc); err != nil {
+		return rolledBack(err, s.services.Delete(ctx, svc.ID))
+	}
+	if err := s.attachExistingAuth(ctx, svc); err != nil {
+		if delErr := s.kong.DeleteService(ctx, svc.KongID); delErr != nil {
+			return fmt.Errorf("%w; kong cleanup: %v", err, delErr)
+		}
+		return rolledBack(err, s.services.Delete(ctx, svc.ID))
+	}
+	return recordChange(ctx, s.auditor, "service.create", "service", svc.ID, svc.TenantID, nil, svc)
 }
 
-func (s *GatewayService) ListServices(ctx context.Context, tenantID string) ([]model.Service, error) {
-	return s.serviceRepo.ListByTenant(ctx, tenantID)
-}
-
-func (s *GatewayService) UpdateService(ctx context.Context, svc *model.Service) error {
-	return s.serviceRepo.Update(ctx, svc)
-}
-
-func (s *GatewayService) DeleteService(ctx context.Context, id string) error {
-	svc, err := s.serviceRepo.GetByID(ctx, id)
+func (s *GatewayService) UpdateService(ctx context.Context, incoming *model.Service, callerTenant string) error {
+	prev, err := s.services.GetByID(ctx, incoming.ID)
 	if err != nil {
 		return err
 	}
-	if err := s.serviceRepo.Delete(ctx, id); err != nil {
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
 		return err
 	}
-	return s.kong.DeleteService(fmt.Sprint(svc.TenantID, "-", svc.Name))
+	next := mergeService(prev, incoming)
+	if err := prepareService(next); err != nil {
+		return err
+	}
+	if err := s.services.Update(ctx, next); err != nil {
+		return err
+	}
+	if err := s.pushService(ctx, next); err != nil {
+		return rolledBack(err, s.services.Update(ctx, prev))
+	}
+	*incoming = *next
+	return recordChange(ctx, s.auditor, "service.update", "service", next.ID, next.TenantID, prev, next)
+}
+
+func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant string) error {
+	prev, err := s.services.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
+		return err
+	}
+	routes, err := s.routes.ListByService(ctx, id)
+	if err != nil {
+		return err
+	}
+	plugins, err := s.plugins.ListByService(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.services.Delete(ctx, id); err != nil {
+		return err
+	}
+	if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
+		return rolledBack(err, s.restoreServiceTree(ctx, prev, routes, plugins))
+	}
+	return recordChange(ctx, s.auditor, "service.delete", "service", prev.ID, prev.TenantID, prev, nil)
+}
+
+func (s *GatewayService) ListRoutes(ctx context.Context, tenantID, env string) ([]model.Route, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.routes.List(ctx, tenantID, env)
 }
 
 func (s *GatewayService) CreateRoute(ctx context.Context, rt *model.Route, paths, methods []string) error {
-	if err := s.routeRepo.Create(ctx, rt); err != nil {
-		return err
-	}
-	svc, err := s.serviceRepo.GetByID(ctx, rt.ServiceID)
+	svc, err := s.services.GetByID(ctx, rt.ServiceID)
 	if err != nil {
 		return err
 	}
-	_, err = s.kong.CreateRoute(kong.KongRoute{
-		Name: fmt.Sprint(rt.TenantID, "-", rt.Name), Service: fmt.Sprint(rt.TenantID, "-", svc.Name), Paths: paths, Methods: methods,
+	if rt.TenantID == "" {
+		rt.TenantID = svc.TenantID
+	}
+	if svc.TenantID != rt.TenantID {
+		return ErrForbidden
+	}
+	if rt.Environment == "" {
+		rt.Environment = svc.Environment
+	}
+	if err := prepareRoute(rt, paths, methods); err != nil {
+		return err
+	}
+	if rt.Environment != svc.Environment {
+		return fmt.Errorf("%w: route environment must match its service", ErrInvalid)
+	}
+	if err := s.enforceRouteQuota(ctx, rt.TenantID); err != nil {
+		return err
+	}
+	if err := s.routes.Create(ctx, rt); err != nil {
+		return err
+	}
+	if err := s.pushRoute(ctx, rt); err != nil {
+		return rolledBack(err, s.routes.Delete(ctx, rt.ID))
+	}
+	if err := s.applyRouteControls(ctx, rt); err != nil {
+		return s.rollbackRoute(ctx, rt, err)
+	}
+	return recordChange(ctx, s.auditor, "route.create", "route", rt.ID, rt.TenantID, nil, rt)
+}
+
+func (s *GatewayService) UpdateRoute(ctx context.Context, incoming *model.Route, callerTenant string, stripPath *bool) error {
+	prev, err := s.routes.GetByID(ctx, incoming.ID)
+	if err != nil {
+		return err
+	}
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
+		return err
+	}
+	next := mergeRoute(prev, incoming)
+	if stripPath != nil {
+		next.StripPath = *stripPath
+	}
+	svc, err := s.services.GetByID(ctx, next.ServiceID)
+	if err != nil {
+		return err
+	}
+	if svc.TenantID != next.TenantID || svc.Environment != next.Environment {
+		return fmt.Errorf("%w: route must stay on a service in the same tenant and environment", ErrInvalid)
+	}
+	paths, err := decodeList(next.Paths)
+	if err != nil {
+		return err
+	}
+	methods, err := decodeList(next.Methods)
+	if err != nil {
+		return err
+	}
+	if err := prepareRoute(next, paths, methods); err != nil {
+		return err
+	}
+	if err := s.routes.Update(ctx, next); err != nil {
+		return err
+	}
+	if err := s.pushRoute(ctx, next); err != nil {
+		return rolledBack(err, s.routes.Update(ctx, prev))
+	}
+	*incoming = *next
+	return nil
+}
+
+func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant string) error {
+	prev, err := s.routes.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
+		return err
+	}
+	plugins, err := s.plugins.ListByRoute(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.routes.Delete(ctx, id); err != nil {
+		return err
+	}
+	if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
+		return rolledBack(err, s.restoreRoute(ctx, prev, plugins))
+	}
+	return nil
+}
+
+func (s *GatewayService) ListPlugins(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.plugins.List(ctx, tenantID, env)
+}
+
+func (s *GatewayService) CreatePlugin(ctx context.Context, p *model.Plugin) error {
+	if err := s.preparePlugin(ctx, p); err != nil {
+		return err
+	}
+	if err := s.plugins.Create(ctx, p); err != nil {
+		return err
+	}
+	if err := s.pushPlugin(ctx, p); err != nil {
+		return rolledBack(err, s.plugins.Delete(ctx, p.ID))
+	}
+	return nil
+}
+
+func (s *GatewayService) UpdatePlugin(ctx context.Context, incoming *model.Plugin, callerTenant string, enabled *bool) error {
+	prev, err := s.plugins.GetByID(ctx, incoming.ID)
+	if err != nil {
+		return err
+	}
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
+		return err
+	}
+	next := mergePlugin(prev, incoming)
+	if enabled != nil {
+		next.Enabled = *enabled
+	}
+	if err := s.preparePlugin(ctx, next); err != nil {
+		return err
+	}
+	if err := s.plugins.Update(ctx, next); err != nil {
+		return err
+	}
+	if err := s.pushPlugin(ctx, next); err != nil {
+		return rolledBack(err, s.plugins.Update(ctx, prev))
+	}
+	*incoming = *next
+	return nil
+}
+
+func (s *GatewayService) DeletePlugin(ctx context.Context, id, callerTenant string) error {
+	prev, err := s.plugins.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := authorize(prev.TenantID, callerTenant); err != nil {
+		return err
+	}
+	if err := s.plugins.Delete(ctx, id); err != nil {
+		return err
+	}
+	if prev.KongID == "" {
+		return nil
+	}
+	if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
+		return rolledBack(err, s.plugins.Create(ctx, prev))
+	}
+	return nil
+}
+
+func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (model.Snapshot, error) {
+	services, err := s.services.List(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	routes, err := s.routes.List(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	plugins, err := s.plugins.List(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	return model.Snapshot{Environment: env, Services: services, Routes: routes, Plugins: plugins}, nil
+}
+
+func (s *GatewayService) Replace(ctx context.Context, tenantID, env string, snap model.Snapshot) error {
+	return s.catalog.Replace(ctx, tenantID, env, snap.Services, snap.Routes, snap.Plugins)
+}
+
+func (s *GatewayService) Reconcile(ctx context.Context, snap model.Snapshot) error {
+	for i := range snap.Services {
+		if err := s.pushService(ctx, &snap.Services[i]); err != nil {
+			return err
+		}
+	}
+	for i := range snap.Routes {
+		if err := s.pushRoute(ctx, &snap.Routes[i]); err != nil {
+			return err
+		}
+	}
+	for i := range snap.Plugins {
+		if err := s.pushPlugin(ctx, &snap.Plugins[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired model.Snapshot) error {
+	keepServices := idsOf(len(desired.Services), func(i int) string { return desired.Services[i].KongID })
+	keepRoutes := idsOf(len(desired.Routes), func(i int) string { return desired.Routes[i].KongID })
+	keepPlugins := idsOf(len(desired.Plugins), func(i int) string { return desired.Plugins[i].KongID })
+	for _, plugin := range previous.Plugins {
+		if plugin.KongID != "" && !keepPlugins[plugin.KongID] {
+			if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
+				return err
+			}
+		}
+	}
+	for _, route := range previous.Routes {
+		if route.KongID != "" && !keepRoutes[route.KongID] {
+			if err := s.kong.DeleteRoute(ctx, route.KongID); err != nil {
+				return err
+			}
+		}
+	}
+	for _, svc := range previous.Services {
+		if svc.KongID != "" && !keepServices[svc.KongID] {
+			if err := s.kong.DeleteService(ctx, svc.KongID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) error {
+	body := kong.Service{
+		Name:     KongObjectName(svc.TenantID, svc.Environment, svc.Name),
+		Protocol: svc.Protocol,
+		Host:     svc.Host,
+		Port:     svc.Port,
+		Path:     svc.Path,
+	}
+	if svc.KongID == "" {
+		created, err := s.kong.CreateService(ctx, body)
+		if err != nil {
+			return err
+		}
+		svc.KongID = created.ID
+		if err := s.services.Update(ctx, svc); err != nil {
+			if delErr := s.kong.DeleteService(ctx, created.ID); delErr != nil {
+				return fmt.Errorf("save service kong id: %w; kong cleanup: %v", err, delErr)
+			}
+			svc.KongID = ""
+			return err
+		}
+		return nil
+	}
+	if _, err := s.kong.UpdateService(ctx, svc.KongID, body); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *GatewayService) pushRoute(ctx context.Context, rt *model.Route) error {
+	svc, err := s.services.GetByID(ctx, rt.ServiceID)
+	if err != nil {
+		return err
+	}
+	if svc.KongID == "" {
+		return fmt.Errorf("%w: service is not synced to kong", ErrInvalid)
+	}
+	paths, err := decodeList(rt.Paths)
+	if err != nil {
+		return err
+	}
+	methods, err := decodeList(rt.Methods)
+	if err != nil {
+		return err
+	}
+	body := kong.Route{
+		Name:      KongObjectName(rt.TenantID, rt.Environment, rt.Name),
+		Paths:     paths,
+		Methods:   methods,
+		StripPath: boolPtr(rt.StripPath),
+		Service:   &kong.Ref{ID: svc.KongID},
+	}
+	if rt.KongID == "" {
+		created, err := s.kong.CreateRoute(ctx, svc.KongID, body)
+		if err != nil {
+			return err
+		}
+		rt.KongID = created.ID
+		if err := s.routes.Update(ctx, rt); err != nil {
+			if delErr := s.kong.DeleteRoute(ctx, created.ID); delErr != nil {
+				return fmt.Errorf("save route kong id: %w; kong cleanup: %v", err, delErr)
+			}
+			rt.KongID = ""
+			return err
+		}
+		return nil
+	}
+	if _, err := s.kong.UpdateRoute(ctx, rt.KongID, body); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error {
+	cfg, err := parseConfig(p.Config)
+	if err != nil {
+		return err
+	}
+	body := kong.Plugin{
+		Name:    p.PluginName,
+		Config:  cfg,
+		Enabled: boolPtr(p.Enabled),
+	}
+	if p.ServiceID != "" {
+		svc, err := s.services.GetByID(ctx, p.ServiceID)
+		if err != nil {
+			return err
+		}
+		if svc.KongID == "" {
+			return fmt.Errorf("%w: service is not synced to kong", ErrInvalid)
+		}
+		body.Service = &kong.Ref{ID: svc.KongID}
+	}
+	if p.RouteID != "" {
+		rt, err := s.routes.GetByID(ctx, p.RouteID)
+		if err != nil {
+			return err
+		}
+		if rt.KongID == "" {
+			return fmt.Errorf("%w: route is not synced to kong", ErrInvalid)
+		}
+		body.Route = &kong.Ref{ID: rt.KongID}
+	}
+	if p.KongID == "" {
+		created, err := s.kong.CreatePlugin(ctx, body)
+		if err != nil {
+			return err
+		}
+		p.KongID = created.ID
+		if err := s.plugins.Update(ctx, p); err != nil {
+			if delErr := s.kong.DeletePlugin(ctx, created.ID); delErr != nil {
+				return fmt.Errorf("save plugin kong id: %w; kong cleanup: %v", err, delErr)
+			}
+			p.KongID = ""
+			return err
+		}
+		return nil
+	}
+	if _, err := s.kong.UpdatePlugin(ctx, p.KongID, body); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *GatewayService) deleteServiceFromKong(ctx context.Context, svc *model.Service, routes []model.Route, plugins []model.Plugin) error {
+	if svc.KongID != "" {
+		return s.kong.DeleteService(ctx, svc.KongID)
+	}
+	for _, plugin := range plugins {
+		if plugin.KongID == "" {
+			continue
+		}
+		if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
+			return err
+		}
+	}
+	for _, route := range routes {
+		if route.KongID == "" {
+			continue
+		}
+		if err := s.kong.DeleteRoute(ctx, route.KongID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) deleteRouteFromKong(ctx context.Context, rt *model.Route, plugins []model.Plugin) error {
+	if rt.KongID != "" {
+		return s.kong.DeleteRoute(ctx, rt.KongID)
+	}
+	for _, plugin := range plugins {
+		if plugin.KongID == "" {
+			continue
+		}
+		if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) restoreServiceTree(ctx context.Context, svc *model.Service, routes []model.Route, plugins []model.Plugin) error {
+	if err := s.services.Create(ctx, svc); err != nil {
+		return err
+	}
+	if err := s.restoreRoutes(ctx, routes); err != nil {
+		return err
+	}
+	return s.restorePlugins(ctx, plugins)
+}
+
+func (s *GatewayService) restoreRoute(ctx context.Context, rt *model.Route, plugins []model.Plugin) error {
+	if err := s.routes.Create(ctx, rt); err != nil {
+		return err
+	}
+	return s.restorePlugins(ctx, plugins)
+}
+
+func (s *GatewayService) restoreRoutes(ctx context.Context, routes []model.Route) error {
+	for i := range routes {
+		if err := s.routes.Create(ctx, &routes[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) restorePlugins(ctx context.Context, plugins []model.Plugin) error {
+	for i := range plugins {
+		if err := s.plugins.Create(ctx, &plugins[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) error {
+	p.Name = strings.TrimSpace(p.Name)
+	p.PluginName = strings.TrimSpace(p.PluginName)
+	if p.Name == "" || p.PluginName == "" {
+		return fmt.Errorf("%w: name and plugin_name are required", ErrInvalid)
+	}
+	if p.ServiceID == "" && p.RouteID == "" {
+		return fmt.Errorf("%w: plugin must target a service or route", ErrInvalid)
+	}
+	if _, err := parseConfig(p.Config); err != nil {
+		return err
+	}
+	if p.Config == "" {
+		p.Config = "{}"
+	}
+	if p.Source == "" {
+		p.Source = "user"
+	}
+	if p.Status == "" {
+		p.Status = "active"
+	}
+	var env string
+	if p.ServiceID != "" {
+		svc, err := s.services.GetByID(ctx, p.ServiceID)
+		if err != nil {
+			return err
+		}
+		if p.TenantID == "" {
+			p.TenantID = svc.TenantID
+		}
+		if svc.TenantID != p.TenantID {
+			return ErrForbidden
+		}
+		env = svc.Environment
+	}
+	if p.RouteID != "" {
+		rt, err := s.routes.GetByID(ctx, p.RouteID)
+		if err != nil {
+			return err
+		}
+		if p.TenantID == "" {
+			p.TenantID = rt.TenantID
+		}
+		if rt.TenantID != p.TenantID {
+			return ErrForbidden
+		}
+		if env != "" && env != rt.Environment {
+			return fmt.Errorf("%w: service and route environments differ", ErrInvalid)
+		}
+		env = rt.Environment
+		if p.ServiceID == "" {
+			p.ServiceID = rt.ServiceID
+		}
+	}
+	if p.Environment == "" {
+		p.Environment = env
+	}
+	normalized, err := NormalizeEnv(p.Environment)
+	if err != nil {
+		return err
+	}
+	if normalized != env {
+		return fmt.Errorf("%w: plugin environment must match its target", ErrInvalid)
+	}
+	p.Environment = normalized
+	return nil
+}
+
+func prepareService(svc *model.Service) error {
+	svc.Name = strings.TrimSpace(svc.Name)
+	svc.Host = strings.TrimSpace(svc.Host)
+	if svc.Name == "" || svc.Host == "" || svc.TenantID == "" {
+		return fmt.Errorf("%w: name, host, and tenant_id are required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(svc.Environment)
+	if err != nil {
+		return err
+	}
+	svc.Environment = env
+	if svc.Protocol == "" {
+		svc.Protocol = "http"
+	}
+	if svc.Protocol != "http" && svc.Protocol != "https" {
+		return fmt.Errorf("%w: protocol must be http or https", ErrInvalid)
+	}
+	if svc.Port == 0 {
+		svc.Port = 80
+	}
+	if svc.Port < 1 || svc.Port > 65535 {
+		return fmt.Errorf("%w: invalid port", ErrInvalid)
+	}
+	if svc.Path == "" {
+		svc.Path = "/"
+	}
+	if svc.Status == "" {
+		svc.Status = "active"
+	}
+	return nil
+}
+
+func prepareRoute(rt *model.Route, paths, methods []string) error {
+	rt.Name = strings.TrimSpace(rt.Name)
+	if rt.Name == "" || rt.TenantID == "" || rt.ServiceID == "" {
+		return fmt.Errorf("%w: name, tenant_id, and service_id are required", ErrInvalid)
+	}
+	if len(paths) == 0 {
+		return fmt.Errorf("%w: at least one path is required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(rt.Environment)
+	if err != nil {
+		return err
+	}
+	rt.Environment = env
+	encodedPaths, err := encodeList(paths)
+	if err != nil {
+		return err
+	}
+	encodedMethods, err := encodeList(methods)
+	if err != nil {
+		return err
+	}
+	rt.Paths = encodedPaths
+	rt.Methods = encodedMethods
+	if rt.Status == "" {
+		rt.Status = "active"
+	}
+	return nil
+}
+
+func mergeService(prev, incoming *model.Service) *model.Service {
+	next := *prev
+	if incoming.Name != "" {
+		next.Name = incoming.Name
+	}
+	if incoming.Protocol != "" {
+		next.Protocol = incoming.Protocol
+	}
+	if incoming.Host != "" {
+		next.Host = incoming.Host
+	}
+	if incoming.Port != 0 {
+		next.Port = incoming.Port
+	}
+	if incoming.Path != "" {
+		next.Path = incoming.Path
+	}
+	if incoming.Status != "" {
+		next.Status = incoming.Status
+	}
+	if incoming.Environment != "" {
+		next.Environment = incoming.Environment
+	}
+	return &next
+}
+
+func mergeRoute(prev, incoming *model.Route) *model.Route {
+	next := *prev
+	if incoming.ServiceID != "" {
+		next.ServiceID = incoming.ServiceID
+	}
+	if incoming.Name != "" {
+		next.Name = incoming.Name
+	}
+	if incoming.Paths != "" {
+		next.Paths = incoming.Paths
+	}
+	if incoming.Methods != "" {
+		next.Methods = incoming.Methods
+	}
+	if incoming.Status != "" {
+		next.Status = incoming.Status
+	}
+	if incoming.Environment != "" {
+		next.Environment = incoming.Environment
+	}
+	return &next
+}
+
+func mergePlugin(prev, incoming *model.Plugin) *model.Plugin {
+	next := *prev
+	if incoming.Name != "" {
+		next.Name = incoming.Name
+	}
+	if incoming.PluginName != "" {
+		next.PluginName = incoming.PluginName
+	}
+	if incoming.ServiceID != "" {
+		next.ServiceID = incoming.ServiceID
+	}
+	if incoming.RouteID != "" {
+		next.RouteID = incoming.RouteID
+	}
+	if incoming.Config != "" {
+		next.Config = incoming.Config
+	}
+	if incoming.Source != "" {
+		next.Source = incoming.Source
+	}
+	if incoming.Environment != "" {
+		next.Environment = incoming.Environment
+	}
+	if incoming.Status != "" {
+		next.Status = incoming.Status
+	}
+	return &next
+}
+
+func optionalEnv(env string) (string, error) {
+	if env == "" {
+		return "", nil
+	}
+	return NormalizeEnv(env)
+}
+
+func (s *GatewayService) EnsureTenantPlugins(ctx context.Context, tenantID, typ string) error {
+	pluginName, err := pluginNameForCredential(typ)
+	if err != nil {
+		return err
+	}
+	services, err := s.services.List(ctx, tenantID, "")
+	if err != nil {
+		return err
+	}
+	for _, svc := range services {
+		if err := s.EnsureSystemPlugin(ctx, tenantID, svc.ID, pluginName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) EnsureSystemPlugin(ctx context.Context, tenantID, serviceID, pluginName string) error {
+	existing, err := s.plugins.ListByService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, plugin := range existing {
+		if plugin.PluginName == pluginName && plugin.Status != "deleted" {
+			return nil
+		}
+	}
+	return s.CreatePlugin(ctx, &model.Plugin{
+		TenantID:   tenantID,
+		Name:       pluginName,
+		PluginName: pluginName,
+		ServiceID:  serviceID,
+		Config:     "{}",
+		Enabled:    true,
+		Source:     "system",
+		Status:     "active",
 	})
-	return err
 }
 
-func (s *GatewayService) ListRoutes(ctx context.Context, tenantID string) ([]model.Route, error) {
-	return s.routeRepo.ListByTenant(ctx, tenantID)
-}
-
-func (s *GatewayService) UpdateRoute(ctx context.Context, rt *model.Route) error {
-	return s.routeRepo.Update(ctx, rt)
-}
-
-func (s *GatewayService) DeleteRoute(ctx context.Context, id string) error {
-	rt, err := s.routeRepo.GetByID(ctx, id)
+func (s *GatewayService) attachExistingAuth(ctx context.Context, svc *model.Service) error {
+	if s.lookup == nil {
+		return nil
+	}
+	types, err := s.lookup.ActiveTypes(ctx, svc.TenantID)
 	if err != nil {
 		return err
 	}
-	if err := s.routeRepo.Delete(ctx, id); err != nil {
-		return err
+	for typ := range types {
+		pluginName, err := pluginNameForCredential(typ)
+		if err != nil {
+			return err
+		}
+		if err := s.EnsureSystemPlugin(ctx, svc.TenantID, svc.ID, pluginName); err != nil {
+			return err
+		}
 	}
-	return s.kong.DeleteRoute(fmt.Sprint(rt.TenantID, "-", rt.Name))
+	return nil
+}
+
+func pluginNameForCredential(typ string) (string, error) {
+	switch typ {
+	case "api_key", "key-auth":
+		return "key-auth", nil
+	case "jwt":
+		return "jwt", nil
+	default:
+		return "", fmt.Errorf("%w: unsupported credential type %s", ErrInvalid, typ)
+	}
+}
+
+func idsOf(n int, id func(int) string) map[string]bool {
+	out := make(map[string]bool, n)
+	for i := 0; i < n; i++ {
+		if value := id(i); value != "" {
+			out[value] = true
+		}
+	}
+	return out
 }

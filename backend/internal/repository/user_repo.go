@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,9 @@ func (r *UserRepo) FindByUsername(ctx context.Context, username string) (*model.
 		 FROM users WHERE username = $1`, username)
 	var u model.User
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &u, nil
@@ -35,6 +39,9 @@ func (r *UserRepo) FindByID(ctx context.Context, id string) (*model.User, error)
 		 FROM users WHERE id = $1`, id)
 	var u model.User
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &u, nil
@@ -50,9 +57,12 @@ func (r *UserRepo) Create(ctx context.Context, u *model.User) error {
 	return err
 }
 
-func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.User, error) {
+func (r *UserRepo) List(ctx context.Context, tenantID string) ([]model.User, error) {
 	rows, err := r.db.Pool.Query(ctx,
-		`SELECT id, username, role, tenant_id, status, created_at FROM users WHERE tenant_id = $1`, tenantID)
+		`SELECT id, username, role, tenant_id, status, created_at
+		 FROM users
+		 WHERE ($1 = '' OR tenant_id = $1)
+		 ORDER BY created_at DESC`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -65,8 +75,15 @@ func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.U
 		}
 		users = append(users, u)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if users == nil {
+		users = []model.User{}
+	}
 	return users, nil
 }
 
-// ensure pgx import used for future extensions
-var _ = pgx.ErrNoRows
+func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.User, error) {
+	return r.List(ctx, tenantID)
+}

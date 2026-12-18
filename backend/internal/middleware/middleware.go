@@ -1,12 +1,13 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 func CORS() gin.HandlerFunc {
@@ -43,19 +44,38 @@ func Auth(secret string) gin.HandlerFunc {
 		}
 		tokenStr := strings.TrimPrefix(h, "Bearer ")
 		token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
+			if t.Method != jwt.SigningMethodHS256 {
+				return nil, fmt.Errorf("unexpected signing method")
+			}
 			return []byte(secret), nil
 		})
 		if err != nil || !token.Valid {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
 			return
 		}
-		claims := token.Claims.(jwt.MapClaims)
-		c.Set("user_id", claims["sub"])
-		c.Set("username", claims["username"])
-		c.Set("role", claims["role"])
-		c.Set("tenant_id", claims["tenant_id"])
+		claims, ok := token.Claims.(jwt.MapClaims)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+			return
+		}
+		c.Set("user_id", claimString(claims, "sub"))
+		c.Set("username", claimString(claims, "username"))
+		c.Set("role", claimString(claims, "role"))
+		c.Set("tenant_id", claimString(claims, "tenant_id"))
 		c.Next()
 	}
+}
+
+func claimString(claims jwt.MapClaims, key string) string {
+	value, ok := claims[key]
+	if !ok || value == nil {
+		return ""
+	}
+	text, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	return text
 }
 
 func RequireRole(roles ...string) gin.HandlerFunc {

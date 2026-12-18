@@ -1,23 +1,25 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
-	"github.com/gin-gonic/gin"
 )
 
 func ListServices(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _ := c.Get("tenant_id")
-		if tenantID == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
 			return
 		}
-		list, err := s.ListServices(c.Request.Context(), tenantID.(string))
+		list, err := s.ListServices(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, list)
@@ -26,37 +28,58 @@ func ListServices(s *service.GatewayService) gin.HandlerFunc {
 
 func CreateService(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var req model.Service
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			TenantID    string `json:"tenant_id"`
+			Name        string `json:"name"`
+			Protocol    string `json:"protocol"`
+			Host        string `json:"host"`
+			Port        int    `json:"port"`
+			Path        string `json:"path"`
+			Environment string `json:"environment"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		tenantID, _ := c.Get("tenant_id")
-		if tenantID != nil {
-			req.TenantID = tenantID.(string)
+		if tenantID == "" {
+			tenantID = req.TenantID
 		}
-		if req.Status == "" {
-			req.Status = "active"
-		}
-		if err := s.CreateService(c.Request.Context(), &req); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		if tenantID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
 			return
 		}
-		c.JSON(http.StatusCreated, req)
+		svc := &model.Service{
+			TenantID: tenantID, Name: req.Name, Protocol: req.Protocol, Host: req.Host,
+			Port: req.Port, Path: req.Path, Environment: req.Environment, Status: "active",
+		}
+		if err := s.CreateService(requestContext(c), svc); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, svc)
 	}
 }
 
 func UpdateService(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id := c.Param("id")
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
 		var req model.Service
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		req.ID = id
-		if err := s.UpdateService(c.Request.Context(), &req); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		req.ID = c.Param("id")
+		if err := s.UpdateService(requestContext(c), &req, tenantID); err != nil {
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, req)
@@ -65,8 +88,13 @@ func UpdateService(s *service.GatewayService) gin.HandlerFunc {
 
 func DeleteService(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := s.DeleteService(c.Request.Context(), c.Param("id")); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := s.DeleteService(requestContext(c), c.Param("id"), tenantID); err != nil {
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
@@ -75,14 +103,14 @@ func DeleteService(s *service.GatewayService) gin.HandlerFunc {
 
 func ListRoutes(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _ := c.Get("tenant_id")
-		if tenantID == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
 			return
 		}
-		list, err := s.ListRoutes(c.Request.Context(), tenantID.(string))
+		list, err := s.ListRoutes(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, list)
@@ -91,25 +119,41 @@ func ListRoutes(s *service.GatewayService) gin.HandlerFunc {
 
 func CreateRoute(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
 		var req struct {
-			ServiceID string   `json:"service_id" binding:"required"`
-			Name      string   `json:"name" binding:"required"`
-			Paths     []string `json:"paths" binding:"required"`
-			Methods   []string `json:"methods"`
+			TenantID    string   `json:"tenant_id"`
+			ServiceID   string   `json:"service_id"`
+			Name        string   `json:"name"`
+			Paths       []string `json:"paths"`
+			Methods     []string `json:"methods"`
+			Environment string   `json:"environment"`
+			StripPath   *bool    `json:"strip_path"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		tenantID, _ := c.Get("tenant_id")
-		rt := &model.Route{
-			TenantID:  tenantID.(string),
-			ServiceID: req.ServiceID,
-			Name:      req.Name,
-			Status:    "active",
+		if tenantID == "" {
+			tenantID = req.TenantID
 		}
-		if err := s.CreateRoute(c.Request.Context(), rt, req.Paths, req.Methods); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		if tenantID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+			return
+		}
+		strip := true
+		if req.StripPath != nil {
+			strip = *req.StripPath
+		}
+		rt := &model.Route{
+			TenantID: tenantID, ServiceID: req.ServiceID, Name: req.Name,
+			Environment: req.Environment, StripPath: strip, Status: "active",
+		}
+		if err := s.CreateRoute(requestContext(c), rt, req.Paths, req.Methods); err != nil {
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusCreated, rt)
@@ -118,24 +162,61 @@ func CreateRoute(s *service.GatewayService) gin.HandlerFunc {
 
 func UpdateRoute(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var req model.Route
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			ServiceID   string   `json:"service_id"`
+			Name        string   `json:"name"`
+			Paths       []string `json:"paths"`
+			Methods     []string `json:"methods"`
+			Environment string   `json:"environment"`
+			Status      string   `json:"status"`
+			StripPath   *bool    `json:"strip_path"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		req.ID = c.Param("id")
-		if err := s.UpdateRoute(c.Request.Context(), &req); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		rt := &model.Route{
+			ID: c.Param("id"), ServiceID: req.ServiceID, Name: req.Name,
+			Environment: req.Environment, Status: req.Status,
+		}
+		if req.Paths != nil {
+			encoded, err := json.Marshal(req.Paths)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			rt.Paths = string(encoded)
+		}
+		if req.Methods != nil {
+			encoded, err := json.Marshal(req.Methods)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			rt.Methods = string(encoded)
+		}
+		if err := s.UpdateRoute(requestContext(c), rt, tenantID, req.StripPath); err != nil {
+			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, req)
+		c.JSON(http.StatusOK, rt)
 	}
 }
 
 func DeleteRoute(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := s.DeleteRoute(c.Request.Context(), c.Param("id")); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := s.DeleteRoute(requestContext(c), c.Param("id"), tenantID); err != nil {
+			writeError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "deleted"})

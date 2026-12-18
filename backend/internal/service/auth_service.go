@@ -3,13 +3,15 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 )
 
 type AuthService struct {
@@ -42,11 +44,15 @@ func (s *AuthService) Login(ctx context.Context, req LoginRequest) (*LoginRespon
 	if u.Status != "active" {
 		return nil, errors.New("account disabled")
 	}
+	tenantID := ""
+	if u.TenantID != nil {
+		tenantID = *u.TenantID
+	}
 	claims := jwt.MapClaims{
 		"sub":       u.ID,
 		"username":  u.Username,
 		"role":      u.Role,
-		"tenant_id": u.TenantID,
+		"tenant_id": tenantID,
 		"exp":       time.Now().Add(24 * time.Hour).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -67,6 +73,9 @@ func (s *AuthService) EnsureAdmin(ctx context.Context, username, password string
 	if err == nil {
 		return nil
 	}
+	if !errors.Is(err, repository.ErrNotFound) {
+		return err
+	}
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
@@ -74,4 +83,29 @@ func (s *AuthService) EnsureAdmin(ctx context.Context, username, password string
 	return s.userRepo.Create(ctx, &model.User{
 		ID: uuid.NewString(), Username: username, PasswordHash: hash, Role: "platform_admin", Status: "active", CreatedAt: time.Now(),
 	})
+}
+
+func (s *AuthService) CreateUser(ctx context.Context, username, password, role string, tenantID *string) (*model.User, error) {
+	switch role {
+	case "tenant_admin", "tenant_user":
+	default:
+		return nil, fmt.Errorf("%w: role must be tenant_admin or tenant_user", ErrInvalid)
+	}
+	if tenantID == nil || *tenantID == "" {
+		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	if len(password) < 8 {
+		return nil, fmt.Errorf("%w: password must be at least 8 characters", ErrInvalid)
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return nil, err
+	}
+	user := &model.User{
+		Username: username, PasswordHash: hash, Role: role, TenantID: tenantID, Status: "active",
+	}
+	if err := s.userRepo.Create(ctx, user); err != nil {
+		return nil, err
+	}
+	return user, nil
 }

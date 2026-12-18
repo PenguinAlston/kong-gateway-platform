@@ -1,50 +1,82 @@
 import { useState } from 'react'
-import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout as AntLayout, Menu, Avatar, Dropdown, Space, Typography } from 'antd'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Avatar, Dropdown, Input, Layout as AntLayout, Menu, Space } from 'antd'
 import {
-  Dashboardoutlined, Apioutlined, NodeIndexoutlined, Teamoutlined, Keyoutlined, Useroutlined, Logoutoutlined,
+  AlertOutlined,
+  ApiOutlined,
+  AuditOutlined,
+  DashboardOutlined,
+  HistoryOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  NodeIndexOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
+  UserOutlined,
+  AppstoreOutlined,
 } from '@ant-design/icons'
+import { currentUser } from '../api/client'
 
 const { Header, Sider, Content } = AntLayout
 
 const menuItems = [
-  { key: '/', icon: Dashboardoutlined, label: '仪表盘' },
-  { key: '/services', icon: Apioutlined, label: '服务管理' },
-  { key: '/routes', icon: NodeIndexoutlined, label: '路由管理' },
-  { key: '/credentials', icon: Keyoutlined, label: '凭证管理' },
-  { key: '/tenants', icon: Teamoutlined, label: '租户管理' },
+  { key: '/', icon: <DashboardOutlined />, label: '仪表盘' },
+  { key: '/services', icon: <ApiOutlined />, label: '服务' },
+  { key: '/routes', icon: <NodeIndexOutlined />, label: '路由' },
+  { key: '/plugins', icon: <AppstoreOutlined />, label: '插件' },
+  { key: '/credentials', icon: <KeyOutlined />, label: '凭证' },
+  { key: '/quotas', icon: <ThunderboltOutlined />, label: '配额限流' },
+  { key: '/versions', icon: <HistoryOutlined />, label: '配置版本' },
+  { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
+  { key: '/alerts', icon: <AlertOutlined />, label: '告警' },
+  { key: '/tenants', icon: <TeamOutlined />, label: '租户' },
 ]
 
 export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
-  const user = JSON.parse(localStorage.getItem('user') || 'null')
-
-  const onMenuClick = ({ key }) => navigate(key)
+  const [tenantID, setTenantID] = useState(localStorage.getItem('tenant_id') || '')
+  const user = currentUser()
 
   const onLogout = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
+    localStorage.removeItem('tenant_id')
     navigate('/login')
+  }
+
+  const onTenant = (value) => {
+    const next = value.trim()
+    setTenantID(next)
+    if (next) localStorage.setItem('tenant_id', next)
+    else localStorage.removeItem('tenant_id')
   }
 
   return (
     <AntLayout style={{ minHeight: '100vh' }}>
       <Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} theme="dark">
-        <div style={{ height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: collapsed ? 14 : 16 }}>
+        <div style={{ height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>
           {collapsed ? 'KG' : '网关管理平台'}
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={[location.pathname]} items={menuItems} onClick={onMenuClick} />
+        <Menu theme="dark" mode="inline" selectedKeys={[location.pathname]} items={menuItems} onClick={({ key }) => navigate(key)} />
       </Sider>
       <AntLayout>
-        <Header style={{ background: '#fff', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', padding: '0 24px' }}>
-          <Dropdown menu={{
-            items: [{ key: 'logout', icon: Logoutoutlined, label: '退出登录', onClick: onLogout }],
-          }}>
+        <Header style={{ background: '#fff', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 16, padding: '0 24px' }}>
+          {user?.role === 'platform_admin' && (
+            <Input
+              style={{ width: 280 }}
+              placeholder="平台管理员：输入租户 ID 后回车"
+              value={tenantID}
+              onChange={(e) => setTenantID(e.target.value)}
+              onPressEnter={() => onTenant(tenantID)}
+              onBlur={() => onTenant(tenantID)}
+            />
+          )}
+          <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: onLogout }] }}>
             <Space style={{ cursor: 'pointer' }}>
-              <Avatar icon={Useroutlined} />
-              <span> {user?.username || '管理员'} </span>
+              <Avatar icon={<UserOutlined />} />
+              <span>{user?.username || '管理员'}</span>
             </Space>
           </Dropdown>
         </Header>

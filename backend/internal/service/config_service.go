@@ -1,0 +1,172 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+)
+
+type ConfigStore interface {
+	Create(ctx context.Context, v *model.ConfigVersion) error
+	UpdateStatus(ctx context.Context, id, status string, publishedAt *time.Time) error
+	Get(ctx context.Context, id string) (*model.ConfigVersion, error)
+	List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error)
+	NextVersion(ctx context.Context, tenantID, env string) (int, error)
+	DefaultClusterID(ctx context.Context) (string, error)
+}
+
+type ConfigService struct {
+	gateway *GatewayService
+	configs ConfigStore
+	auditor Auditor
+}
+
+func NewConfigService(gateway *GatewayService, configs ConfigStore) *ConfigService {
+	return &ConfigService{gateway: gateway, configs: configs}
+}
+
+func (s *ConfigService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
+}
+
+func (s *ConfigService) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.configs.List(ctx, tenantID, env)
+}
+
+func (s *ConfigService) Get(ctx context.Context, id, callerTenant string) (*model.ConfigVersion, error) {
+	version, err := s.configs.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorize(version.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	return version, nil
+}
+
+func (s *ConfigService) Publish(ctx context.Context, tenantID, env, userID, summary string) (*model.ConfigVersion, error) {
+	if tenantID == "" {
+		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := s.gateway.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	return s.publishSnapshot(ctx, tenantID, env, userID, summary, "", snap, nil)
+}
+
+func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, userID string) (*model.ConfigVersion, error) {
+	target, err := s.configs.Get(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorize(target.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	var snap model.Snapshot
+	if err := json.Unmarshal([]byte(target.ConfigSnapshot), &snap); err != nil {
+		return nil, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
+	}
+	if snap.Environment == "" {
+		snap.Environment = target.Environment
+	}
+	current, err := s.gateway.Snapshot(ctx, target.TenantID, target.Environment)
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("rollback to version %d", target.VersionNumber)
+	version, err := s.publishSnapshot(ctx, target.TenantID, target.Environment, userID, summary, target.ID, snap, &current)
+	if err != nil {
+		return nil, err
+	}
+	return version, nil
+}
+
+func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, userID, summary, rollbackFrom string, desired model.Snapshot, previous *model.Snapshot) (*model.ConfigVersion, error) {
+	number, err := s.configs.NextVersion(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	clusterID, err := s.configs.DefaultClusterID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(desired)
+	if err != nil {
+		return nil, err
+	}
+	version := &model.ConfigVersion{
+		TenantID:       tenantID,
+		ClusterID:      clusterID,
+		Environment:    env,
+		VersionNumber:  number,
+		Status:         "publishing",
+		ConfigSnapshot: string(raw),
+		ChangeSummary:  summary,
+		RollbackFrom:   rollbackFrom,
+		CreatedBy:      userID,
+	}
+	if err := s.configs.Create(ctx, version); err != nil {
+		return nil, err
+	}
+	fail := func(cause error) error {
+		if markErr := s.configs.UpdateStatus(ctx, version.ID, "failed", nil); markErr != nil {
+			return fmt.Errorf("%w; mark version failed: %v", cause, markErr)
+		}
+		version.Status = "failed"
+		return cause
+	}
+	if previous != nil {
+		if err := s.gateway.Replace(ctx, tenantID, env, desired); err != nil {
+			return nil, fail(err)
+		}
+	}
+	if err := s.gateway.Reconcile(ctx, desired); err != nil {
+		if previous != nil {
+			if rbErr := s.gateway.Replace(ctx, tenantID, env, *previous); rbErr != nil {
+				return nil, fail(fmt.Errorf("%w; platform rollback failed: %v", err, rbErr))
+			}
+			if rbErr := s.gateway.Reconcile(ctx, *previous); rbErr != nil {
+				return nil, fail(fmt.Errorf("%w; kong restore failed: %v", err, rbErr))
+			}
+			return nil, fail(fmt.Errorf("%w; platform state rolled back", err))
+		}
+		return nil, fail(fmt.Errorf("%w; platform resources were left unchanged", err))
+	}
+	if previous != nil {
+		if err := s.gateway.DeleteExtras(ctx, *previous, desired); err != nil {
+			if rbErr := s.gateway.Replace(ctx, tenantID, env, *previous); rbErr != nil {
+				return nil, fail(fmt.Errorf("%w; platform rollback failed: %v", err, rbErr))
+			}
+			if rbErr := s.gateway.Reconcile(ctx, *previous); rbErr != nil {
+				return nil, fail(fmt.Errorf("%w; kong restore failed: %v", err, rbErr))
+			}
+			return nil, fail(fmt.Errorf("%w; platform state rolled back", err))
+		}
+	}
+	now := time.Now().UTC()
+	if err := s.configs.UpdateStatus(ctx, version.ID, "published", &now); err != nil {
+		return nil, err
+	}
+	version.Status = "published"
+	version.PublishedAt = &now
+	action := "config.publish"
+	if rollbackFrom != "" {
+		action = "config.rollback"
+	}
+	if err := recordChange(ctx, s.auditor, action, "config_version", version.ID, tenantID, nil, version); err != nil {
+		return nil, err
+	}
+	return version, nil
+}

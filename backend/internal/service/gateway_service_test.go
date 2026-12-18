@@ -1,0 +1,422 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
+)
+
+type memDB struct {
+	mu       sync.Mutex
+	services []model.Service
+	routes   []model.Route
+	plugins  []model.Plugin
+	versions []model.ConfigVersion
+}
+
+func (m *memDB) Create(ctx context.Context, s *model.Service) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.ID == "" {
+		s.ID = "svc-local"
+	}
+	for _, existing := range m.services {
+		if existing.ID == s.ID {
+			return fmt.Errorf("duplicate service %s", s.ID)
+		}
+	}
+	m.services = append(m.services, *s)
+	return nil
+}
+
+func (m *memDB) Update(ctx context.Context, s *model.Service) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.services {
+		if m.services[i].ID == s.ID {
+			m.services[i] = *s
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+
+func (m *memDB) Delete(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.services[:0]
+	found := false
+	for _, svc := range m.services {
+		if svc.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, svc)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	m.services = next
+	routes := m.routes[:0]
+	for _, rt := range m.routes {
+		if rt.ServiceID != id {
+			routes = append(routes, rt)
+		}
+	}
+	m.routes = routes
+	plugins := m.plugins[:0]
+	for _, plugin := range m.plugins {
+		if plugin.ServiceID != id {
+			plugins = append(plugins, plugin)
+		}
+	}
+	m.plugins = plugins
+	return nil
+}
+
+func (m *memDB) GetByID(ctx context.Context, id string) (*model.Service, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, svc := range m.services {
+		if svc.ID == id {
+			copy := svc
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (m *memDB) List(ctx context.Context, tenantID, env string) ([]model.Service, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.Service, 0)
+	for _, svc := range m.services {
+		if (tenantID == "" || svc.TenantID == tenantID) && (env == "" || svc.Environment == env) {
+			out = append(out, svc)
+		}
+	}
+	return out, nil
+}
+
+func (m *memDB) Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := make([]model.Service, 0, len(m.services))
+	for _, svc := range m.services {
+		if svc.TenantID == tenantID && svc.Environment == env {
+			continue
+		}
+		kept = append(kept, svc)
+	}
+	m.services = append(kept, services...)
+	return nil
+}
+
+func (m *memDB) routeCreate(ctx context.Context, rt *model.Route) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.routes = append(m.routes, *rt)
+	return nil
+}
+
+type routeAdapter struct{ *memDB }
+
+func (a routeAdapter) Create(ctx context.Context, rt *model.Route) error {
+	return a.routeCreate(ctx, rt)
+}
+func (a routeAdapter) Update(ctx context.Context, rt *model.Route) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.routes {
+		if a.routes[i].ID == rt.ID {
+			a.routes[i] = *rt
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+func (a routeAdapter) Delete(ctx context.Context, id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := a.routes[:0]
+	found := false
+	for _, rt := range a.routes {
+		if rt.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, rt)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	a.routes = next
+	return nil
+}
+func (a routeAdapter) GetByID(ctx context.Context, id string) (*model.Route, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, rt := range a.routes {
+		if rt.ID == id {
+			copy := rt
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+func (a routeAdapter) List(ctx context.Context, tenantID, env string) ([]model.Route, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]model.Route, 0)
+	for _, rt := range a.routes {
+		if (tenantID == "" || rt.TenantID == tenantID) && (env == "" || rt.Environment == env) {
+			out = append(out, rt)
+		}
+	}
+	return out, nil
+}
+func (a routeAdapter) ListByService(ctx context.Context, serviceID string) ([]model.Route, error) {
+	return []model.Route{}, nil
+}
+func (a routeAdapter) Count(ctx context.Context, tenantID string) (int, error) {
+	return 0, nil
+}
+
+type pluginAdapter struct{ *memDB }
+
+func (a pluginAdapter) Create(ctx context.Context, p *model.Plugin) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.plugins = append(a.plugins, *p)
+	return nil
+}
+func (a pluginAdapter) Update(ctx context.Context, p *model.Plugin) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.plugins {
+		if a.plugins[i].ID == p.ID {
+			a.plugins[i] = *p
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+func (a pluginAdapter) Delete(ctx context.Context, id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := a.plugins[:0]
+	found := false
+	for _, plugin := range a.plugins {
+		if plugin.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, plugin)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	a.plugins = next
+	return nil
+}
+func (a pluginAdapter) GetByID(ctx context.Context, id string) (*model.Plugin, error) {
+	return nil, repository.ErrNotFound
+}
+func (a pluginAdapter) List(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]model.Plugin, 0)
+	for _, plugin := range a.plugins {
+		if (tenantID == "" || plugin.TenantID == tenantID) && (env == "" || plugin.Environment == env) {
+			out = append(out, plugin)
+		}
+	}
+	return out, nil
+}
+func (a pluginAdapter) ListByService(ctx context.Context, serviceID string) ([]model.Plugin, error) {
+	return []model.Plugin{}, nil
+}
+func (a pluginAdapter) ListByRoute(ctx context.Context, routeID string) ([]model.Plugin, error) {
+	return []model.Plugin{}, nil
+}
+
+func TestCreateServiceRollsBackWhenKongFails(t *testing.T) {
+	store := &memDB{}
+	client := kong.NewClient(httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"message":"down"}`)
+	})).URL)
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, client)
+	err := gw.CreateService(context.Background(), &model.Service{TenantID: "t1", Name: "api", Host: "example.com"})
+	if err == nil {
+		t.Fatal("expected kong failure")
+	}
+	list, err := store.List(context.Background(), "t1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("services left in platform db: %+v", list)
+	}
+}
+
+func TestUpdateServiceRollsBackWhenKongFails(t *testing.T) {
+	store := &memDB{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"patch failed"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"kong-svc","name":"api"}`)
+	}))
+	defer srv.Close()
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	created := &model.Service{TenantID: "t1", Name: "api", Host: "old.example"}
+	if err := gw.CreateService(context.Background(), created); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	updated := &model.Service{ID: created.ID, Host: "new.example"}
+	if err := gw.UpdateService(context.Background(), updated, "t1"); err == nil {
+		t.Fatal("expected update failure")
+	}
+	got, err := store.GetByID(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Host != "old.example" {
+		t.Fatalf("host = %s, want old.example", got.Host)
+	}
+}
+
+func TestDeleteServiceRollsBackWhenKongFails(t *testing.T) {
+	store := &memDB{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"nope"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"kong-svc"}`)
+	}))
+	defer srv.Close()
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	created := &model.Service{TenantID: "t1", Name: "api", Host: "example.com"}
+	if err := gw.CreateService(context.Background(), created); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := gw.DeleteService(context.Background(), created.ID, "t1"); err == nil {
+		t.Fatal("expected delete failure")
+	}
+	got, err := store.GetByID(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("service was not restored: %v", err)
+	}
+	if got.Host != "example.com" {
+		t.Fatalf("host = %s", got.Host)
+	}
+}
+
+func TestConfigRollbackRestoresPlatformStateWhenKongFails(t *testing.T) {
+	store := &memDB{}
+	var fail bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"down"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"kong-svc"}`)
+	}))
+	defer srv.Close()
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	configs := &memConfigs{}
+	cfg := NewConfigService(gw, configs)
+
+	created := &model.Service{TenantID: "t1", Name: "api", Host: "a.example"}
+	if err := gw.CreateService(context.Background(), created); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if err := store.Update(context.Background(), &model.Service{
+		ID: created.ID, TenantID: "t1", Name: "api", Protocol: "http", Host: "b.example", Port: 80, Path: "/",
+		Status: "active", KongID: created.KongID, Environment: "dev",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fail = true
+	if _, err := cfg.Rollback(context.Background(), "t1", published.ID, "user-1"); err == nil {
+		t.Fatal("expected rollback kong failure")
+	}
+	got, err := store.GetByID(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Host != "b.example" {
+		t.Fatalf("host = %s, want platform state restored to b.example", got.Host)
+	}
+}
+
+type memConfigs struct {
+	mu       sync.Mutex
+	versions []model.ConfigVersion
+}
+
+func (m *memConfigs) Create(ctx context.Context, v *model.ConfigVersion) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if v.ID == "" {
+		v.ID = "ver-" + strconv.Itoa(len(m.versions)+1)
+	}
+	m.versions = append(m.versions, *v)
+	return nil
+}
+func (m *memConfigs) UpdateStatus(ctx context.Context, id, status string, publishedAt *time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.versions {
+		if m.versions[i].ID == id {
+			m.versions[i].Status = status
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+func (m *memConfigs) Get(ctx context.Context, id string) (*model.ConfigVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, version := range m.versions {
+		if version.ID == id {
+			copy := version
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+func (m *memConfigs) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
+	return nil, nil
+}
+func (m *memConfigs) NextVersion(ctx context.Context, tenantID, env string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.versions) + 1, nil
+}
+func (m *memConfigs) DefaultClusterID(ctx context.Context) (string, error) {
+	return "cluster-1", nil
+}

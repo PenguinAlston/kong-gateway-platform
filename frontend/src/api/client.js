@@ -5,14 +5,17 @@ const client = axios.create({ baseURL: '/api/v1' })
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const tenantID = localStorage.getItem('tenant_id')
+  if (tenantID) config.headers['X-Tenant-ID'] = tenantID
   return config
 })
 
 client.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
       localStorage.removeItem('token')
+      localStorage.removeItem('user')
       window.location.href = '/login'
     }
     return Promise.reject(err)
@@ -21,8 +24,17 @@ client.interceptors.response.use(
 
 export const isAuthenticated = () => !!localStorage.getItem('token')
 
+export const currentUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || 'null')
+  } catch {
+    return null
+  }
+}
+
 export const auth = {
   login: (data) => client.post('/auth/login', data).then((r) => r.data),
+  me: () => client.get('/auth/me').then((r) => r.data),
 }
 
 export const dashboard = {
@@ -33,26 +45,70 @@ export const tenants = {
   list: () => client.get('/tenants').then((r) => r.data),
   create: (data) => client.post('/tenants', data).then((r) => r.data),
   get: (id) => client.get(`/tenants/${id}`).then((r) => r.data),
+  updateQuota: (id, data) => client.put(`/tenants/${id}/quota`, data).then((r) => r.data),
+}
+
+export const users = {
+  list: () => client.get('/users').then((r) => r.data),
+  create: (data) => client.post('/users', data).then((r) => r.data),
 }
 
 export const services = {
-  list: () => client.get('/services').then((r) => r.data),
+  list: (environment) => client.get('/services', { params: { environment } }).then((r) => r.data),
   create: (data) => client.post('/services', data).then((r) => r.data),
   update: (id, data) => client.put(`/services/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/services/${id}`).then((r) => r.data),
 }
 
 export const routes = {
-  list: () => client.get('/routes').then((r) => r.data),
+  list: (environment) => client.get('/routes', { params: { environment } }).then((r) => r.data),
   create: (data) => client.post('/routes', data).then((r) => r.data),
   update: (id, data) => client.put(`/routes/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/routes/${id}`).then((r) => r.data),
+  setRateLimit: (id, data) => client.put(`/routes/${id}/rate-limit`, data).then((r) => r.data),
+}
+
+export const plugins = {
+  list: (environment) => client.get('/plugins', { params: { environment } }).then((r) => r.data),
+  create: (data) => client.post('/plugins', data).then((r) => r.data),
+  update: (id, data) => client.put(`/plugins/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/plugins/${id}`).then((r) => r.data),
 }
 
 export const credentials = {
   list: () => client.get('/credentials').then((r) => r.data),
   create: (data) => client.post('/credentials', data).then((r) => r.data),
+  rotate: (id) => client.post(`/credentials/${id}/rotate`).then((r) => r.data),
   revoke: (id) => client.post(`/credentials/${id}/revoke`).then((r) => r.data),
 }
+
+export const quotas = {
+  get: () => client.get('/quotas').then((r) => r.data),
+}
+
+export const configVersions = {
+  list: (environment) => client.get('/config/versions', { params: { environment } }).then((r) => r.data),
+  publish: (data) => client.post('/config/publish', data).then((r) => r.data),
+  rollback: (versionID) => client.post('/config/rollback', { version_id: versionID }).then((r) => r.data),
+  exportYaml: (environment) => client.get('/config/export', { params: { environment } }).then((r) => r.data),
+  importYaml: (data) => client.post('/config/import', data).then((r) => r.data),
+}
+
+export const environments = {
+  list: () => client.get('/environments').then((r) => r.data),
+  sync: (data) => client.post('/environments/sync', data).then((r) => r.data),
+}
+
+export const auditLogs = {
+  list: (params) => client.get('/audit-logs', { params }).then((r) => r.data),
+}
+
+export const alertRules = {
+  list: () => client.get('/alert-rules').then((r) => r.data),
+  create: (data) => client.post('/alert-rules', data).then((r) => r.data),
+  remove: (id) => client.delete(`/alert-rules/${id}`).then((r) => r.data),
+}
+
+export const errorMessage = (err, fallback) => err?.response?.data?.error || fallback
 
 export default client
