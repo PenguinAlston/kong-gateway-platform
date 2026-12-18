@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/config"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/handler"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func main() {
+	cfg := config.Load()
+
+	db, err := repository.NewDB(cfg.DatabaseURL)
+	if err != nil {
+		log.Fatal("failed to connect database: ", err)
+	}
+	defer db.Close()
+
+	redisClient := repository.NewRedis(cfg.RedisURL)
+	defer redisClient.Close()
+
+	kongClient := kong.NewClient(cfg.KongAdminURL)
+
+	userRepo := repository.NewUserRepo(db)
+	tenantRepo := repository.NewTenantRepo(db)
+	serviceRepo := repository.NewServiceRepo(db)
+	routeRepo := repository.NewRouteRepo(db)
+	credentialRepo := repository.NewCredentialRepo(db)
+
+	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
+	tenantService := service.NewTenantService(tenantRepo)
+	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)
+	credentialService := service.NewCredentialService(credentialRepo, kongClient)
+	usageService := service.NewUsageService(redisClient)
+
+	r := gin.Default()
+	r.Use(middleware.CORS())
+	r.Use(middleware.RequestID())
+
+	api := r.Group("/api/v1")
+	{
+		api.POST("/auth/login", handler.Login(authService))
+
+		protected := api.Group("")
+		protected.Use(middleware.Auth(cfg.JWTSecret))
+		{
+			protected.GET("/dashboard", handler.Dashboard(usageService, tenantService))
+
+			protected.GET("/tenants", handler.ListTenants(tenantService))
+			protected.POST("/tenants", handler.CreateTenant(tenantService))
+			protected.GET("/tenants/:id", handler.GetTenant(tenantService))
+
+			protected.GET("/services", handler.ListServices(gatewayService))
+			protected.POST("/services", handler.CreateService(gatewayService))
+			protected.PUT("/services/:id", handler.UpdateService(gatewayService))
+			protected.DELETE("/services/:id", handler.DeleteService(gatewayService))
+
+			protected.GET("/routes", handler.ListRoutes(gatewayService))
+			protected.POST("/routes", handler.CreateRoute(gatewayService))
+			protected.PUT("/routes/:id", handler.UpdateRoute(gatewayService))
+			protected.DELETE("/routes/:id", handler.DeleteRoute(gatewayService))
+
+			protected.GET("/credentials", handler.ListCredentials(credentialService))
+			protected.POST("/credentials", handler.CreateCredential(credentialService))
+			protected.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))
+
+			protected.GET("/usage", handler.GetUsage(usageService))
+		}
+	}
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	srv := &http.Server{addr: ":" + cfg.Port, Handler: r}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Fatal("server shutdown: ", err)
+	}
+	log.Print("server exited")
+}

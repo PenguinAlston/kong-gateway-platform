@@ -1,0 +1,60 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type UserRepo struct {
+	db *DB
+}
+
+func NewUserRepo(db *DB) *UserRepo {
+	return &UserRepo{db: db}
+}
+
+func (r *UserRepo) FindByUsername(ctx context.Context, username string) (*model.User, error) {
+	row := r.db.Pool.QueryRow(ctx,
+		`SELECT id, username, password_hash, role, tenant_id, status, created_at
+		 FROM users WHERE username = $1`, username)
+	var u model.User
+	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (r *UserRepo) Create(ctx context.Context, u *model.User) error {
+	u.ID = uuid.NewString()
+	u.CreatedAt = time.Now()
+	_, err := r.db.Pool.Exec(ctx,
+		`INSERT INTO users (id, username, password_hash, role, tenant_id, status, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		u.ID, u.Username, u.PasswordHash, u.Role, u.TenantID, u.Status, u.CreatedAt)
+	return err
+}
+
+func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.User, error) {
+	rows, err := r.db.Pool.Query(ctx,
+		`SELECT id, username, role, tenant_id, status, created_at FROM users WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []model.User
+	for rows.Next() {
+		var u model.User
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, nil
+}
+
+// ensure pgx import used for future extensions
+var _ = pgx.ErrNoRows

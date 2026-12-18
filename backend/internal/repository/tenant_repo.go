@@ -1,0 +1,58 @@
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/google/uuid"
+)
+
+type TenantRepo struct {
+	db *DB
+}
+
+func NewTenantRepo(db *DB) *TenantRepo {
+	return &TenantRepo{db: db}
+}
+
+func (r *TenantRepo) Create(ctx context.Context, t *model.Tenant) error {
+	t.ID = uuid.NewString()
+	t.CreatedAt = time.Now()
+	if t.Status == "" {
+		t.Status = "active"
+	}
+	_, err := r.db.Pool.Exec(ctx,
+		`INSERT INTO tenants (id, name, code, status, plan, quota_routes, quota_qps, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		t.ID, t.Name, t.Code, t.Status, t.Plan, t.QuotaRoutes, t.QuotaQPS, t.CreatedAt)
+	return err
+}
+
+func (r *TenantRepo) List(ctx context.Context) ([]model.Tenant, error) {
+	rows, err := r.db.Pool.Query(ctx,
+		`SELECT id, name, code, status, plan, quota_routes, quota_qps, created_at FROM tenants ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tenants []model.Tenant
+	for rows.Next() {
+		var t model.Tenant
+		if err := rows.Scan(&t.ID, &t.Name, &t.Code, &t.Status, &t.Plan, &t.QuotaRoutes, &t.QuotaQPS, &t.CreatedAt); err != nil {
+			return nil, err
+		}
+		tenants = append(tenants, t)
+	}
+	return tenants, nil
+}
+
+func (r *TenantRepo) GetByID(ctx context.Context, id string) (*model.Tenant, error) {
+	row := r.db.Pool.QueryRow(ctx,
+		`SELECT id, name, code, status, plan, quota_routes, quota_qps, created_at FROM tenants WHERE id = $1`, id)
+	var t model.Tenant
+	if err := row.Scan(&t.ID, &t.Name, &t.Code, &t.Status, &t.Plan, &t.QuotaRoutes, &t.QuotaQPS, &t.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
