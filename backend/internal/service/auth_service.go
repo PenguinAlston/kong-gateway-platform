@@ -7,7 +7,6 @@ import (
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -28,8 +27,8 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
-	Token string       `json:"token"`
-	User  *model.User  `json:"user"`
+	Token string      `json:"token"`
+	User  *model.User `json:"user"`
 }
 
 func (s *AuthService) Login(ctx context.Context, req LoginRequest) (*LoginResponse, error) {

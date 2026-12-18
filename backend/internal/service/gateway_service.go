@@ -33,6 +33,10 @@ func (s *GatewayService) ListServices(ctx context.Context, tenantID string) ([]m
 	return s.serviceRepo.ListByTenant(ctx, tenantID)
 }
 
+func (s *GatewayService) UpdateService(ctx context.Context, svc *model.Service) error {
+	return s.serviceRepo.Update(ctx, svc)
+}
+
 func (s *GatewayService) DeleteService(ctx context.Context, id string) error {
 	svc, err := s.serviceRepo.GetByID(ctx, id)
 	if err != nil {
@@ -60,6 +64,10 @@ func (s *GatewayService) CreateRoute(ctx context.Context, rt *model.Route, paths
 
 func (s *GatewayService) ListRoutes(ctx context.Context, tenantID string) ([]model.Route, error) {
 	return s.routeRepo.ListByTenant(ctx, tenantID)
+}
+
+func (s *GatewayService) UpdateRoute(ctx context.Context, rt *model.Route) error {
+	return s.routeRepo.Update(ctx, rt)
 }
 
 func (s *GatewayService) DeleteRoute(ctx context.Context, id string) error {

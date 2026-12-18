@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Table, Button, Modal, Form, Input, InputNumber, Space, Popconfirm, message, Tag } from 'antd'
-import { Plus } from '@ant-design/icons'
+import { Table, Button, Modal, Form, Input, InputNumber, Select, Space, Popconfirm, message, Tag } from 'antd'
+import { Plusoutlined } from '@ant-design/icons'
 import { tenants } from '../api/client'
 
 export default function TenantsPage() {
@@ -36,7 +36,7 @@ export default function TenantsPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={Plus} onClick={() => setOpen(true)} >新建租户</Button>
+        <Button type="primary" icon={Plusoutlined} onClick={() => setOpen(true)} >新建租户</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
       <Modal title="新建租户" open={open} onCancel={() => setOpen(false)} onOk={() => form提交()} destroyOnClose>

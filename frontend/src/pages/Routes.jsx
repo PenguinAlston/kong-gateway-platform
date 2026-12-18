@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Table, Button, Modal, Form, Input, Select, Space, Popconfirm, message, Tag } from 'antd'
-import { Plus } from '@ant-design/icons'
+import { Plusoutlined } from '@ant-design/icons'
 import { routes, services } from '../api/client'
 
 export default function RoutesPage() {
@@ -45,10 +45,10 @@ export default function RoutesPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={Plus} onClick={() => setOpen(true)} >新建路由</Button>
+        <Button type="primary" icon={Plusoutlined} onClick={() => setOpen(true)} >新建路由</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
-      <Modal title="新建路由" open={open} onCancel={() => setOpen(false)} onOk={() => form提交()} destroyOnClose width={640}">
+      <Modal title="新建路由" open={open} onCancel={() => setOpen(false)} onOk={() => form提交()} destroyOnClose width={640} >
         <Form form={form} layout="vertical" onFinish={onCreate}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="service_id" label="所属服务" rules={[{ required: true }]}>
