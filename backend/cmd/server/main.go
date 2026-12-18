@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -38,7 +39,7 @@ func main() {
 	routeRepo := repository.NewRouteRepo(db)
 	credentialRepo := repository.NewCredentialRepo(db)
 
-	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
+	authService := service.NewAuthService(userRepo, tenantRepo, cfg.JWTSecret)
 	_ = authService.EnsureAdmin(context.Background(), "admin", "admin123")
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)
@@ -52,10 +53,12 @@ func main() {
 	api := r.Group("/api/v1")
 	{
 		api.POST("/auth/login", handler.Login(authService))
+		api.POST("/auth/register", handler.Register(authService))
 
 		protected := api.Group("")
 		protected.Use(middleware.Auth(cfg.JWTSecret))
 		{
+			protected.GET("/auth/me", handler.Me(userRepo))
 			protected.GET("/dashboard", handler.Dashboard(usageService))
 
 			protected.GET("/tenants", handler.ListTenants(tenantService))
@@ -82,9 +85,13 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	srv := &http.Server{addr: ":" + cfg.Port, Handler: r}
+	srv := &http.Server{Handler: r}
+	listener, err := net.Listen("tcp", ":"+cfg.Port)
+	if err != nil {
+		log.Fatal("failed to listen: ", err)
+	}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)
 		}
 	}()
