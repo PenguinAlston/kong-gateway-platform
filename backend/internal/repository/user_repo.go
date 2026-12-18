@@ -4,9 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 )
 
 type UserRepo struct {
@@ -21,6 +22,17 @@ func (r *UserRepo) FindByUsername(ctx context.Context, username string) (*model.
 	row := r.db.Pool.QueryRow(ctx,
 		`SELECT id, username, password_hash, role, tenant_id, status, created_at
 		 FROM users WHERE username = $1`, username)
+	var u model.User
+	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (r *UserRepo) FindByID(ctx context.Context, id string) (*model.User, error) {
+	row := r.db.Pool.QueryRow(ctx,
+		`SELECT id, username, password_hash, role, tenant_id, status, created_at
+		 FROM users WHERE id = $1`, id)
 	var u model.User
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.TenantID, &u.Status, &u.CreatedAt); err != nil {
 		return nil, err
