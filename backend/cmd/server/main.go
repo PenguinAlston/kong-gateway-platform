@@ -39,6 +39,7 @@ func main() {
 	credentialRepo := repository.NewCredentialRepo(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
+	_ = authService.EnsureAdmin(context.Background(), "admin", "admin123")
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, kongClient)
 	credentialService := service.NewCredentialService(credentialRepo, kongClient)
@@ -55,7 +56,7 @@ func main() {
 		protected := api.Group("")
 		protected.Use(middleware.Auth(cfg.JWTSecret))
 		{
-			protected.GET("/dashboard", handler.Dashboard(usageService, tenantService))
+			protected.GET("/dashboard", handler.Dashboard(usageService))
 
 			protected.GET("/tenants", handler.ListTenants(tenantService))
 			protected.POST("/tenants", handler.CreateTenant(tenantService))
@@ -74,8 +75,6 @@ func main() {
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 			protected.POST("/credentials", handler.CreateCredential(credentialService))
 			protected.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))
-
-			protected.GET("/usage", handler.GetUsage(usageService))
 		}
 	}
 
