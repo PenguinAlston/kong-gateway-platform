@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Table, Button, Modal, Form, Input, InputNumber, Select, Space, Popconfirm, message, Tag } from 'antd'
-import { Plus outlined } from '@ant-design/icons'
+import { Plus } from '@ant-design/icons'
 import { services } from '../api/client'
 
 export default function ServicesPage() {
@@ -53,7 +53,7 @@ export default function ServicesPage() {
         <Button type="primary" icon={Plus} onClick={() => setOpen(true)} >新建服务</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
-      <Modal title="新建服务" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose>
+      <Modal title="新建服务" open={open} onCancel={() => setOpen(false)} onOk={() => form submitting()} destroyOnClose>
         <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ protocol: 'http', port: 80, path: '/' }}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="protocol" label="协议"><Select options={[{ value: 'http' }, { value: 'https' }]} /></Form.Item>

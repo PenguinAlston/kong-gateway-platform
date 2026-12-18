@@ -48,7 +48,7 @@ export default function CredentialsPage() {
         <Button type="primary" icon={Plus} onClick={() => { setNewKey(null); setOpen(true) }} >签发 API Key</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
-      <Modal title="签发 API Key" open={open} onCancel={() => setOpen(false)} onOk={() => form提交()} destroyOnClose footer={newKey ? null : undefined} okText={newKey ? '关闭' : '签发'} onOk={newKey ? () => setOpen(false) : () => form提交()}>
+      <Modal title="签发 API Key" open={open} onCancel={() => setOpen(false)} destroyOnClose footer={newKey ? null : undefined} okText={newKey ? '关闭' : '签发'} onOk={newKey ? () => setOpen(false) : () => form submitting()}>
         {newKey ? (
           <div>
             <Paragraph copyable strong> {newKey} </Paragraph>

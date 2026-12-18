@@ -2,14 +2,13 @@ package handler
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/penguinalston/kong-gateway-platform/internal/model"
-	"github.com/penguinalston/kong-gateway-platform/internal/repository"
-	"github.com/penguinalston/kong-gateway-platform/internal/service"
-	"github.com/penguinalston/kong-gateway-platform/pkg/response"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/pkg/response"
 )
 
 // AuthHandler handles authentication endpoints.
@@ -150,6 +149,3 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"last_login":  user.LastLoginAt,
 	})
 }
-
-// Ensure unused import doesn't break build in skeleton phase.
-var _ = time.Now
