@@ -373,6 +373,66 @@ func TestDeleteServiceRollsBackWhenKongFails(t *testing.T) {
 	if got.Host != "example.com" {
 		t.Fatalf("host = %s", got.Host)
 	}
+	if got.Status != "active" {
+		t.Fatalf("status = %s, want active after compensation", got.Status)
+	}
+}
+
+func TestDeleteServiceKeepsChildrenWhenKongFails(t *testing.T) {
+	store := &memDB{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"nope"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"kong-`+r.URL.Path+`"}`)
+	}))
+	defer srv.Close()
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	created := &model.Service{TenantID: "t1", Name: "api", Host: "example.com"}
+	if err := gw.CreateService(context.Background(), created); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	route := &model.Route{TenantID: "t1", ServiceID: created.ID, Name: "r1", Environment: "dev"}
+	if err := gw.CreateRoute(context.Background(), route, []string{"/api"}, []string{"GET"}); err != nil {
+		t.Fatalf("create route: %v", err)
+	}
+	if err := gw.DeleteService(context.Background(), created.ID, "t1"); err == nil {
+		t.Fatal("expected delete failure")
+	}
+	routes, err := routeAdapter{store}.ListByService(context.Background(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) != 1 || routes[0].Status != "active" {
+		t.Fatalf("routes = %+v", routes)
+	}
+}
+
+func TestDeleteServiceSucceedsWhenKongAlreadyGone(t *testing.T) {
+	store := &memDB{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"kong-svc"}`)
+	}))
+	defer srv.Close()
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	created := &model.Service{TenantID: "t1", Name: "api", Host: "example.com"}
+	if err := gw.CreateService(context.Background(), created); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := gw.DeleteService(context.Background(), created.ID, "t1"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := store.GetByID(context.Background(), created.ID); err == nil {
+		t.Fatal("service should be removed after idempotent kong delete")
+	}
 }
 
 func TestConfigRollbackRestoresPlatformStateWhenKongFails(t *testing.T) {
