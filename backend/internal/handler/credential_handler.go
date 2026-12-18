@@ -39,17 +39,19 @@ func CreateCredential(s *service.CredentialService) gin.HandlerFunc {
 			ExpiresAt *string `json:"expires_at"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		var exp *time.Time
 		if req.ExpiresAt != nil && *req.ExpiresAt != "" {
 			parsed, err := time.Parse(time.RFC3339, *req.ExpiresAt)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "expires_at must be RFC3339"})
+				writeJSONError(c, http.StatusBadRequest, "invalid", "expires_at must be RFC3339")
 				return
 			}
 			exp = &parsed

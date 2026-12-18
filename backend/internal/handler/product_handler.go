@@ -83,7 +83,7 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 func IngestUsage(token string, routes *repository.RouteRepo, stats *repository.UsageRepo, usage *service.UsageService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if subtleEquals(c.GetHeader("X-Usage-Token"), token) == false {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "unauthorized")
 			return
 		}
 		var body struct {
@@ -98,7 +98,7 @@ func IngestUsage(token string, routes *repository.RouteRepo, stats *repository.U
 			} `json:"route"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if body.Route.ID == "" {
@@ -149,7 +149,7 @@ func ListAudit(audit *service.AuditService) gin.HandlerFunc {
 		if raw := c.Query("from"); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "from must be RFC3339"})
+				writeJSONError(c, http.StatusBadRequest, "invalid", "from must be RFC3339")
 				return
 			}
 			filter.From = &parsed
@@ -157,7 +157,7 @@ func ListAudit(audit *service.AuditService) gin.HandlerFunc {
 		if raw := c.Query("to"); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "to must be RFC3339"})
+				writeJSONError(c, http.StatusBadRequest, "invalid", "to must be RFC3339")
 				return
 			}
 			filter.To = &parsed
@@ -187,7 +187,7 @@ func ExportAudit(audit *service.AuditService) gin.HandlerFunc {
 		if raw := c.Query("from"); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "from must be RFC3339"})
+				writeJSONError(c, http.StatusBadRequest, "invalid", "from must be RFC3339")
 				return
 			}
 			filter.From = &parsed
@@ -195,7 +195,7 @@ func ExportAudit(audit *service.AuditService) gin.HandlerFunc {
 		if raw := c.Query("to"); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "to must be RFC3339"})
+				writeJSONError(c, http.StatusBadRequest, "invalid", "to must be RFC3339")
 				return
 			}
 			filter.To = &parsed
@@ -219,7 +219,7 @@ func pageQuery(c *gin.Context) (int, int, bool) {
 	if raw := c.Query("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be a non-negative integer"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "limit must be a non-negative integer")
 			return 0, 0, false
 		}
 		limit = parsed
@@ -227,7 +227,7 @@ func pageQuery(c *gin.Context) (int, int, bool) {
 	if raw := c.Query("offset"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "offset must be a non-negative integer"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "offset must be a non-negative integer")
 			return 0, 0, false
 		}
 		offset = parsed
@@ -243,7 +243,7 @@ func GetQuota(tenants *service.TenantService, gateway *service.GatewayService) g
 			return
 		}
 		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "tenant required")
 			return
 		}
 		tenant, err := tenants.Get(requestContext(c), tenantID)
@@ -270,7 +270,7 @@ func UpdateQuota(tenants *service.TenantService, gateway *service.GatewayService
 			QuotaQPS    int `json:"quota_qps"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		tenant, err := tenants.UpdateQuota(requestContext(c), c.Param("id"), req.QuotaRoutes, req.QuotaQPS)
@@ -298,7 +298,7 @@ func SetRateLimit(gateway *service.GatewayService) gin.HandlerFunc {
 			Minute int `json:"minute"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if err := gateway.SetRouteRateLimit(requestContext(c), c.Param("id"), tenantID, req.Second, req.Minute); err != nil {
@@ -312,26 +312,23 @@ func SetRateLimit(gateway *service.GatewayService) gin.HandlerFunc {
 func ListEnvironments(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.JSON(http.StatusOK, []gin.H{
-			{"name": "dev", "description": "Development"},
-			{"name": "staging", "description": "Staging"},
-			{"name": "prod", "description": "Production"},
+			{"name": "dev", "description": "Development", "live_sync": true, "snapshots": "point-in-time"},
+			{"name": "staging", "description": "Staging", "live_sync": true, "snapshots": "point-in-time"},
+			{"name": "prod", "description": "Production", "live_sync": true, "snapshots": "point-in-time"},
 		})
 	}
 }
 
 func PreviewSync(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _, err := caller(c)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
 		req, ok := bindSyncRequest(c)
 		if !ok {
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
+		tenantID, err := scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		diff, err := gateway.PreviewSync(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
 		if err != nil {
@@ -344,17 +341,14 @@ func PreviewSync(gateway *service.GatewayService) gin.HandlerFunc {
 
 func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _, err := caller(c)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
 		req, ok := bindSyncRequest(c)
 		if !ok {
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
+		tenantID, err := scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		diff, err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
 		if err != nil {
@@ -375,7 +369,7 @@ type syncBody struct {
 func bindSyncRequest(c *gin.Context) (syncBody, bool) {
 	var req syncBody
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeBindError(c, err)
 		return syncBody{}, false
 	}
 	return req, true
@@ -383,7 +377,7 @@ func bindSyncRequest(c *gin.Context) (syncBody, bool) {
 
 func ExportConfig(config *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _, err := caller(c)
+		tenantID, err := scopedTenant(c, "")
 		if err != nil {
 			writeError(c, err)
 			return
@@ -411,11 +405,13 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 			DryRun      bool   `json:"dry_run"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		dryRun := req.DryRun || c.Query("dry_run") == "true" || c.Query("dry_run") == "1"
 		if dryRun {
@@ -463,11 +459,13 @@ func CreateAlert(alerts *service.AlertService) gin.HandlerFunc {
 		}
 		var rule model.AlertRule
 		if err := c.ShouldBindJSON(&rule); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = rule.TenantID
+		tenantID, err = scopedTenant(c, rule.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		rule.TenantID = tenantID
 		rule.Enabled = true
@@ -495,7 +493,7 @@ func UpdateAlert(alerts *service.AlertService) gin.HandlerFunc {
 			Enabled       *bool   `json:"enabled"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		rule := model.AlertRule{

@@ -35,19 +35,17 @@ func CreatePlugin(s *service.GatewayService) gin.HandlerFunc {
 		}
 		var req pluginRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
-		}
-		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
 			return
 		}
 		plugin, err := req.model(tenantID)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if err := s.CreatePlugin(requestContext(c), plugin); err != nil {
@@ -67,12 +65,12 @@ func UpdatePlugin(s *service.GatewayService) gin.HandlerFunc {
 		}
 		var req pluginRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		plugin, err := req.model(tenantID)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		plugin.ID = c.Param("id")

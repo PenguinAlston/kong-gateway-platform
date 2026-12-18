@@ -16,12 +16,12 @@ func DebugRequest(debug *service.DebugService) gin.HandlerFunc {
 			return
 		}
 		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "select a tenant before debugging"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "select a tenant before debugging")
 			return
 		}
 		var req service.DebugRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		result, err := debug.Send(requestContext(c), tenantID, req)
