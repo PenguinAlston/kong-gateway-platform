@@ -84,6 +84,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       KONG_ADMIN_URL: http://kong:8001
       KONG_PROXY_URL: http://kong:8000
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
       JWT_SECRET: change-me-in-production
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin123

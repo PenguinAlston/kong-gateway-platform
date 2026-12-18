@@ -180,7 +180,7 @@ func (s *CredentialService) Revoke(ctx context.Context, id, callerTenant string)
 	default:
 		delErr = s.kong.DeleteKeyAuth(ctx, current.ConsumerID, current.KongCredentialID)
 	}
-	if delErr != nil {
+	if delErr != nil && !kong.NotFound(delErr) {
 		current.Status = previous
 		if rbErr := s.repo.Update(ctx, current); rbErr != nil {
 			return rolledBack(delErr, rbErr)

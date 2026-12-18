@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Card, Form, InputNumber, Select, Space, Statistic, message } from 'antd'
 import { currentUser, errorMessage, quotas, routes, tenants } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 
 export default function QuotasPage() {
   const [quota, setQuota] = useState(null)
@@ -9,18 +10,27 @@ export default function QuotasPage() {
   const [form] = Form.useForm()
   const [quotaForm] = Form.useForm()
   const isAdmin = currentUser()?.role === 'platform_admin'
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     quotas.get()
       .then((data) => {
+        if (isCancelled()) return
         setQuota(data)
         quotaForm.setFieldsValue({ quota_routes: data.quota_routes, quota_qps: data.quota_qps })
       })
-      .catch((err) => message.error(errorMessage(err, '请先在顶部选择租户')))
-    routes.list(environment || undefined).then((rows) => setRouteList(rows || [])).catch(() => setRouteList([]))
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '请先在顶部选择租户'))
+      })
+    routes.list(environment || undefined)
+      .then((rows) => {
+        if (!isCancelled()) setRouteList(rows || [])
+      })
+      .catch(() => {
+        if (!isCancelled()) setRouteList([])
+      })
   }
-  useEffect(load, [quotaForm, environment, epoch])
+  useConsoleLoad(load, [quotaForm])
 
   const onRate = async (values) => {
     try {

@@ -75,14 +75,12 @@ func CreateService(s *service.GatewayService) gin.HandlerFunc {
 			Environment string `json:"environment"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
-		}
-		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
 			return
 		}
 		svc := &model.Service{
@@ -106,7 +104,7 @@ func UpdateService(s *service.GatewayService) gin.HandlerFunc {
 		}
 		var req model.Service
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		req.ID = c.Param("id")
@@ -166,14 +164,12 @@ func CreateRoute(s *service.GatewayService) gin.HandlerFunc {
 			StripPath   *bool    `json:"strip_path"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
-		}
-		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant required"})
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
 			return
 		}
 		strip := true
@@ -209,7 +205,7 @@ func UpdateRoute(s *service.GatewayService) gin.HandlerFunc {
 			StripPath   *bool    `json:"strip_path"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		rt := &model.Route{
@@ -219,7 +215,7 @@ func UpdateRoute(s *service.GatewayService) gin.HandlerFunc {
 		if req.Paths != nil {
 			encoded, err := json.Marshal(req.Paths)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				writeBindError(c, err)
 				return
 			}
 			rt.Paths = string(encoded)
@@ -227,7 +223,7 @@ func UpdateRoute(s *service.GatewayService) gin.HandlerFunc {
 		if req.Methods != nil {
 			encoded, err := json.Marshal(req.Methods)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				writeBindError(c, err)
 				return
 			}
 			rt.Methods = string(encoded)

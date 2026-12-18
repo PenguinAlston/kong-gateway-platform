@@ -10,12 +10,41 @@ import (
 	"github.com/google/uuid"
 )
 
-func CORS() gin.HandlerFunc {
+const (
+	activeTenantKey = "active_tenant_id"
+)
+
+// CORS enforces an explicit origin allowlist. Wildcard origins are never emitted.
+func CORS(allowed []string) gin.HandlerFunc {
+	allow := make(map[string]struct{}, len(allowed))
+	for _, origin := range allowed {
+		origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+		if origin == "" || origin == "*" {
+			continue
+		}
+		allow[origin] = struct{}{}
+	}
 	return func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
+		c.Header("Vary", "Origin")
+		origin := strings.TrimSpace(c.GetHeader("Origin"))
+		if origin == "" {
+			if c.Request.Method == http.MethodOptions {
+				c.AbortWithStatus(http.StatusNoContent)
+				return
+			}
+			c.Next()
+			return
+		}
+		if _, ok := allow[origin]; !ok {
+			Abort(c, http.StatusForbidden, "cors_forbidden", "origin not allowed")
+			return
+		}
+		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Tenant-ID")
-		if c.Request.Method == "OPTIONS" {
+		c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-Tenant-ID,X-Request-ID")
+		c.Header("Access-Control-Expose-Headers", "X-Request-ID")
+		c.Header("Access-Control-Max-Age", "600")
+		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
@@ -39,7 +68,7 @@ func Auth(secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.GetHeader("Authorization")
 		if h == "" || !strings.HasPrefix(h, "Bearer ") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing token"})
+			Abort(c, http.StatusUnauthorized, "unauthorized", "missing token")
 			return
 		}
 		tokenStr := strings.TrimPrefix(h, "Bearer ")
@@ -50,12 +79,12 @@ func Auth(secret string) gin.HandlerFunc {
 			return []byte(secret), nil
 		})
 		if err != nil || !token.Valid {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+			Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
 		}
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+			Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
 		}
 		c.Set("user_id", claimString(claims, "sub"))
@@ -64,6 +93,69 @@ func Auth(secret string) gin.HandlerFunc {
 		c.Set("tenant_id", claimString(claims, "tenant_id"))
 		c.Next()
 	}
+}
+
+// TenantScope resolves and validates the active tenant for the request.
+// Tenant users cannot override their JWT tenant. Platform admins select a tenant
+// through X-Tenant-ID or tenant_id; mismatched header/query/path values are rejected.
+func TenantScope() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role := c.GetString("role")
+		header := strings.TrimSpace(c.GetHeader("X-Tenant-ID"))
+		query := strings.TrimSpace(c.Query("tenant_id"))
+		if header != "" && query != "" && header != query {
+			Abort(c, http.StatusBadRequest, "invalid", "X-Tenant-ID and tenant_id do not match")
+			return
+		}
+		requested := header
+		if requested == "" {
+			requested = query
+		}
+
+		switch role {
+		case "platform_admin":
+			if pathTenant := tenantPathID(c); pathTenant != "" && requested != "" && pathTenant != requested {
+				Abort(c, http.StatusForbidden, "forbidden", "tenant path does not match the selected tenant")
+				return
+			}
+			if requested == "" {
+				requested = tenantPathID(c)
+			}
+			c.Set(activeTenantKey, requested)
+		case "tenant_admin", "tenant_user":
+			own := strings.TrimSpace(c.GetString("tenant_id"))
+			if own == "" {
+				Abort(c, http.StatusForbidden, "forbidden", "tenant context is required")
+				return
+			}
+			if requested != "" && requested != own {
+				Abort(c, http.StatusForbidden, "forbidden", "tenant override is not allowed")
+				return
+			}
+			if pathTenant := tenantPathID(c); pathTenant != "" && pathTenant != own {
+				Abort(c, http.StatusForbidden, "forbidden", "tenant path does not match the authenticated tenant")
+				return
+			}
+			c.Set(activeTenantKey, own)
+		default:
+			Abort(c, http.StatusForbidden, "forbidden", "forbidden")
+			return
+		}
+		c.Next()
+	}
+}
+
+func tenantPathID(c *gin.Context) string {
+	path := c.FullPath()
+	if path == "/api/v1/tenants/:id" || path == "/api/v1/tenants/:id/quota" {
+		return strings.TrimSpace(c.Param("id"))
+	}
+	return ""
+}
+
+// ActiveTenant returns the tenant verified by TenantScope.
+func ActiveTenant(c *gin.Context) string {
+	return strings.TrimSpace(c.GetString(activeTenantKey))
 }
 
 func claimString(claims jwt.MapClaims, key string) string {
@@ -87,7 +179,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 				return
 			}
 		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		Abort(c, http.StatusForbidden, "forbidden", "forbidden")
 	}
 }
 
@@ -102,20 +194,24 @@ func RequireWriter() gin.HandlerFunc {
 }
 
 // AllowWrite reports whether the caller may mutate resources.
-// tenant_user is always forbidden. platform_admin must send X-Tenant-ID or tenant_id.
+// tenant_user is always forbidden. platform_admin must have a verified active tenant.
 func AllowWrite(c *gin.Context) bool {
 	role := c.GetString("role")
 	switch role {
 	case "tenant_admin":
+		if ActiveTenant(c) == "" && strings.TrimSpace(c.GetString("tenant_id")) == "" {
+			Abort(c, http.StatusForbidden, "forbidden", "tenant context is required")
+			return false
+		}
 		return true
 	case "platform_admin":
-		if strings.TrimSpace(c.GetHeader("X-Tenant-ID")) == "" && strings.TrimSpace(c.Query("tenant_id")) == "" {
-			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "select a tenant before writing"})
+		if ActiveTenant(c) == "" && strings.TrimSpace(c.GetHeader("X-Tenant-ID")) == "" && strings.TrimSpace(c.Query("tenant_id")) == "" {
+			Abort(c, http.StatusBadRequest, "invalid", "select a tenant before writing")
 			return false
 		}
 		return true
 	default:
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		Abort(c, http.StatusForbidden, "forbidden", "forbidden")
 		return false
 	}
 }

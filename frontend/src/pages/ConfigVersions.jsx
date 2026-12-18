@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
 import { configVersions, environments, errorMessage, services as serviceApi } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import DiffView from '../components/DiffView'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS } from '../utils/format'
 
 export default function ConfigVersionsPage() {
@@ -21,22 +22,27 @@ export default function ConfigVersionsPage() {
   const [busy, setBusy] = useState(false)
   const [form] = Form.useForm()
   const [syncForm] = Form.useForm()
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     Promise.all([
       configVersions.list(environment),
       serviceApi.list(environment).catch(() => []),
     ])
       .then(([rows, services]) => {
+        if (isCancelled()) return
         setList(rows || [])
         setSvcList(services || [])
       })
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(load, [environment, epoch])
+  useConsoleLoad(load)
 
   const onPreviewPublish = async () => {
     try {
@@ -153,8 +159,8 @@ export default function ConfigVersionsPage() {
         style={{ marginBottom: 16 }}
         type="info"
         showIcon
-        message="保存版本快照"
-        description="服务、路由和插件在点击保存时就已经立即写入 Kong。版本快照只记录当前状态，方便以后对比和回滚，不会再次发布一套新配置。"
+        message="版本快照 ≠ 实时保存"
+        description="服务、路由和插件在资源页保存时就已经立即写入 Kong。这里的「保存版本快照」只记录当前已生效状态，方便以后 Diff 对比和回滚，不会再次向 Kong 发布一套新配置。"
       />
       <Space style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
@@ -170,7 +176,7 @@ export default function ConfigVersionsPage() {
         columns={[
           { title: '版本', dataIndex: 'version_number', width: 80 },
           { title: '环境', dataIndex: 'environment', width: 100 },
-          { title: '状态', dataIndex: 'status', width: 120, render: (value) => <Tag>{value}</Tag> },
+          { title: '状态', dataIndex: 'status', width: 160, render: (value) => <Tag color={value === 'published' ? 'green' : 'default'}>{value === 'published' ? '快照已保存' : value}</Tag> },
           { title: '说明', dataIndex: 'change_summary' },
           { title: '时间', dataIndex: 'created_at' },
           { title: '操作', width: 120, render: (_, row) => canWrite ? (

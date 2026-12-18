@@ -47,7 +47,7 @@ func main() {
 		}
 	}()
 
-	kongClient := kong.NewClient(cfg.KongAdminURL)
+	kongClient := kong.NewAuthenticatedClient(cfg.KongAdminURL, cfg.KongAdminAuth)
 
 	userRepo := repository.NewUserRepo(db)
 	tenantRepo := repository.NewTenantRepo(db)
@@ -88,7 +88,7 @@ func main() {
 	}
 
 	r := gin.Default()
-	r.Use(middleware.CORS())
+	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(middleware.RequestID())
 
 	api := r.Group("/api/v1")
@@ -97,7 +97,7 @@ func main() {
 		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, routeRepo, usageRepo, usageService))
 
 		protected := api.Group("")
-		protected.Use(middleware.Auth(cfg.JWTSecret))
+		protected.Use(middleware.Auth(cfg.JWTSecret), middleware.TenantScope())
 		{
 			protected.GET("/auth/me", handler.Me(userRepo))
 			protected.GET("/dashboard", handler.Dashboard(usageRepo, usageService, alertService))

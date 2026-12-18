@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -81,6 +82,79 @@ func TestClientStatusAndDelete(t *testing.T) {
 		t.Fatalf("healthy: %v", err)
 	}
 	if err := client.DeleteService(context.Background(), "svc-1"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+}
+
+func TestClientSendsAdminAuthHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer secret-token" {
+			t.Errorf("authorization = %q", got)
+		}
+		if got := r.Header.Get("X-Admin-Key"); got != "secret-key" {
+			t.Errorf("api key header = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"database":{"reachable":true}}`))
+	}))
+	defer srv.Close()
+
+	client := NewAuthenticatedClient(srv.URL, Auth{
+		Token:        "secret-token",
+		APIKey:       "secret-key",
+		APIKeyHeader: "X-Admin-Key",
+	})
+	if err := client.Healthy(context.Background()); err != nil {
+		t.Fatalf("healthy: %v", err)
+	}
+}
+
+func TestClientSendsBasicAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "kong" || pass != "admin-pass" {
+			t.Errorf("basic auth = %s %s %v", user, pass, ok)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"database":{"reachable":true}}`))
+	}))
+	defer srv.Close()
+
+	client := NewAuthenticatedClient(srv.URL, Auth{Username: "kong", Password: "admin-pass"})
+	if err := client.Healthy(context.Background()); err != nil {
+		t.Fatalf("healthy: %v", err)
+	}
+}
+
+func TestClientRedactsCredentialsFromErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"bad token secret-token and key secret-key"}`))
+	}))
+	defer srv.Close()
+
+	client := NewAuthenticatedClient(srv.URL, Auth{Token: "secret-token", APIKey: "secret-key"})
+	_, err := client.Status(context.Background())
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "secret-token") || strings.Contains(err.Error(), "secret-key") {
+		t.Fatalf("credential leaked in error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("error = %v, want redacted marker", err)
+	}
+}
+
+func TestClientDeleteTreatsNotFoundAsSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"not found"}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL)
+	if err := client.DeleteService(context.Background(), "missing"); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { credentials, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 
 const { Paragraph } = Typography
 
@@ -15,16 +16,22 @@ export default function CredentialsPage() {
   const [rotateStep, setRotateStep] = useState(1)
   const [typed, setTyped] = useState('')
   const [form] = Form.useForm()
-  const { epoch, canWrite } = useConsole()
+  const { canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     credentials.list()
-      .then((rows) => setList(rows || []))
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .then((rows) => {
+        if (!isCancelled()) setList(rows || [])
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(load, [epoch])
+  useConsoleLoad(load)
 
   const onCreate = async (values) => {
     try {

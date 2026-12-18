@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
@@ -28,32 +31,53 @@ func stringFrom(c *gin.Context, key string) string {
 
 func caller(c *gin.Context) (tenantID, userID string, err error) {
 	role := stringFrom(c, "role")
-	own := stringFrom(c, "tenant_id")
 	userID = stringFrom(c, "user_id")
-	if role == "platform_admin" {
-		if header := strings.TrimSpace(c.GetHeader("X-Tenant-ID")); header != "" {
-			return header, userID, nil
-		}
-		if query := strings.TrimSpace(c.Query("tenant_id")); query != "" {
-			return query, userID, nil
-		}
-		return "", userID, nil
+	tenantID = middleware.ActiveTenant(c)
+	if tenantID == "" {
+		tenantID = stringFrom(c, "tenant_id")
 	}
-	if own == "" {
+	if role == "platform_admin" {
+		return tenantID, userID, nil
+	}
+	if tenantID == "" {
 		return "", userID, service.ErrInvalid
 	}
-	return own, userID, nil
+	return tenantID, userID, nil
+}
+
+func scopedTenant(c *gin.Context, bodyTenant string) (string, error) {
+	tenantID, _, err := caller(c)
+	if err != nil {
+		return "", err
+	}
+	bodyTenant = strings.TrimSpace(bodyTenant)
+	if bodyTenant != "" && tenantID != "" && bodyTenant != tenantID {
+		return "", service.ErrForbidden
+	}
+	if tenantID == "" {
+		return "", fmt.Errorf("%w: tenant required", service.ErrInvalid)
+	}
+	return tenantID, nil
 }
 
 func requestContext(c *gin.Context) context.Context {
+	tenantID, _, _ := caller(c)
 	return service.WithActor(c.Request.Context(), service.Actor{
 		UserID:    stringFrom(c, "user_id"),
 		Username:  stringFrom(c, "username"),
 		Role:      stringFrom(c, "role"),
-		TenantID:  stringFrom(c, "tenant_id"),
+		TenantID:  tenantID,
 		IP:        c.ClientIP(),
 		UserAgent: c.Request.UserAgent(),
 	})
+}
+
+func writeJSONError(c *gin.Context, status int, code, message string) {
+	c.JSON(status, gin.H{"error": message, "code": code})
+}
+
+func writeBindError(c *gin.Context, err error) {
+	writeJSONError(c, http.StatusBadRequest, "invalid", err.Error())
 }
 
 func writeError(c *gin.Context, err error) {
@@ -61,18 +85,19 @@ func writeError(c *gin.Context, err error) {
 	var apiErr *kong.APIError
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		writeJSONError(c, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, service.ErrForbidden):
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		writeJSONError(c, http.StatusForbidden, "forbidden", "forbidden")
 	case errors.Is(err, service.ErrConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		writeJSONError(c, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, service.ErrInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeJSONError(c, http.StatusBadRequest, "invalid", err.Error())
 	case errors.As(err, &pgErr) && pgErr.Code == "23505":
-		c.JSON(http.StatusConflict, gin.H{"error": "resource already exists"})
+		writeJSONError(c, http.StatusConflict, "conflict", "resource already exists")
 	case errors.As(err, &apiErr):
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		writeJSONError(c, http.StatusBadGateway, "kong_error", "kong admin api request failed")
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("internal error: %v", err)
+		writeJSONError(c, http.StatusInternalServerError, "internal", "internal error")
 	}
 }

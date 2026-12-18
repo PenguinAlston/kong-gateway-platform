@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
+import LiveSyncNotice from '../components/LiveSyncNotice'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS } from '../utils/format'
 
 export default function ServicesPage() {
@@ -15,16 +17,22 @@ export default function ServicesPage() {
   const [pending, setPending] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [form] = Form.useForm()
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     services.list(environment || undefined)
-      .then((rows) => setList(rows || []))
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .then((rows) => {
+        if (!isCancelled()) setList(rows || [])
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(load, [environment, epoch])
+  useConsoleLoad(load)
 
   const onSave = async (values) => {
     try {
@@ -64,6 +72,7 @@ export default function ServicesPage() {
 
   return (
     <div>
+      <LiveSyncNotice resource="服务" />
       <Space style={{ marginBottom: 16 }}>
         {canWrite && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true) }}>

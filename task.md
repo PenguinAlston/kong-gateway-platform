@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-19
+> Last updated: 2026-12-18
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -87,17 +87,17 @@
 
 ### High Priority（生产上线前重点加固）
 
-- [ ] **收紧 CORS 策略**：替换当前 `Access-Control-Allow-Origin: *` 全开配置，改为按环境变量配置白名单 Origin
-- [ ] **Kong Admin API 客户端认证**：为 Kong Admin API 请求增加认证支持（Token / Custom Header / Basic Auth，按集群或环境变量配置）
-- [ ] **加固删除类操作的回滚逻辑**：优化“先删平台库再删 Kong”在失败时的脆弱回滚（例如先软删/标记或先删 Kong 再提交平台库删除，避免回滚重建丢失关联数据）
-- [ ] **统一租户隔离中间件校验**：减少对调用方传参的隐式依赖，在中间件层统一解析并强制校验租户上下文与资源归属
+- [x] **收紧 CORS 策略**：替换当前 `Access-Control-Allow-Origin: *` 全开配置，改为按环境变量配置白名单 Origin
+- [x] **Kong Admin API 客户端认证**：为 Kong Admin API 请求增加认证支持（Token / Custom Header / Basic Auth，按集群或环境变量配置）
+- [x] **加固删除类操作的回滚逻辑**：优化“先删平台库再删 Kong”在失败时的脆弱回滚（例如先软删/标记或先删 Kong 再提交平台库删除，避免回滚重建丢失关联数据）
+- [x] **统一租户隔离中间件校验**：减少对调用方传参的隐式依赖，在中间件层统一解析并强制校验租户上下文与资源归属
 
 ### Medium Priority（后续工程质量优化）
 
-- [ ] **统一错误处理风格**：规范 handler/service/repository 层的错误码、错误包装与响应结构
-- [ ] **进一步厘清配置版本与“保存即生效”语义**：在文档与交互上持续减少“版本快照”与“实时生效”的认知混淆
-- [ ] **均衡测试覆盖**：补齐薄弱模块（含边界条件、回滚路径、前后端联调场景）的自动化测试
-- [ ] **收敛前端租户/环境切换后的状态刷新**：统一全局上下文驱动的数据刷新机制，避免各页面刷新逻辑分散
+- [x] **统一错误处理风格**：规范 handler/service/repository 层的错误码、错误包装与响应结构
+- [x] **进一步厘清配置版本与“保存即生效”语义**：在文档与交互上持续减少“版本快照”与“实时生效”的认知混淆
+- [x] **均衡测试覆盖**：补齐薄弱模块（含边界条件、回滚路径、前后端联调场景）的自动化测试
+- [x] **收敛前端租户/环境切换后的状态刷新**：统一全局上下文驱动的数据刷新机制，避免各页面刷新逻辑分散
 
 ## Future / P2 — 暂不实现
 
@@ -144,4 +144,4 @@
 
 ---
 
-**Next action**: Product & UX Polish P0/P1 is implemented; expert Code Review backlog (commit `982d26d`, 7.5/10) is recorded above for pre-production hardening. Remaining work before `v0.1.0` includes a live `docker compose up` smoke test, branch protection on `main`, and addressing high-priority security hardening items (CORS allowlist, Kong Admin API auth, delete rollback safety, unified tenant middleware) before production launch.
+**Next action**: Expert Code Review backlog for commit `982d26d` is addressed (CORS allowlist, Kong Admin API auth, two-phase delete compensation, tenant middleware, unified errors, snapshot vs live-save copy, tests, and centralized frontend refresh). Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.

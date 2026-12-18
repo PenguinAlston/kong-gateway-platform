@@ -60,6 +60,8 @@ export function ConsoleProvider({ children }) {
     }
   }, [tenantID, epoch])
 
+  const scopeKey = `${tenantID || 'all'}|${environment}|${epoch}`
+
   const value = useMemo(() => ({
     user,
     role,
@@ -68,10 +70,11 @@ export function ConsoleProvider({ children }) {
     tenantOptions,
     alertCount,
     epoch,
+    scopeKey,
     canWrite,
     selectTenant,
     selectEnvironment,
-  }), [user, role, tenantID, environment, tenantOptions, alertCount, epoch, canWrite])
+  }), [user, role, tenantID, environment, tenantOptions, alertCount, epoch, scopeKey, canWrite])
 
   return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>
 }

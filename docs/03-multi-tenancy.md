@@ -38,6 +38,11 @@
 
 推荐：域名 + Header 双模式，域名用于浏览器访问，Header 用于服务间调用。
 
+管理 API 在认证之后由租户中间件解析并校验租户上下文：
+- `tenant_admin` / `tenant_user` 只能使用 JWT 中的本租户，伪造的 `X-Tenant-ID`、query `tenant_id` 或租户路径会被拒绝
+- `platform_admin` 通过 `X-Tenant-ID` 或 `tenant_id` 选择租户；二者不一致时拒绝
+- 写操作必须带已校验的租户上下文，handler 只读取中间件写入的 active tenant，不再信任请求体里的租户覆盖
+
 ## 5. 配额与限流
 
 - 租户级 QPS 上限（Kong rate-limiting 插件 + 平台配额校验）

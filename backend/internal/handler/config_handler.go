@@ -42,7 +42,7 @@ func GetConfigVersion(s *service.ConfigService) gin.HandlerFunc {
 
 func PreviewPublish(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenantID, _, err := caller(c)
+		tenantID, err := scopedTenant(c, "")
 		if err != nil {
 			writeError(c, err)
 			return
@@ -51,7 +51,7 @@ func PreviewPublish(s *service.ConfigService) gin.HandlerFunc {
 			Environment string `json:"environment"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if req.Environment == "" {
@@ -77,11 +77,11 @@ func PreviewRollback(s *service.ConfigService) gin.HandlerFunc {
 			VersionID string `json:"version_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if req.VersionID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "version_id is required"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "version_id is required")
 			return
 		}
 		diff, err := s.PreviewRollback(requestContext(c), tenantID, req.VersionID)
@@ -106,11 +106,13 @@ func PublishConfig(s *service.ConfigService) gin.HandlerFunc {
 			Summary     string `json:"summary"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
-		if tenantID == "" {
-			tenantID = req.TenantID
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
 		}
 		version, err := s.Publish(requestContext(c), tenantID, req.Environment, userID, req.Summary)
 		if err != nil {
@@ -132,11 +134,11 @@ func RollbackConfig(s *service.ConfigService) gin.HandlerFunc {
 			VersionID string `json:"version_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		if req.VersionID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "version_id is required"})
+			writeJSONError(c, http.StatusBadRequest, "invalid", "version_id is required")
 			return
 		}
 		version, err := s.Rollback(requestContext(c), tenantID, req.VersionID, userID)

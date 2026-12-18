@@ -23,6 +23,8 @@
 - 全站 HTTPS
 - 密码 bcrypt 哈希
 - 敏感配置（数据库密码、JWT 密钥）环境变量或密钥管理服务注入
+- CORS 使用 `CORS_ALLOWED_ORIGINS` 白名单，拒绝未列出的 Origin，并返回 `Vary: Origin`
+- Kong Admin API 客户端支持 Bearer Token、Basic Auth 和自定义 API Key 头；凭证不会写入错误信息或审计日志
 
 ## 3. 数据面凭证
 

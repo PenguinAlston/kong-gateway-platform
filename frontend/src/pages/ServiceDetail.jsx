@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, Button, Card, Descriptions, Form, Input, InputNumber, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd'
 import { errorMessage, plugins, quotas, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DebugPanel from '../components/DebugPanel'
+import LiveSyncNotice from '../components/LiveSyncNotice'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { isSystemPlugin, parseList } from '../utils/format'
 
 const { Title } = Typography
 
 export default function ServiceDetailPage() {
   const { id } = useParams()
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
   const [service, setService] = useState(null)
   const [routeList, setRouteList] = useState([])
   const [pluginList, setPluginList] = useState([])
@@ -18,17 +20,40 @@ export default function ServiceDetailPage() {
   const [form] = Form.useForm()
   const [rateForm] = Form.useForm()
 
-  const load = () => {
-    services.get(id).then(setService).catch((err) => message.error(errorMessage(err, '服务不存在')))
+  const load = (isCancelled = () => false) => {
+    setService(null)
+    setRouteList([])
+    setPluginList([])
+    services.get(id)
+      .then((row) => {
+        if (!isCancelled()) setService(row)
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '服务不存在'))
+      })
     routes.list(environment || undefined)
-      .then((rows) => setRouteList((rows || []).filter((item) => item.service_id === id)))
-      .catch(() => setRouteList([]))
+      .then((rows) => {
+        if (!isCancelled()) setRouteList((rows || []).filter((item) => item.service_id === id))
+      })
+      .catch(() => {
+        if (!isCancelled()) setRouteList([])
+      })
     plugins.list(environment || undefined)
-      .then((rows) => setPluginList((rows || []).filter((item) => item.service_id === id)))
-      .catch(() => setPluginList([]))
-    quotas.get().then(setQuota).catch(() => setQuota(null))
+      .then((rows) => {
+        if (!isCancelled()) setPluginList((rows || []).filter((item) => item.service_id === id))
+      })
+      .catch(() => {
+        if (!isCancelled()) setPluginList([])
+      })
+    quotas.get()
+      .then((row) => {
+        if (!isCancelled()) setQuota(row)
+      })
+      .catch(() => {
+        if (!isCancelled()) setQuota(null)
+      })
   }
-  useEffect(load, [id, environment, epoch])
+  useConsoleLoad(load, [id])
 
   const onRoute = async (values) => {
     try {
@@ -64,6 +89,7 @@ export default function ServiceDetailPage() {
         <Link to="/services">返回服务列表</Link>
       </Space>
       <Title level={4}>{service?.name || '服务详情'}</Title>
+      <LiveSyncNotice resource="该服务的路由、插件和限流" />
       <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
         <Descriptions.Item label="环境">{service?.environment}</Descriptions.Item>
         <Descriptions.Item label="上游">{service ? `${service.protocol}://${service.host}:${service.port}${service.path}` : '-'}</Descriptions.Item>

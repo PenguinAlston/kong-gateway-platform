@@ -105,7 +105,7 @@ export default function Layout() {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const {
-    user, role, tenantID, environment, tenantOptions, alertCount, canWrite, selectTenant, selectEnvironment,
+    user, role, tenantID, environment, tenantOptions, alertCount, canWrite, scopeKey, selectTenant, selectEnvironment,
   } = useConsole()
 
   const onLogout = () => {
@@ -196,7 +196,7 @@ export default function Layout() {
           <Alert type="info" showIcon banner message="当前账号是只读用户，不能执行创建、修改、删除、发布、回滚、同步或吊销。" />
         )}
         <Content style={{ margin: 24, background: '#fff', padding: 24, borderRadius: 8 }}>
-          <Outlet />
+          <Outlet key={scopeKey} />
         </Content>
       </AntLayout>
     </AntLayout>

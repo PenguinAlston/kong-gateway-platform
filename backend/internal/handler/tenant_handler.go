@@ -55,7 +55,7 @@ func CreateTenant(tenants *service.TenantService, auth *service.AuthService) gin
 			AdminPassword string `json:"admin_password"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			writeBindError(c, err)
 			return
 		}
 		t := &model.Tenant{
@@ -69,7 +69,7 @@ func CreateTenant(tenants *service.TenantService, auth *service.AuthService) gin
 		if req.AdminUsername != "" {
 			if _, err := auth.CreateUser(c.Request.Context(), req.AdminUsername, req.AdminPassword, "tenant_admin", &t.ID); err != nil {
 				if delErr := tenants.Delete(c.Request.Context(), t.ID); delErr != nil {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error() + "; rollback: " + delErr.Error()})
+					writeError(c, delErr)
 					return
 				}
 				writeError(c, err)
@@ -88,7 +88,7 @@ func GetTenant(s *service.TenantService) gin.HandlerFunc {
 			return
 		}
 		if tenantID != "" && tenantID != c.Param("id") {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			writeJSONError(c, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
 		t, err := s.Get(c.Request.Context(), c.Param("id"))
