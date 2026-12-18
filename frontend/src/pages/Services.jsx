@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 const environments = [
   { value: 'dev', label: 'dev' },
@@ -11,10 +12,10 @@ const environments = [
 
 export default function ServicesPage() {
   const [list, setList] = useState([])
-  const [environment, setEnvironment] = useState('')
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm()
+  const { environment, epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
@@ -23,7 +24,7 @@ export default function ServicesPage() {
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(load, [environment])
+  useEffect(load, [environment, epoch])
 
   const onCreate = async (values) => {
     try {
@@ -50,8 +51,7 @@ export default function ServicesPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Select allowClear placeholder="环境" style={{ width: 140 }} options={environments} onChange={(value) => setEnvironment(value || '')} />
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建服务</Button>
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建服务</Button>}
       </Space>
       <Table
         rowKey="id"
@@ -66,15 +66,15 @@ export default function ServicesPage() {
           { title: '端口', dataIndex: 'port', width: 80 },
           { title: '路径', dataIndex: 'path' },
           { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
-          { title: '操作', width: 100, render: (_, row) => (
+          { title: '操作', width: 100, render: (_, row) => canWrite ? (
             <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
               <Button type="link" danger size="small">删除</Button>
             </Popconfirm>
-          ) },
+          ) : null },
         ]}
       />
       <Modal title="新建服务" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose>
-        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ protocol: 'http', port: 80, path: '/', environment: 'dev' }}>
+        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ protocol: 'http', port: 80, path: '/', environment }}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="environment" label="环境"><Select options={environments} /></Form.Item>
           <Form.Item name="protocol" label="协议"><Select options={[{ value: 'http' }, { value: 'https' }]} /></Form.Item>

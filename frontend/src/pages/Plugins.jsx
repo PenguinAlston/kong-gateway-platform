@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, services } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 export default function PluginsPage() {
   const [list, setList] = useState([])
@@ -9,10 +10,11 @@ export default function PluginsPage() {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm()
+  const { environment, epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
-    Promise.all([plugins.list(), services.list()])
+    Promise.all([plugins.list(environment || undefined), services.list(environment || undefined)])
       .then(([pluginRows, serviceRows]) => {
         setList(pluginRows || [])
         setSvcList(serviceRows || [])
@@ -20,7 +22,7 @@ export default function PluginsPage() {
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(load, [])
+  useEffect(load, [environment, epoch])
 
   const onCreate = async (values) => {
     try {
@@ -47,7 +49,7 @@ export default function PluginsPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>启用插件</Button>
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>启用插件</Button>}
       </Space>
       <Table
         rowKey="id"
@@ -61,15 +63,15 @@ export default function PluginsPage() {
           { title: '环境', dataIndex: 'environment', width: 100 },
           { title: '服务', dataIndex: 'service_id' },
           { title: '启用', dataIndex: 'enabled', width: 80, render: (v) => <Tag color={v ? 'green' : 'default'}>{v ? '是' : '否'}</Tag> },
-          { title: '操作', width: 100, render: (_, row) => (
+          { title: '操作', width: 100, render: (_, row) => canWrite ? (
             <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
               <Button type="link" danger size="small">删除</Button>
             </Popconfirm>
-          ) },
+          ) : null },
         ]}
       />
       <Modal title="启用插件" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose>
-        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ config: '{}', environment: 'dev' }}>
+        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ config: '{}', environment }}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="plugin_name" label="Kong 插件名" rules={[{ required: true }]}><Input placeholder="request-transformer" /></Form.Item>
           <Form.Item name="service_id" label="服务" rules={[{ required: true }]}>

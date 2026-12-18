@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Card, Col, Row, Statistic, Table, Typography, message } from 'antd'
 import { dashboard, errorMessage } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 const { Title } = Typography
 
 export default function Dashboard() {
   const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [] })
   const [loading, setLoading] = useState(true)
+  const { epoch } = useConsole()
 
   useEffect(() => {
+    setLoading(true)
     dashboard.get()
       .then(setData)
       .catch((err) => message.error(errorMessage(err, '加载仪表盘失败')))
       .finally(() => setLoading(false))
-  }, [])
+  }, [epoch])
 
   const rows = Object.entries(data.usage_last_7_days || {}).map(([date, count]) => ({ date, count }))
   const total = rows.reduce((sum, row) => sum + Number(row.count || 0), 0)

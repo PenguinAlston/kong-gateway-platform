@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Button, Form, Input, Space, Table, message } from 'antd'
 import { auditLogs, errorMessage } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 export default function AuditLogsPage() {
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(false)
   const [form] = Form.useForm()
+  const { epoch } = useConsole()
 
   const load = (params) => {
     setLoading(true)
     auditLogs.list(params)
-      .then((rows) => setList(rows || []))
+      .then((page) => setList(page?.items || page || []))
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { load() }, [epoch])
 
   return (
     <div>

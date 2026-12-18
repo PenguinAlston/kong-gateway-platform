@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { credentials, errorMessage } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 const { Paragraph } = Typography
 
@@ -11,6 +12,7 @@ export default function CredentialsPage() {
   const [open, setOpen] = useState(false)
   const [issued, setIssued] = useState(null)
   const [form] = Form.useForm()
+  const { epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
@@ -19,7 +21,7 @@ export default function CredentialsPage() {
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(load, [])
+  useEffect(load, [epoch])
 
   const onCreate = async (values) => {
     try {
@@ -58,7 +60,7 @@ export default function CredentialsPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setIssued(null); setOpen(true) }}>签发凭证</Button>
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setIssued(null); setOpen(true) }}>签发凭证</Button>}
       </Space>
       <Table
         rowKey="id"
@@ -71,7 +73,7 @@ export default function CredentialsPage() {
           { title: '前缀', dataIndex: 'key_prefix' },
           { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
           { title: '创建时间', dataIndex: 'created_at' },
-          { title: '操作', width: 160, render: (_, row) => row.status === 'active' ? (
+          { title: '操作', width: 160, render: (_, row) => canWrite && row.status === 'active' ? (
             <Space>
               <Button type="link" size="small" onClick={() => onRotate(row.id)}>轮换</Button>
               <Popconfirm title="确认吊销？" onConfirm={() => onRevoke(row.id)}>

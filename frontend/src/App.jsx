@@ -12,7 +12,11 @@ import Quotas from './pages/Quotas'
 import ConfigVersions from './pages/ConfigVersions'
 import AuditLogs from './pages/AuditLogs'
 import Alerts from './pages/Alerts'
+import ServiceDetail from './pages/ServiceDetail'
+import Debug from './pages/Debug'
+import Guide from './pages/Guide'
 import Layout from './components/Layout'
+import { ConsoleProvider } from './context/ConsoleContext'
 import { isAuthenticated } from './api/client'
 
 function PrivateRoute({ children }) {
@@ -24,10 +28,13 @@ export default function App() {
     <ConfigProvider locale={zhCN} theme={{ token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
       <Routes>
         <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <Login />} />
-        <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
+        <Route path="/" element={<PrivateRoute><ConsoleProvider><Layout /></ConsoleProvider></PrivateRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="services" element={<Services />} />
+          <Route path="services/:id" element={<ServiceDetail />} />
           <Route path="routes" element={<RoutesPage />} />
+          <Route path="debug" element={<Debug />} />
+          <Route path="guide" element={<Guide />} />
           <Route path="plugins" element={<Plugins />} />
           <Route path="credentials" element={<Credentials />} />
           <Route path="quotas" element={<Quotas />} />

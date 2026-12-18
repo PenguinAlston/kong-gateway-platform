@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 const environments = [
   { value: 'dev', label: 'dev' },
@@ -15,10 +16,11 @@ export default function RoutesPage() {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm()
+  const { environment, epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
-    Promise.all([routes.list(), services.list()])
+    Promise.all([routes.list(environment || undefined), services.list(environment || undefined)])
       .then(([routeRows, serviceRows]) => {
         setList(routeRows || [])
         setSvcList(serviceRows || [])
@@ -26,7 +28,7 @@ export default function RoutesPage() {
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(load, [])
+  useEffect(load, [environment, epoch])
 
   const onCreate = async (values) => {
     try {
@@ -56,7 +58,7 @@ export default function RoutesPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建路由</Button>
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建路由</Button>}
       </Space>
       <Table
         rowKey="id"
@@ -70,15 +72,15 @@ export default function RoutesPage() {
           { title: '路径', dataIndex: 'paths' },
           { title: '方法', dataIndex: 'methods', render: (v) => v || '全部' },
           { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
-          { title: '操作', width: 100, render: (_, row) => (
+          { title: '操作', width: 100, render: (_, row) => canWrite ? (
             <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
               <Button type="link" danger size="small">删除</Button>
             </Popconfirm>
-          ) },
+          ) : null },
         ]}
       />
       <Modal title="新建路由" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose width={640}>
-        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ environment: 'dev', strip_path: true }}>
+        <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ environment, strip_path: true }}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="environment" label="环境"><Select options={environments} /></Form.Item>
           <Form.Item name="service_id" label="所属服务" rules={[{ required: true }]}>
