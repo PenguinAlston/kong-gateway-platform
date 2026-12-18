@@ -26,18 +26,72 @@ func Login(authService *service.AuthService) gin.HandlerFunc {
 
 		user := resp.User
 		c.JSON(http.StatusOK, gin.H{
-			"code": 0,
-			"data": gin.H{
-				"token": resp.Token,
-				"user": gin.H{
-					"id":        user.ID,
-					"username":  user.Username,
-					"role":      user.Role,
-					"tenant_id": user.TenantID,
-					"status":    user.Status,
-				},
+			"token": resp.Token,
+			"user": gin.H{
+				"id":        user.ID,
+				"username":  user.Username,
+				"role":      user.Role,
+				"tenant_id": user.TenantID,
+				"status":    user.Status,
 			},
 		})
+	}
+}
+
+func CreateUser(authService *service.AuthService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		role := stringFrom(c, "role")
+		var req struct {
+			TenantID string `json:"tenant_id"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Role     string `json:"role"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if role != "platform_admin" {
+			req.TenantID = tenantID
+		} else if req.TenantID == "" {
+			req.TenantID = tenantID
+		}
+		if req.Role == "" {
+			req.Role = "tenant_user"
+		}
+		if req.Role == "platform_admin" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			return
+		}
+		user, err := authService.CreateUser(c.Request.Context(), req.Username, req.Password, req.Role, &req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{
+			"id": user.ID, "username": user.Username, "role": user.Role, "tenant_id": user.TenantID, "created_by": userID,
+		})
+	}
+}
+
+func ListUsers(userRepo *repository.UserRepo) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		list, err := userRepo.List(c.Request.Context(), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
 	}
 }
 

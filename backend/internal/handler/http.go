@@ -36,7 +36,7 @@ func caller(c *gin.Context) (tenantID, userID string, err error) {
 		if query := strings.TrimSpace(c.Query("tenant_id")); query != "" {
 			return query, userID, nil
 		}
-		return own, userID, nil
+		return "", userID, nil
 	}
 	if own == "" {
 		return "", userID, service.ErrInvalid

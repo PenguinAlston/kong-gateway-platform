@@ -93,16 +93,20 @@ type Snapshot struct {
 }
 
 type Credential struct {
-	ID         string     `json:"id"`
-	TenantID   string     `json:"tenant_id"`
-	Type       string     `json:"type"`
-	Name       string     `json:"name"`
-	KeyHash    string     `json:"-"`
-	ConsumerID string     `json:"consumer_id"`
-	Scopes     string     `json:"scopes"`
-	ExpiresAt  *time.Time `json:"expires_at"`
-	Status     string     `json:"status"`
-	CreatedBy  string     `json:"created_by"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
+	ID               string     `json:"id"`
+	TenantID         string     `json:"tenant_id"`
+	Type             string     `json:"type"`
+	Name             string     `json:"name"`
+	KeyHash          string     `json:"-"`
+	KeyPrefix        string     `json:"key_prefix"`
+	ConsumerID       string     `json:"consumer_id"`
+	KongCredentialID string     `json:"kong_credential_id"`
+	SecretHint       string     `json:"secret_hint"`
+	Scopes           string     `json:"scopes"`
+	ExpiresAt        *time.Time `json:"expires_at"`
+	Status           string     `json:"status"`
+	CreatedBy        string     `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	LastUsedAt       *time.Time `json:"last_used_at"`
 }

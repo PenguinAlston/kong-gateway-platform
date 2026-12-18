@@ -38,7 +38,9 @@
 - [x] Kong Admin API client: services, routes, plugins, consumers, key-auth, JWT, health, structured errors, and retry with backoff
 - [x] Service, route, and plugin CRUD saves the platform DB first and rolls the row back when the Kong push fails
 - [x] Config versions: snapshot, publish, list, and rollback to a previous version
-- [ ] JWT middleware: verify token claims (sub, role, tenant_id) propagate into handlers
+- [x] JWT middleware: `sub`, `role`, and `tenant_id` are strings on the request context; HS256 only
+- [x] API key and JWT credentials: issue, list, rotate, and revoke, synced to Kong consumers and `key-auth` / `jwt` plugins, with platform rollback if Kong fails
+- [x] Multi-tenant isolation: tenant users only access their tenant; `platform_admin` can operate across tenants
 - [x] Seed script: create default platform_admin account on first boot (after migrations; default cluster row seeded too)
 
 ## P1 — Product Features (next milestone)
@@ -49,7 +51,7 @@
 - [ ] SSO / OIDC login integration
 - [ ] Config import/export in decK format
 - [ ] Basic alerting: error-rate and latency thresholds → notification (webhook/email)
-- [ ] Tenant self-service: tenant admin can manage own routes/keys without platform admin
+- [x] Tenant self-service: tenant admin can manage own routes/keys/users without platform admin
 - [ ] **MCP gateway (P1, not core)**: wrap existing REST APIs as MCP tools via OpenAPI mapping; register MCP servers as Kong services with auth + rate limiting. Deferred until API gateway core is stable.
 
 ## P2 — Commercialization (later)

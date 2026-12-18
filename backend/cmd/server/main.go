@@ -65,7 +65,8 @@ func main() {
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, pluginRepo, catalog, kongClient)
 	configService := service.NewConfigService(gatewayService, configRepo)
-	credentialService := service.NewCredentialService(credentialRepo, kongClient)
+	credentialService := service.NewCredentialService(credentialRepo, kongClient, gatewayService)
+	gatewayService.SetCredentialLookup(credentialService)
 	usageService := service.NewUsageService(redisClient)
 
 	r := gin.Default()
@@ -79,11 +80,15 @@ func main() {
 		protected := api.Group("")
 		protected.Use(middleware.Auth(cfg.JWTSecret))
 		{
+			protected.GET("/auth/me", handler.Me(userRepo))
 			protected.GET("/dashboard", handler.Dashboard(usageService))
 
 			protected.GET("/tenants", handler.ListTenants(tenantService))
-			protected.POST("/tenants", handler.CreateTenant(tenantService))
+			protected.POST("/tenants", middleware.RequireRole("platform_admin"), handler.CreateTenant(tenantService, authService))
 			protected.GET("/tenants/:id", handler.GetTenant(tenantService))
+
+			protected.GET("/users", handler.ListUsers(userRepo))
+			protected.POST("/users", middleware.RequireRole("platform_admin", "tenant_admin"), handler.CreateUser(authService))
 
 			protected.GET("/services", handler.ListServices(gatewayService))
 			protected.POST("/services", handler.CreateService(gatewayService))
@@ -107,6 +112,7 @@ func main() {
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 			protected.POST("/credentials", handler.CreateCredential(credentialService))
+			protected.POST("/credentials/:id/rotate", handler.RotateCredential(credentialService))
 			protected.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))
 		}
 	}

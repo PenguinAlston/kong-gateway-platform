@@ -52,16 +52,25 @@ type KongGateway interface {
 	DeletePlugin(ctx context.Context, id string) error
 }
 
+type CredentialLookup interface {
+	ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error)
+}
+
 type GatewayService struct {
 	services ServiceStore
 	routes   RouteStore
 	plugins  PluginStore
 	catalog  EnvironmentReplacer
 	kong     KongGateway
+	lookup   CredentialLookup
 }
 
 func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginStore, catalog EnvironmentReplacer, kongClient KongGateway) *GatewayService {
 	return &GatewayService{services: services, routes: routes, plugins: plugins, catalog: catalog, kong: kongClient}
+}
+
+func (s *GatewayService) SetCredentialLookup(lookup CredentialLookup) {
+	s.lookup = lookup
 }
 
 func (s *GatewayService) ListServices(ctx context.Context, tenantID, env string) ([]model.Service, error) {
@@ -80,6 +89,12 @@ func (s *GatewayService) CreateService(ctx context.Context, svc *model.Service) 
 		return err
 	}
 	if err := s.pushService(ctx, svc); err != nil {
+		return rolledBack(err, s.services.Delete(ctx, svc.ID))
+	}
+	if err := s.attachExistingAuth(ctx, svc); err != nil {
+		if delErr := s.kong.DeleteService(ctx, svc.KongID); delErr != nil {
+			return fmt.Errorf("%w; kong cleanup: %v", err, delErr)
+		}
 		return rolledBack(err, s.services.Delete(ctx, svc.ID))
 	}
 	return nil
@@ -772,6 +787,76 @@ func optionalEnv(env string) (string, error) {
 		return "", nil
 	}
 	return NormalizeEnv(env)
+}
+
+func (s *GatewayService) EnsureTenantPlugins(ctx context.Context, tenantID, typ string) error {
+	pluginName, err := pluginNameForCredential(typ)
+	if err != nil {
+		return err
+	}
+	services, err := s.services.List(ctx, tenantID, "")
+	if err != nil {
+		return err
+	}
+	for _, svc := range services {
+		if err := s.EnsureSystemPlugin(ctx, tenantID, svc.ID, pluginName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) EnsureSystemPlugin(ctx context.Context, tenantID, serviceID, pluginName string) error {
+	existing, err := s.plugins.ListByService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, plugin := range existing {
+		if plugin.PluginName == pluginName && plugin.Status != "deleted" {
+			return nil
+		}
+	}
+	return s.CreatePlugin(ctx, &model.Plugin{
+		TenantID:   tenantID,
+		Name:       pluginName,
+		PluginName: pluginName,
+		ServiceID:  serviceID,
+		Config:     "{}",
+		Enabled:    true,
+		Source:     "system",
+		Status:     "active",
+	})
+}
+
+func (s *GatewayService) attachExistingAuth(ctx context.Context, svc *model.Service) error {
+	if s.lookup == nil {
+		return nil
+	}
+	types, err := s.lookup.ActiveTypes(ctx, svc.TenantID)
+	if err != nil {
+		return err
+	}
+	for typ := range types {
+		pluginName, err := pluginNameForCredential(typ)
+		if err != nil {
+			return err
+		}
+		if err := s.EnsureSystemPlugin(ctx, svc.TenantID, svc.ID, pluginName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pluginNameForCredential(typ string) (string, error) {
+	switch typ {
+	case "api_key", "key-auth":
+		return "key-auth", nil
+	case "jwt":
+		return "jwt", nil
+	default:
+		return "", fmt.Errorf("%w: unsupported credential type %s", ErrInvalid, typ)
+	}
 }
 
 func idsOf(n int, id func(int) string) map[string]bool {

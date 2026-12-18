@@ -57,9 +57,12 @@ func (r *UserRepo) Create(ctx context.Context, u *model.User) error {
 	return err
 }
 
-func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.User, error) {
+func (r *UserRepo) List(ctx context.Context, tenantID string) ([]model.User, error) {
 	rows, err := r.db.Pool.Query(ctx,
-		`SELECT id, username, role, tenant_id, status, created_at FROM users WHERE tenant_id = $1`, tenantID)
+		`SELECT id, username, role, tenant_id, status, created_at
+		 FROM users
+		 WHERE ($1 = '' OR tenant_id = $1)
+		 ORDER BY created_at DESC`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -75,5 +78,12 @@ func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.U
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if users == nil {
+		users = []model.User{}
+	}
 	return users, nil
+}
+
+func (r *UserRepo) ListByTenant(ctx context.Context, tenantID string) ([]model.User, error) {
+	return r.List(ctx, tenantID)
 }
