@@ -10,6 +10,38 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
 
+func GetService(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		svc, err := s.GetService(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, svc)
+	}
+}
+
+func ServiceImpact(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		impact, err := s.ServiceImpact(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, impact)
+	}
+}
+
 func ListServices(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)

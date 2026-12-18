@@ -249,7 +249,7 @@ func (s *GatewayService) UpdateRoute(ctx context.Context, incoming *model.Route,
 		return rolledBack(err, s.routes.Update(ctx, prev))
 	}
 	*incoming = *next
-	return nil
+	return recordChange(ctx, s.auditor, "route.update", "route", next.ID, next.TenantID, prev, next)
 }
 
 func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant string) error {
@@ -270,7 +270,7 @@ func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant strin
 	if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
 		return rolledBack(err, s.restoreRoute(ctx, prev, plugins))
 	}
-	return nil
+	return recordChange(ctx, s.auditor, "route.delete", "route", prev.ID, prev.TenantID, prev, nil)
 }
 
 func (s *GatewayService) ListPlugins(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
@@ -291,7 +291,7 @@ func (s *GatewayService) CreatePlugin(ctx context.Context, p *model.Plugin) erro
 	if err := s.pushPlugin(ctx, p); err != nil {
 		return rolledBack(err, s.plugins.Delete(ctx, p.ID))
 	}
-	return nil
+	return recordChange(ctx, s.auditor, "plugin.create", "plugin", p.ID, p.TenantID, nil, p)
 }
 
 func (s *GatewayService) UpdatePlugin(ctx context.Context, incoming *model.Plugin, callerTenant string, enabled *bool) error {
@@ -316,7 +316,7 @@ func (s *GatewayService) UpdatePlugin(ctx context.Context, incoming *model.Plugi
 		return rolledBack(err, s.plugins.Update(ctx, prev))
 	}
 	*incoming = *next
-	return nil
+	return recordChange(ctx, s.auditor, "plugin.update", "plugin", next.ID, next.TenantID, prev, next)
 }
 
 func (s *GatewayService) DeletePlugin(ctx context.Context, id, callerTenant string) error {
@@ -330,13 +330,12 @@ func (s *GatewayService) DeletePlugin(ctx context.Context, id, callerTenant stri
 	if err := s.plugins.Delete(ctx, id); err != nil {
 		return err
 	}
-	if prev.KongID == "" {
-		return nil
+	if prev.KongID != "" {
+		if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
+			return rolledBack(err, s.plugins.Create(ctx, prev))
+		}
 	}
-	if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
-		return rolledBack(err, s.plugins.Create(ctx, prev))
-	}
-	return nil
+	return recordChange(ctx, s.auditor, "plugin.delete", "plugin", prev.ID, prev.TenantID, prev, nil)
 }
 
 func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (model.Snapshot, error) {

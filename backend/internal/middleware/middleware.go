@@ -90,3 +90,32 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 	}
 }
+
+// RequireWriter blocks read-only tenant users and platform admins who have not selected a tenant.
+func RequireWriter() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !AllowWrite(c) {
+			return
+		}
+		c.Next()
+	}
+}
+
+// AllowWrite reports whether the caller may mutate resources.
+// tenant_user is always forbidden. platform_admin must send X-Tenant-ID or tenant_id.
+func AllowWrite(c *gin.Context) bool {
+	role := c.GetString("role")
+	switch role {
+	case "tenant_admin":
+		return true
+	case "platform_admin":
+		if strings.TrimSpace(c.GetHeader("X-Tenant-ID")) == "" && strings.TrimSpace(c.Query("tenant_id")) == "" {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "select a tenant before writing"})
+			return false
+		}
+		return true
+	default:
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return false
+	}
+}

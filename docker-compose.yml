@@ -83,6 +83,7 @@ services:
       DATABASE_URL: postgres://kong:kong@postgres:5432/gateway_manager?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       KONG_ADMIN_URL: http://kong:8001
+      KONG_PROXY_URL: http://kong:8000
       JWT_SECRET: change-me-in-production
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin123

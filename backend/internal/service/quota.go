@@ -100,7 +100,12 @@ func (s *GatewayService) SetRouteRateLimit(ctx context.Context, routeID, callerT
 	if err != nil {
 		return err
 	}
-	return s.ensureRoutePlugin(ctx, rt, "rate-limiting", string(raw))
+	if err := s.ensureRoutePlugin(ctx, rt, "rate-limiting", string(raw)); err != nil {
+		return err
+	}
+	return recordChange(ctx, s.auditor, "route.rate_limit", "route", rt.ID, rt.TenantID, nil, map[string]any{
+		"second": second, "minute": minute,
+	})
 }
 
 func (s *GatewayService) ensureRoutePlugin(ctx context.Context, rt *model.Route, pluginName, configJSON string) error {
@@ -164,70 +169,4 @@ func (s *GatewayService) ReapplyQuota(ctx context.Context, tenantID string) erro
 		}
 	}
 	return nil
-}
-
-func (s *GatewayService) SyncEnvironment(ctx context.Context, tenantID, from, to string) error {
-	from, err := NormalizeEnv(from)
-	if err != nil {
-		return err
-	}
-	to, err = NormalizeEnv(to)
-	if err != nil {
-		return err
-	}
-	if from == to {
-		return fmt.Errorf("%w: source and target environments must differ", ErrInvalid)
-	}
-	source, err := s.Snapshot(ctx, tenantID, from)
-	if err != nil {
-		return err
-	}
-	target, err := s.Snapshot(ctx, tenantID, to)
-	if err != nil {
-		return err
-	}
-	existingServices := map[string]model.Service{}
-	for _, svc := range target.Services {
-		existingServices[svc.Name] = svc
-	}
-	serviceIDs := map[string]string{}
-	for _, svc := range source.Services {
-		if current, ok := existingServices[svc.Name]; ok {
-			serviceIDs[svc.ID] = current.ID
-			continue
-		}
-		created := svc
-		created.ID = ""
-		created.KongID = ""
-		created.Environment = to
-		if err := s.CreateService(ctx, &created); err != nil {
-			return err
-		}
-		serviceIDs[svc.ID] = created.ID
-	}
-	existingRoutes := map[string]bool{}
-	for _, rt := range target.Routes {
-		existingRoutes[rt.Name] = true
-	}
-	for _, rt := range source.Routes {
-		if existingRoutes[rt.Name] {
-			continue
-		}
-		paths, err := decodeList(rt.Paths)
-		if err != nil {
-			return err
-		}
-		methods, err := decodeList(rt.Methods)
-		if err != nil {
-			return err
-		}
-		created := &model.Route{
-			TenantID: tenantID, ServiceID: serviceIDs[rt.ServiceID], Name: rt.Name,
-			Environment: to, StripPath: rt.StripPath, Status: "active",
-		}
-		if err := s.CreateRoute(ctx, created, paths, methods); err != nil {
-			return err
-		}
-	}
-	return recordChange(ctx, s.auditor, "environment.sync", "environment", to, tenantID, map[string]string{"from": from}, map[string]string{"to": to})
 }

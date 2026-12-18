@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
-import { alertRules, errorMessage } from '../api/client'
+import { alertEvents, alertRules, errorMessage } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 export default function AlertsPage() {
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
+  const [history, setHistory] = useState({ items: [], total: 0 })
   const [form] = Form.useForm()
+  const { epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
@@ -15,8 +18,11 @@ export default function AlertsPage() {
       .then((rows) => setList(rows || []))
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
+    alertEvents.list({ limit: 50, offset: 0 })
+      .then((page) => setHistory(page || { items: [], total: 0 }))
+      .catch(() => setHistory({ items: [], total: 0 }))
   }
-  useEffect(load, [])
+  useEffect(load, [epoch])
 
   const onCreate = async (values) => {
     try {
@@ -42,8 +48,11 @@ export default function AlertsPage() {
 
   return (
     <div>
+      <Tabs items={[
+        { key: 'rules', label: '规则', children: (
+      <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建告警</Button>
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建告警</Button>}
       </Space>
       <Table
         rowKey="id"
@@ -57,11 +66,11 @@ export default function AlertsPage() {
           { title: '窗口(分钟)', dataIndex: 'window_minutes' },
           { title: 'Webhook', dataIndex: 'webhook_url' },
           { title: '启用', dataIndex: 'enabled', render: (v) => <Tag color={v ? 'green' : 'default'}>{v ? '是' : '否'}</Tag> },
-          { title: '操作', width: 100, render: (_, row) => (
+          { title: '操作', width: 100, render: (_, row) => canWrite ? (
             <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
               <Button type="link" danger size="small">删除</Button>
             </Popconfirm>
-          ) },
+          ) : null },
         ]}
       />
       <Modal title="新建告警" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose>
@@ -75,6 +84,26 @@ export default function AlertsPage() {
           <Form.Item name="webhook_url" label="Webhook URL" rules={[{ required: true }]}><Input /></Form.Item>
         </Form>
       </Modal>
+      </div>
+        ) },
+        { key: 'history', label: '历史', children: (
+          <Table
+            rowKey="id"
+            dataSource={history.items || []}
+            size="middle"
+            pagination={false}
+            columns={[
+              { title: '时间', dataIndex: 'fired_at' },
+              { title: '规则', dataIndex: 'rule_name' },
+              { title: '指标', dataIndex: 'metric' },
+              { title: '阈值', dataIndex: 'threshold' },
+              { title: '当前值', dataIndex: 'value' },
+              { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'firing' ? 'red' : 'default'}>{value}</Tag> },
+              { title: '说明', dataIndex: 'message' },
+            ]}
+          />
+        ) },
+      ]} />
     </div>
   )
 }

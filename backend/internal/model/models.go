@@ -95,6 +95,8 @@ type AuditFilter struct {
 	ResourceType string
 	From         *time.Time
 	To           *time.Time
+	Limit        int
+	Offset       int
 }
 
 type AuditLog struct {
@@ -110,6 +112,35 @@ type AuditLog struct {
 	IP           string          `json:"ip"`
 	UserAgent    string          `json:"user_agent"`
 	CreatedAt    time.Time       `json:"created_at"`
+	Changes      []FieldChange   `json:"changes,omitempty"`
+}
+
+type UsageBreakdown struct {
+	ServiceID    string `json:"service_id,omitempty"`
+	ServiceName  string `json:"service_name,omitempty"`
+	RouteID      string `json:"route_id,omitempty"`
+	RouteName    string `json:"route_name,omitempty"`
+	RequestCount int64  `json:"request_count"`
+	ErrorCount   int64  `json:"error_count"`
+	AvgLatencyMs int64  `json:"avg_latency_ms"`
+}
+
+type AlertEvent struct {
+	ID        string    `json:"id"`
+	RuleID    string    `json:"rule_id"`
+	TenantID  string    `json:"tenant_id"`
+	RuleName  string    `json:"rule_name"`
+	Metric    string    `json:"metric"`
+	Threshold float64   `json:"threshold"`
+	Value     float64   `json:"value"`
+	Status    string    `json:"status"`
+	Message   string    `json:"message"`
+	FiredAt   time.Time `json:"fired_at"`
+}
+
+type AlertSummary struct {
+	ActiveCount int          `json:"active_count"`
+	Items       []AlertEvent `json:"items"`
 }
 
 type UsagePoint struct {

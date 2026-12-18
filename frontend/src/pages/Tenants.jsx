@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { currentUser, errorMessage, tenants, users } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 export default function TenantsPage() {
   const [list, setList] = useState([])
@@ -12,6 +13,7 @@ export default function TenantsPage() {
   const [form] = Form.useForm()
   const [userForm] = Form.useForm()
   const isAdmin = currentUser()?.role === 'platform_admin'
+  const { epoch, canWrite } = useConsole()
 
   const load = () => {
     setLoading(true)
@@ -23,7 +25,7 @@ export default function TenantsPage() {
       .catch((err) => message.error(errorMessage(err, '加载失败')))
       .finally(() => setLoading(false))
   }
-  useEffect(load, [])
+  useEffect(load, [epoch])
 
   const onCreate = async (values) => {
     try {
@@ -53,7 +55,7 @@ export default function TenantsPage() {
     <div>
       <Space style={{ marginBottom: 16 }}>
         {isAdmin && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建租户</Button>}
-        <Button onClick={() => setUserOpen(true)}>新建用户</Button>
+        {canWrite && <Button onClick={() => setUserOpen(true)}>新建用户</Button>}
       </Space>
       <Table
         rowKey="id"

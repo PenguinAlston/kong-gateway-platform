@@ -15,6 +15,9 @@ export default function Login() {
       const res = await auth.login(values)
       localStorage.setItem('token', res.token)
       localStorage.setItem('user', JSON.stringify(res.user))
+      if (res.user?.tenant_id) localStorage.setItem('tenant_id', res.user.tenant_id)
+      else localStorage.removeItem('tenant_id')
+      if (!localStorage.getItem('environment')) localStorage.setItem('environment', 'dev')
       message.success('登录成功')
       navigate('/')
     } catch (err) {

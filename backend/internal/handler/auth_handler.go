@@ -68,7 +68,7 @@ func CreateUser(authService *service.AuthService) gin.HandlerFunc {
 			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
-		user, err := authService.CreateUser(c.Request.Context(), req.Username, req.Password, req.Role, &req.TenantID)
+		user, err := authService.CreateUser(requestContext(c), req.Username, req.Password, req.Role, &req.TenantID)
 		if err != nil {
 			writeError(c, err)
 			return

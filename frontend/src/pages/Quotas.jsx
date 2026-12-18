@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, Form, InputNumber, Select, Space, Statistic, message } from 'antd'
 import { currentUser, errorMessage, quotas, routes, tenants } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 
 export default function QuotasPage() {
   const [quota, setQuota] = useState(null)
@@ -8,6 +9,7 @@ export default function QuotasPage() {
   const [form] = Form.useForm()
   const [quotaForm] = Form.useForm()
   const isAdmin = currentUser()?.role === 'platform_admin'
+  const { environment, epoch, canWrite } = useConsole()
 
   const load = () => {
     quotas.get()
@@ -16,9 +18,9 @@ export default function QuotasPage() {
         quotaForm.setFieldsValue({ quota_routes: data.quota_routes, quota_qps: data.quota_qps })
       })
       .catch((err) => message.error(errorMessage(err, '请先在顶部选择租户')))
-    routes.list().then((rows) => setRouteList(rows || [])).catch(() => setRouteList([]))
+    routes.list(environment || undefined).then((rows) => setRouteList(rows || [])).catch(() => setRouteList([]))
   }
-  useEffect(load, [quotaForm])
+  useEffect(load, [quotaForm, environment, epoch])
 
   const onRate = async (values) => {
     try {
@@ -46,7 +48,7 @@ export default function QuotasPage() {
           <Statistic title="路由用量" value={quota ? `${quota.route_count} / ${quota.quota_routes}` : '-'} />
           <Statistic title="QPS 上限" value={quota?.quota_qps ?? '-'} />
         </Space>
-        {isAdmin && quota && (
+        {isAdmin && canWrite && quota && (
           <Form form={quotaForm} layout="inline" style={{ marginTop: 16 }} onFinish={onQuota}>
             <Form.Item name="quota_routes" label="路由配额"><InputNumber min={0} /></Form.Item>
             <Form.Item name="quota_qps" label="QPS"><InputNumber min={0} /></Form.Item>
@@ -61,7 +63,7 @@ export default function QuotasPage() {
           </Form.Item>
           <Form.Item name="second" label="每秒请求数" rules={[{ required: true }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="minute" label="每分钟请求数"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-          <Button type="primary" htmlType="submit">同步到 Kong</Button>
+          {canWrite && <Button type="primary" htmlType="submit">同步到 Kong</Button>}
         </Form>
       </Card>
     </Space>

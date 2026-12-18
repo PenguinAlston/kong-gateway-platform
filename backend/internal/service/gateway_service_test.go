@@ -28,7 +28,7 @@ func (m *memDB) Create(ctx context.Context, s *model.Service) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.ID == "" {
-		s.ID = "svc-local"
+		s.ID = fmt.Sprintf("svc-%d", len(m.services)+1)
 	}
 	for _, existing := range m.services {
 		if existing.ID == s.ID {
@@ -125,6 +125,9 @@ func (m *memDB) Replace(ctx context.Context, tenantID, env string, services []mo
 func (m *memDB) routeCreate(ctx context.Context, rt *model.Route) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if rt.ID == "" {
+		rt.ID = fmt.Sprintf("rt-%d", len(m.routes)+1)
+	}
 	m.routes = append(m.routes, *rt)
 	return nil
 }
@@ -186,7 +189,15 @@ func (a routeAdapter) List(ctx context.Context, tenantID, env string) ([]model.R
 	return out, nil
 }
 func (a routeAdapter) ListByService(ctx context.Context, serviceID string) ([]model.Route, error) {
-	return []model.Route{}, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]model.Route, 0)
+	for _, rt := range a.routes {
+		if rt.ServiceID == serviceID {
+			out = append(out, rt)
+		}
+	}
+	return out, nil
 }
 func (a routeAdapter) Count(ctx context.Context, tenantID string) (int, error) {
 	return 0, nil
@@ -197,6 +208,9 @@ type pluginAdapter struct{ *memDB }
 func (a pluginAdapter) Create(ctx context.Context, p *model.Plugin) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if p.ID == "" {
+		p.ID = fmt.Sprintf("pl-%d", len(a.plugins)+1)
+	}
 	a.plugins = append(a.plugins, *p)
 	return nil
 }
@@ -230,6 +244,14 @@ func (a pluginAdapter) Delete(ctx context.Context, id string) error {
 	return nil
 }
 func (a pluginAdapter) GetByID(ctx context.Context, id string) (*model.Plugin, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, plugin := range a.plugins {
+		if plugin.ID == id {
+			copy := plugin
+			return &copy, nil
+		}
+	}
 	return nil, repository.ErrNotFound
 }
 func (a pluginAdapter) List(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
@@ -244,10 +266,34 @@ func (a pluginAdapter) List(ctx context.Context, tenantID, env string) ([]model.
 	return out, nil
 }
 func (a pluginAdapter) ListByService(ctx context.Context, serviceID string) ([]model.Plugin, error) {
-	return []model.Plugin{}, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	routeService := map[string]string{}
+	for _, rt := range a.routes {
+		routeService[rt.ID] = rt.ServiceID
+	}
+	out := make([]model.Plugin, 0)
+	seen := map[string]bool{}
+	for _, plugin := range a.plugins {
+		match := plugin.ServiceID == serviceID || (plugin.RouteID != "" && routeService[plugin.RouteID] == serviceID)
+		if !match || seen[plugin.ID] {
+			continue
+		}
+		seen[plugin.ID] = true
+		out = append(out, plugin)
+	}
+	return out, nil
 }
 func (a pluginAdapter) ListByRoute(ctx context.Context, routeID string) ([]model.Plugin, error) {
-	return []model.Plugin{}, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]model.Plugin, 0)
+	for _, plugin := range a.plugins {
+		if plugin.RouteID == routeID {
+			out = append(out, plugin)
+		}
+	}
+	return out, nil
 }
 
 func TestCreateServiceRollsBackWhenKongFails(t *testing.T) {
@@ -410,7 +456,15 @@ func (m *memConfigs) Get(ctx context.Context, id string) (*model.ConfigVersion, 
 	return nil, repository.ErrNotFound
 }
 func (m *memConfigs) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
-	return nil, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.ConfigVersion, 0)
+	for _, version := range m.versions {
+		if (tenantID == "" || version.TenantID == tenantID) && (env == "" || version.Environment == env) {
+			out = append(out, version)
+		}
+	}
+	return out, nil
 }
 func (m *memConfigs) NextVersion(ctx context.Context, tenantID, env string) (int, error) {
 	m.mu.Lock()

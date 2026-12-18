@@ -40,6 +40,17 @@ func (r *AuditRepo) Create(ctx context.Context, entry *model.AuditLog) error {
 }
 
 func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model.AuditLog, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, COALESCE(tenant_id, ''), COALESCE(user_id, ''), username, action, resource_type, resource_id, before_data, after_data, ip, user_agent, created_at
 		FROM audit_logs
@@ -50,7 +61,7 @@ func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model
 		  AND ($5::timestamptz IS NULL OR created_at >= $5)
 		  AND ($6::timestamptz IS NULL OR created_at <= $6)
 		ORDER BY created_at DESC
-		LIMIT 200`, filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To)
+		LIMIT $7 OFFSET $8`, filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -70,4 +81,19 @@ func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model
 		return nil, err
 	}
 	return list, nil
+}
+
+func (r *AuditRepo) Count(ctx context.Context, filter model.AuditFilter) (int, error) {
+	var total int
+	err := r.db.Pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM audit_logs
+		WHERE ($1 = '' OR tenant_id = $1)
+		  AND ($2 = '' OR user_id = $2)
+		  AND ($3 = '' OR action = $3)
+		  AND ($4 = '' OR resource_type = $4)
+		  AND ($5::timestamptz IS NULL OR created_at >= $5)
+		  AND ($6::timestamptz IS NULL OR created_at <= $6)`,
+		filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To).Scan(&total)
+	return total, err
 }

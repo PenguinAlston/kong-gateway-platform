@@ -55,6 +55,8 @@ export const users = {
 
 export const services = {
   list: (environment) => client.get('/services', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/services/${id}`).then((r) => r.data),
+  impact: (id) => client.get(`/services/${id}/impact`).then((r) => r.data),
   create: (data) => client.post('/services', data).then((r) => r.data),
   update: (id, data) => client.put(`/services/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/services/${id}`).then((r) => r.data),
@@ -89,24 +91,38 @@ export const quotas = {
 export const configVersions = {
   list: (environment) => client.get('/config/versions', { params: { environment } }).then((r) => r.data),
   publish: (data) => client.post('/config/publish', data).then((r) => r.data),
+  previewPublish: (data) => client.post('/config/publish/preview', data).then((r) => r.data),
   rollback: (versionID) => client.post('/config/rollback', { version_id: versionID }).then((r) => r.data),
+  previewRollback: (versionID) => client.post('/config/rollback/preview', { version_id: versionID }).then((r) => r.data),
   exportYaml: (environment) => client.get('/config/export', { params: { environment } }).then((r) => r.data),
-  importYaml: (data) => client.post('/config/import', data).then((r) => r.data),
+  importYaml: (data, dryRun = false) => client.post('/config/import', data, { params: dryRun ? { dry_run: true } : {} }).then((r) => r.data),
 }
 
 export const environments = {
   list: () => client.get('/environments').then((r) => r.data),
   sync: (data) => client.post('/environments/sync', data).then((r) => r.data),
+  preview: (data) => client.post('/environments/sync/preview', data).then((r) => r.data),
 }
 
 export const auditLogs = {
   list: (params) => client.get('/audit-logs', { params }).then((r) => r.data),
+  export: (params) => client.get('/audit-logs/export', { params }).then((r) => r.data),
 }
 
 export const alertRules = {
   list: () => client.get('/alert-rules').then((r) => r.data),
   create: (data) => client.post('/alert-rules', data).then((r) => r.data),
+  update: (id, data) => client.put(`/alert-rules/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/alert-rules/${id}`).then((r) => r.data),
+}
+
+export const alertEvents = {
+  list: (params) => client.get('/alert-events', { params }).then((r) => r.data),
+  summary: () => client.get('/alert-events/summary').then((r) => r.data),
+}
+
+export const debugApi = {
+  send: (data) => client.post('/debug/request', data).then((r) => r.data),
 }
 
 export const errorMessage = (err, fallback) => err?.response?.data?.error || fallback

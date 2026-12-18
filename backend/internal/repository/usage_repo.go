@@ -101,3 +101,79 @@ func (r *UsageRepo) Counts(ctx context.Context, tenantID string) (model.Dashboar
 	}
 	return counts, nil
 }
+
+func (r *UsageRepo) Breakdown(ctx context.Context, tenantID string, days int) (routes []model.UsageBreakdown, services []model.UsageBreakdown, err error) {
+	if days <= 0 {
+		days = 7
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT COALESCE(u.route_id, ''),
+			COALESCE(r.name, ''),
+			COALESCE(r.service_id, ''),
+			COALESCE(s.name, ''),
+			COALESCE(SUM(u.request_count), 0),
+			COALESCE(SUM(u.error_count), 0),
+			COALESCE(SUM(u.total_latency_ms), 0)
+		FROM usage_stats u
+		LEFT JOIN routes r ON r.id = u.route_id
+		LEFT JOIN services s ON s.id = r.service_id
+		WHERE ($1 = '' OR u.tenant_id = $1) AND u.stat_date >= CURRENT_DATE - $2::int
+		GROUP BY u.route_id, r.name, r.service_id, s.name
+		ORDER BY SUM(u.request_count) DESC`, tenantID, days-1)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	routes = make([]model.UsageBreakdown, 0)
+	for rows.Next() {
+		var row model.UsageBreakdown
+		var requests, errors, latency int64
+		if err := rows.Scan(&row.RouteID, &row.RouteName, &row.ServiceID, &row.ServiceName, &requests, &errors, &latency); err != nil {
+			return nil, nil, err
+		}
+		row.RequestCount = requests
+		row.ErrorCount = errors
+		if requests > 0 {
+			row.AvgLatencyMs = latency / requests
+		}
+		routes = append(routes, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return routes, RollupServices(routes), nil
+}
+
+// RollupServices sums route usage rows into one row per service.
+func RollupServices(routes []model.UsageBreakdown) []model.UsageBreakdown {
+	type acc struct {
+		row     model.UsageBreakdown
+		latency int64
+	}
+	order := make([]string, 0)
+	byID := map[string]*acc{}
+	for _, route := range routes {
+		key := route.ServiceID
+		if key == "" {
+			key = route.ServiceName
+		}
+		item, ok := byID[key]
+		if !ok {
+			item = &acc{row: model.UsageBreakdown{ServiceID: route.ServiceID, ServiceName: route.ServiceName}}
+			byID[key] = item
+			order = append(order, key)
+		}
+		item.row.RequestCount += route.RequestCount
+		item.row.ErrorCount += route.ErrorCount
+		item.latency += route.AvgLatencyMs * route.RequestCount
+	}
+	out := make([]model.UsageBreakdown, 0, len(order))
+	for _, key := range order {
+		item := byID[key]
+		if item.row.RequestCount > 0 {
+			item.row.AvgLatencyMs = item.latency / item.row.RequestCount
+		}
+		out = append(out, item.row)
+	}
+	return out
+}

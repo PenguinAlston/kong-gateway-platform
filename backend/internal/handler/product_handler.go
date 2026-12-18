@@ -3,16 +3,18 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
 
-func Dashboard(stats *repository.UsageRepo, usage *service.UsageService) gin.HandlerFunc {
+func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts *service.AlertService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)
 		if err != nil {
@@ -29,6 +31,17 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService) gin.Han
 			writeError(c, err)
 			return
 		}
+		routeUsage, serviceUsage, err := stats.Breakdown(requestContext(c), tenantID, 7)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if routeUsage == nil {
+			routeUsage = []model.UsageBreakdown{}
+		}
+		if serviceUsage == nil {
+			serviceUsage = []model.UsageBreakdown{}
+		}
 		daily, err := usage.Daily(requestContext(c), tenantID, 7)
 		if err != nil {
 			writeError(c, err)
@@ -41,15 +54,28 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService) gin.Han
 		for _, n := range daily {
 			total += n
 		}
+		summary := model.AlertSummary{Items: []model.AlertEvent{}}
+		if alerts != nil {
+			summary, err = alerts.Summary(requestContext(c), tenantID)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
 		c.JSON(http.StatusOK, gin.H{
-			"tenant_count":      counts.TenantCount,
-			"service_count":     counts.ServiceCount,
-			"route_count":       counts.RouteCount,
-			"credential_count":  counts.CredentialCount,
-			"plugin_count":      counts.PluginCount,
-			"usage_series":      series,
-			"usage_last_7_days": daily,
-			"total_requests":    total,
+			"tenant_count":       counts.TenantCount,
+			"service_count":      counts.ServiceCount,
+			"route_count":        counts.RouteCount,
+			"credential_count":   counts.CredentialCount,
+			"plugin_count":       counts.PluginCount,
+			"usage_series":       series,
+			"trend":              series,
+			"usage_last_7_days":  daily,
+			"total_requests":     total,
+			"service_usage":      serviceUsage,
+			"route_usage":        routeUsage,
+			"recent_alert_count": summary.ActiveCount,
+			"recent_alerts":      summary.Items,
 		})
 	}
 }
@@ -108,6 +134,50 @@ func ListAudit(audit *service.AuditService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
+		limit, offset, ok := pageQuery(c)
+		if !ok {
+			return
+		}
+		filter := model.AuditFilter{
+			TenantID:     tenantID,
+			UserID:       c.Query("user_id"),
+			Action:       c.Query("action"),
+			ResourceType: c.Query("resource_type"),
+			Limit:        limit,
+			Offset:       offset,
+		}
+		if raw := c.Query("from"); raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "from must be RFC3339"})
+				return
+			}
+			filter.From = &parsed
+		}
+		if raw := c.Query("to"); raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "to must be RFC3339"})
+				return
+			}
+			filter.To = &parsed
+		}
+		page, err := audit.Page(requestContext(c), filter)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, page)
+	}
+}
+
+func ExportAudit(audit *service.AuditService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
 		filter := model.AuditFilter{
 			TenantID:     tenantID,
 			UserID:       c.Query("user_id"),
@@ -130,13 +200,39 @@ func ListAudit(audit *service.AuditService) gin.HandlerFunc {
 			}
 			filter.To = &parsed
 		}
-		list, err := audit.List(requestContext(c), filter)
+		format := c.Query("format")
+		if format == "" {
+			format = "json"
+		}
+		doc, err := audit.Export(requestContext(c), filter, format)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, list)
+		c.JSON(http.StatusOK, doc)
 	}
+}
+
+func pageQuery(c *gin.Context) (int, int, bool) {
+	limit := 50
+	offset := 0
+	if raw := c.Query("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be a non-negative integer"})
+			return 0, 0, false
+		}
+		limit = parsed
+	}
+	if raw := c.Query("offset"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "offset must be a non-negative integer"})
+			return 0, 0, false
+		}
+		offset = parsed
+	}
+	return limit, offset, true
 }
 
 func GetQuota(tenants *service.TenantService, gateway *service.GatewayService) gin.HandlerFunc {
@@ -223,6 +319,29 @@ func ListEnvironments(gateway *service.GatewayService) gin.HandlerFunc {
 	}
 }
 
+func PreviewSync(gateway *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		req, ok := bindSyncRequest(c)
+		if !ok {
+			return
+		}
+		if tenantID == "" {
+			tenantID = req.TenantID
+		}
+		diff, err := gateway.PreviewSync(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, diff)
+	}
+}
+
 func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)
@@ -230,24 +349,36 @@ func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		var req struct {
-			TenantID string `json:"tenant_id"`
-			From     string `json:"from"`
-			To       string `json:"to"`
-		}
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		req, ok := bindSyncRequest(c)
+		if !ok {
 			return
 		}
 		if tenantID == "" {
 			tenantID = req.TenantID
 		}
-		if err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To); err != nil {
+		diff, err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
+		if err != nil {
 			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To})
+		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To, "diff": diff})
 	}
+}
+
+type syncBody struct {
+	TenantID          string                   `json:"tenant_id"`
+	From              string                   `json:"from"`
+	To                string                   `json:"to"`
+	UpstreamOverrides []model.UpstreamOverride `json:"upstream_overrides"`
+}
+
+func bindSyncRequest(c *gin.Context) (syncBody, bool) {
+	var req syncBody
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return syncBody{}, false
+	}
+	return req, true
 }
 
 func ExportConfig(config *service.ConfigService) gin.HandlerFunc {
@@ -277,6 +408,7 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 			TenantID    string `json:"tenant_id"`
 			Environment string `json:"environment"`
 			YAML        string `json:"yaml"`
+			DryRun      bool   `json:"dry_run"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -284,6 +416,19 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 		}
 		if tenantID == "" {
 			tenantID = req.TenantID
+		}
+		dryRun := req.DryRun || c.Query("dry_run") == "true" || c.Query("dry_run") == "1"
+		if dryRun {
+			plan, err := config.PreviewImport(requestContext(c), tenantID, req.Environment, req.YAML)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, plan)
+			return
+		}
+		if !middleware.AllowWrite(c) {
+			return
 		}
 		if err := config.ImportYAML(requestContext(c), tenantID, req.Environment, req.YAML); err != nil {
 			writeError(c, err)
@@ -331,6 +476,73 @@ func CreateAlert(alerts *service.AlertService) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusCreated, rule)
+	}
+}
+
+func UpdateAlert(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Name          string  `json:"name"`
+			Metric        string  `json:"metric"`
+			Threshold     float64 `json:"threshold"`
+			WindowMinutes int     `json:"window_minutes"`
+			WebhookURL    string  `json:"webhook_url"`
+			Enabled       *bool   `json:"enabled"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		rule := model.AlertRule{
+			ID: c.Param("id"), Name: req.Name, Metric: req.Metric, Threshold: req.Threshold,
+			WindowMinutes: req.WindowMinutes, WebhookURL: req.WebhookURL,
+		}
+		if err := alerts.Update(requestContext(c), &rule, tenantID, req.Enabled); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, rule)
+	}
+}
+
+func ListAlertEvents(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		limit, offset, ok := pageQuery(c)
+		if !ok {
+			return
+		}
+		items, total, err := alerts.History(requestContext(c), tenantID, limit, offset)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "limit": limit, "offset": offset})
+	}
+}
+
+func SummaryAlerts(alerts *service.AlertService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		summary, err := alerts.Summary(requestContext(c), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, summary)
 	}
 }
 

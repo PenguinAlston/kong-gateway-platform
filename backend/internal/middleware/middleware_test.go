@@ -71,6 +71,49 @@ func TestAuthRejectsUnexpectedSigningMethod(t *testing.T) {
 	}
 }
 
+func TestRequireWriter(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name   string
+		role   string
+		header string
+		query  string
+		want   int
+	}{
+		{name: "tenant user", role: "tenant_user", want: http.StatusForbidden},
+		{name: "unknown role", role: "guest", want: http.StatusForbidden},
+		{name: "platform admin without tenant", role: "platform_admin", want: http.StatusBadRequest},
+		{name: "platform admin header", role: "platform_admin", header: "tenant-1", want: http.StatusNoContent},
+		{name: "platform admin query", role: "platform_admin", query: "tenant-1", want: http.StatusNoContent},
+		{name: "tenant admin", role: "tenant_admin", want: http.StatusNoContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(func(c *gin.Context) {
+				c.Set("role", tt.role)
+				c.Next()
+			})
+			r.POST("/services", RequireWriter(), func(c *gin.Context) {
+				c.Status(http.StatusNoContent)
+			})
+			target := "/services"
+			if tt.query != "" {
+				target += "?tenant_id=" + tt.query
+			}
+			req := httptest.NewRequest(http.MethodPost, target, nil)
+			if tt.header != "" {
+				req.Header.Set("X-Tenant-ID", tt.header)
+			}
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d body %s, want %d", rec.Code, rec.Body.String(), tt.want)
+			}
+		})
+	}
+}
+
 func TestRequireRole(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
