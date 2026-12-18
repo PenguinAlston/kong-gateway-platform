@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Button, Form, Modal, Radio, Select, Space, Table, Tag, Tooltip, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
+import LiveSyncNotice from '../components/LiveSyncNotice'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { isSystemPlugin, routeName, serviceName } from '../utils/format'
 
 export default function PluginsPage() {
@@ -16,10 +18,10 @@ export default function PluginsPage() {
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(null)
   const [form] = Form.useForm()
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
   const target = Form.useWatch('target', form)
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     Promise.all([
       plugins.list(environment || undefined),
@@ -27,14 +29,19 @@ export default function PluginsPage() {
       routes.list(environment || undefined),
     ])
       .then(([pluginRows, serviceRows, routeRows]) => {
+        if (isCancelled()) return
         setList(pluginRows || [])
         setSvcList(serviceRows || [])
         setRouteList(routeRows || [])
       })
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(load, [environment, epoch])
+  useConsoleLoad(load)
 
   const onSave = async (values) => {
     try {
@@ -76,6 +83,7 @@ export default function PluginsPage() {
 
   return (
     <div>
+      <LiveSyncNotice resource="插件" />
       <Space style={{ marginBottom: 16 }}>
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true) }}>启用插件</Button>}
       </Space>

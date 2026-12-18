@@ -1,23 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Card, Col, Row, Statistic, Table, Typography, message } from 'antd'
 import { dashboard, errorMessage } from '../api/client'
-import { useConsole } from '../context/ConsoleContext'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 
 const { Title } = Typography
 
 export default function Dashboard() {
   const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [], trend: [], service_usage: [], route_usage: [], recent_alerts: [] })
   const [loading, setLoading] = useState(true)
-  const { epoch } = useConsole()
 
-  useEffect(() => {
+  useConsoleLoad((isCancelled) => {
     setLoading(true)
     dashboard.get()
-      .then(setData)
-      .catch((err) => message.error(errorMessage(err, '加载仪表盘失败')))
-      .finally(() => setLoading(false))
-  }, [epoch])
+      .then((payload) => {
+        if (!isCancelled()) setData(payload)
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载仪表盘失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
+  })
 
   const series = data.trend?.length ? data.trend : (data.usage_series || [])
   const max = Math.max(1, ...series.map((point) => Number(point.request_count || 0)))

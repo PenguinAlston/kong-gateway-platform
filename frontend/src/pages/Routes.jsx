@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
+import LiveSyncNotice from '../components/LiveSyncNotice'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS, parseList, serviceName } from '../utils/format'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
@@ -16,19 +18,24 @@ export default function RoutesPage() {
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(null)
   const [form] = Form.useForm()
-  const { environment, epoch, canWrite } = useConsole()
+  const { environment, canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     Promise.all([routes.list(environment || undefined), services.list(environment || undefined)])
       .then(([routeRows, serviceRows]) => {
+        if (isCancelled()) return
         setList(routeRows || [])
         setSvcList(serviceRows || [])
       })
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(load, [environment, epoch])
+  useConsoleLoad(load)
 
   const payload = (values) => ({
     ...values,
@@ -69,6 +76,7 @@ export default function RoutesPage() {
 
   return (
     <div>
+      <LiveSyncNotice resource="路由" />
       <Space style={{ marginBottom: 16 }}>
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true) }}>新建路由</Button>}
       </Space>

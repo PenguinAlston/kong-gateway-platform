@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Form, Input, Space, Table, message } from 'antd'
 import { auditLogs, errorMessage } from '../api/client'
-import { useConsole } from '../context/ConsoleContext'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 
 function showValue(value) {
   if (value == null) return ''
@@ -18,16 +18,20 @@ export default function AuditLogsPage() {
   const [loading, setLoading] = useState(false)
   const [filters, setFilters] = useState({})
   const [form] = Form.useForm()
-  const { epoch } = useConsole()
-
-  const load = (params = filters, offset = 0) => {
+  const load = (params = filters, offset = 0, isCancelled = () => false) => {
     setLoading(true)
     auditLogs.list({ ...params, limit: 50, offset })
-      .then((result) => setPage(result?.items ? result : { items: result || [], total: (result || []).length, limit: 50, offset }))
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .then((result) => {
+        if (!isCancelled()) setPage(result?.items ? result : { items: result || [], total: (result || []).length, limit: 50, offset })
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
   }
-  useEffect(() => { load({}, 0) }, [epoch])
+  useConsoleLoad((isCancelled) => { load({}, 0, isCancelled) })
 
   const onExport = async (format) => {
     try {

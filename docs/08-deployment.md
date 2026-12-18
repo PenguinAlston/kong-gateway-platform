@@ -52,6 +52,8 @@ services:
       DATABASE_URL: postgres://manager:manager@manager-db/gateway_manager
       KONG_ADMIN_URL: http://kong:8001
       REDIS_URL: redis://redis:6379
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      # KONG_ADMIN_TOKEN / KONG_ADMIN_API_KEY 按生产 Kong Admin 认证配置
 
   manager-frontend:
     build: ./frontend

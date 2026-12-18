@@ -16,6 +16,8 @@ docker compose up -d
 
 默认管理员账号: `admin` / `admin123`
 
+浏览器跨域来源由 `CORS_ALLOWED_ORIGINS` 白名单控制。Kong Admin API 如需认证，可设置 `KONG_ADMIN_TOKEN`、`KONG_ADMIN_USERNAME`/`KONG_ADMIN_PASSWORD` 或 `KONG_ADMIN_API_KEY`。服务、路由和插件保存后立即同步到 Kong；配置版本快照只用于对比和回滚。
+
 ## 目录结构
 
 ```

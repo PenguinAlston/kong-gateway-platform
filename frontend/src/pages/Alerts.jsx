@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { alertEvents, alertRules, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
 
 export default function AlertsPage() {
   const [list, setList] = useState([])
@@ -10,19 +11,29 @@ export default function AlertsPage() {
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState({ items: [], total: 0 })
   const [form] = Form.useForm()
-  const { epoch, canWrite } = useConsole()
+  const { canWrite } = useConsole()
 
-  const load = () => {
+  const load = (isCancelled = () => false) => {
     setLoading(true)
     alertRules.list()
-      .then((rows) => setList(rows || []))
-      .catch((err) => message.error(errorMessage(err, '加载失败')))
-      .finally(() => setLoading(false))
+      .then((rows) => {
+        if (!isCancelled()) setList(rows || [])
+      })
+      .catch((err) => {
+        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
     alertEvents.list({ limit: 50, offset: 0 })
-      .then((page) => setHistory(page || { items: [], total: 0 }))
-      .catch(() => setHistory({ items: [], total: 0 }))
+      .then((page) => {
+        if (!isCancelled()) setHistory(page || { items: [], total: 0 })
+      })
+      .catch(() => {
+        if (!isCancelled()) setHistory({ items: [], total: 0 })
+      })
   }
-  useEffect(load, [epoch])
+  useConsoleLoad(load)
 
   const onCreate = async (values) => {
     try {
