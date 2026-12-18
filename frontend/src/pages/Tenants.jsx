@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Table, Button, Modal, Form, Input, InputNumber, Select, Space, Popconfirm, message, Tag } from 'antd'
-import { Plusoutlined } from '@ant-design/icons'
+import { PlusOutlined } from '@ant-design/icons'
 import { tenants } from '../api/client'
 
 export default function TenantsPage() {
@@ -36,10 +36,10 @@ export default function TenantsPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={Plusoutlined} onClick={() => setOpen(true)} >新建租户</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建租户</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
-      <Modal title="新建租户" open={open} onCancel={() => setOpen(false)} onOk={() => form提交()} destroyOnClose>
+      <Modal title="新建租户" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose>
         <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ plan: 'free', quota_routes: 50, quota_qps: 100 }}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="code" label="编码" rules={[{ required: true }]}><Input /></Form.Item>

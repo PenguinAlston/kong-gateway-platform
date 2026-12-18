@@ -1,18 +1,24 @@
 import { useState } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout as AntLayout, Menu, Avatar, Dropdown, Space, Typography } from 'antd'
+import { Layout as AntLayout, Menu, Avatar, Dropdown, Space } from 'antd'
 import {
-  Dashboardoutlined, Apioutlined, NodeIndexoutlined, Teamoutlined, Keyoutlined, Useroutlined, Logoutoutlined,
+  ApiOutlined,
+  DashboardOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  NodeIndexOutlined,
+  TeamOutlined,
+  UserOutlined,
 } from '@ant-design/icons'
 
 const { Header, Sider, Content } = AntLayout
 
 const menuItems = [
-  { key: '/', icon: Dashboardoutlined, label: '仪表盘' },
-  { key: '/services', icon: Apioutlined, label: '服务管理' },
-  { key: '/routes', icon: NodeIndexoutlined, label: '路由管理' },
-  { key: '/credentials', icon: Keyoutlined, label: '凭证管理' },
-  { key: '/tenants', icon: Teamoutlined, label: '租户管理' },
+  { key: '/', icon: <DashboardOutlined />, label: '仪表盘' },
+  { key: '/services', icon: <ApiOutlined />, label: '服务管理' },
+  { key: '/routes', icon: <NodeIndexOutlined />, label: '路由管理' },
+  { key: '/credentials', icon: <KeyOutlined />, label: '凭证管理' },
+  { key: '/tenants', icon: <TeamOutlined />, label: '租户管理' },
 ]
 
 export default function Layout() {
@@ -40,10 +46,10 @@ export default function Layout() {
       <AntLayout>
         <Header style={{ background: '#fff', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', padding: '0 24px' }}>
           <Dropdown menu={{
-            items: [{ key: 'logout', icon: Logoutoutlined, label: '退出登录', onClick: onLogout }],
+            items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: onLogout }],
           }}>
             <Space style={{ cursor: 'pointer' }}>
-              <Avatar icon={Useroutlined} />
+              <Avatar icon={<UserOutlined />} />
               <span> {user?.username || '管理员'} </span>
             </Space>
           </Dropdown>

@@ -1,6 +1,6 @@
 import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { ConfigProvider, theme } from 'antd'
+import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -28,11 +28,11 @@ export default function App() {
             <Layout />
           </PrivateRoute>
         }>
-          <Route index element={Dashboard} />
-          <Route path="services" element={Services} />
-          <Route path="routes" element={RoutesPage} />
-          <Route path="tenants" element={Tenants} />
-          <Route path="credentials" element={Credentials} />
+          <Route index element={<Dashboard />} />
+          <Route path="services" element={<Services />} />
+          <Route path="routes" element={<RoutesPage />} />
+          <Route path="tenants" element={<Tenants />} />
+          <Route path="credentials" element={<Credentials />} />
         </Route>
       </Routes>
     </ConfigProvider>

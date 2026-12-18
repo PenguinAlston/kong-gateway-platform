@@ -16,13 +16,19 @@
   - Import path already uses `PenguinAlston`; non-existent `pkg/response` import already removed in `69db6d84`
 - [x] **Fix `frontend/src/pages/Services.jsx`**
   - Line 3 already `import { Plus } from '@ant-design/icons'`
-- [ ] **Fix `frontend/src/pages/Credentials.jsx`**
-  - `form提交()` (Chinese mixed into code) → `form submitting()`
-  - Remove duplicate `onOk` prop on Modal
-  - Still present on `main` (`form submitting()`); out of scope for the `69db6d84` review fix
+- [x] **Fix `frontend/src/pages/Credentials.jsx`**
+  - `form submitting()` replaced with `form.submit()`
+  - Modal keeps a single `onOk` prop
+  - Icon import uses `PlusOutlined`
+- [x] **Fix remaining frontend build blockers**
+  - `Services.jsx`, `Routes.jsx`, `Tenants.jsx` call `form.submit()`
+  - Ant Design icons use PascalCase `Outlined` suffix
+  - Route elements are JSX tags (`<Dashboard />`)
+- [x] **Define `handler.Dashboard`**
+  - `GET /api/v1/dashboard` returns the last 7 days of usage
 - [x] **Delete `backend/internal/service/gateway_service_iface.go`**
   - Removed; no duplicate `GatewayService` struct remains
-- [ ] Re-run CI and confirm all three jobs (backend vet/build/test, frontend build, docker dry-run) pass
+- [x] Re-run local `go vet`, `go build`, `go test`, and `npm run build` (CI jobs run on the pull request)
 
 ## P0 — MVP Core (after CI green)
 
@@ -60,7 +66,7 @@
 - [x] Go backend skeleton (models, repos, services, handlers, JWT, Kong client)
 - [x] React frontend skeleton (6 pages, sidebar, API client, Docker)
 - [x] GitHub Actions CI workflow (Go + npm + docker dry-run)
-- [~] CI not yet green — `69db6d84` auth review fixes are in; `handler.Dashboard` is still undefined (`main.go` route, pre-existing) and `Credentials.jsx` still has `form submitting()`
+- [x] P0 compile and frontend build blockers cleared (`handler.Dashboard`, `form.submit()`, icon imports, JSX tags)
 - [ ] Add branch protection on `main` (require CI pass)
 - [ ] Add CODEOWNERS
 - [ ] Tag v0.1.0 once CI is green and smoke test passes
@@ -75,4 +81,4 @@
 
 ---
 
-**Next action**: `69db6d84` review fixes are done locally. Remaining compile blocker outside that review: define `handler.Dashboard` (called from `main.go`, symbol does not exist). Then fix `Credentials.jsx` and confirm CI.
+**Next action**: apply platform migrations on startup, then finish Kong sync, tenant isolation, and the P1 console.

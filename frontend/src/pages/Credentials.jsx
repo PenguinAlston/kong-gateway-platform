@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Table, Button, Modal, Form, Input, Space, Popconfirm, message, Tag, Typography } from 'antd'
-import { Plus } from '@ant-design/icons'
+import { PlusOutlined } from '@ant-design/icons'
 import { credentials } from '../api/client'
 
 const { Paragraph } = Typography
@@ -45,10 +45,17 @@ export default function CredentialsPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={Plus} onClick={() => { setNewKey(null); setOpen(true) }} >签发 API Key</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setNewKey(null); setOpen(true) }}>签发 API Key</Button>
       </Space>
       <Table rowKey="id" loading={loading} dataSource={list} columns={columns} size="middle" />
-      <Modal title="签发 API Key" open={open} onCancel={() => setOpen(false)} destroyOnClose footer={newKey ? null : undefined} okText={newKey ? '关闭' : '签发'} onOk={newKey ? () => setOpen(false) : () => form submitting()}>
+      <Modal
+        title="签发 API Key"
+        open={open}
+        destroyOnClose
+        okText={newKey ? '关闭' : '签发'}
+        onCancel={() => setOpen(false)}
+        onOk={() => { if (newKey) { setOpen(false); return } form.submit() }}
+      >
         {newKey ? (
           <div>
             <Paragraph copyable strong> {newKey} </Paragraph>
