@@ -56,6 +56,17 @@ func (r *TenantRepo) List(ctx context.Context) ([]model.Tenant, error) {
 	return tenants, nil
 }
 
+func (r *TenantRepo) UpdateQuota(ctx context.Context, id string, routes, qps int) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE tenants SET quota_routes = $2, quota_qps = $3 WHERE id = $1`, id, routes, qps)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (r *TenantRepo) Delete(ctx context.Context, id string) error {
 	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, id)
 	if err != nil {

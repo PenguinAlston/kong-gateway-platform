@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type User struct {
 	ID           string    `json:"id"`
@@ -83,6 +86,69 @@ type ConfigVersion struct {
 	CreatedBy      string     `json:"created_by"`
 	PublishedAt    *time.Time `json:"published_at,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+}
+
+type AuditFilter struct {
+	TenantID     string
+	UserID       string
+	Action       string
+	ResourceType string
+	From         *time.Time
+	To           *time.Time
+}
+
+type AuditLog struct {
+	ID           string          `json:"id"`
+	TenantID     string          `json:"tenant_id"`
+	UserID       string          `json:"user_id"`
+	Username     string          `json:"username"`
+	Action       string          `json:"action"`
+	ResourceType string          `json:"resource_type"`
+	ResourceID   string          `json:"resource_id"`
+	Before       json.RawMessage `json:"before"`
+	After        json.RawMessage `json:"after"`
+	IP           string          `json:"ip"`
+	UserAgent    string          `json:"user_agent"`
+	CreatedAt    time.Time       `json:"created_at"`
+}
+
+type UsagePoint struct {
+	Date         string `json:"date"`
+	RequestCount int64  `json:"request_count"`
+	ErrorCount   int64  `json:"error_count"`
+	AvgLatencyMs int64  `json:"avg_latency_ms"`
+}
+
+type DashboardCounts struct {
+	TenantCount     int          `json:"tenant_count"`
+	ServiceCount    int          `json:"service_count"`
+	RouteCount      int          `json:"route_count"`
+	CredentialCount int          `json:"credential_count"`
+	PluginCount     int          `json:"plugin_count"`
+	UsageSeries     []UsagePoint `json:"usage_series"`
+}
+
+type AlertRule struct {
+	ID            string    `json:"id"`
+	TenantID      string    `json:"tenant_id"`
+	Name          string    `json:"name"`
+	Metric        string    `json:"metric"`
+	Threshold     float64   `json:"threshold"`
+	WindowMinutes int       `json:"window_minutes"`
+	WebhookURL    string    `json:"webhook_url"`
+	Enabled       bool      `json:"enabled"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type RateLimit struct {
+	ID           string `json:"id"`
+	TenantID     string `json:"tenant_id"`
+	RouteID      string `json:"route_id"`
+	SecondLimit  int    `json:"second_limit"`
+	MinuteLimit  int    `json:"minute_limit"`
+	Policy       string `json:"policy"`
+	KongPluginID string `json:"kong_plugin_id"`
 }
 
 type Snapshot struct {

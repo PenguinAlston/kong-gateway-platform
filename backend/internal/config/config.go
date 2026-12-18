@@ -17,6 +17,7 @@ type Config struct {
 	AdminUsername    string
 	AdminPassword    string
 	UsageIngestToken string
+	UsageIngestURL   string
 }
 
 func Load() *Config {
@@ -36,6 +37,7 @@ func Load() *Config {
 		AdminUsername:    viper.GetString("ADMIN_USERNAME"),
 		AdminPassword:    viper.GetString("ADMIN_PASSWORD"),
 		UsageIngestToken: viper.GetString("USAGE_INGEST_TOKEN"),
+		UsageIngestURL:   viper.GetString("USAGE_INGEST_URL"),
 	}
 	if cfg.Port == "" {
 		cfg.Port = "8080"

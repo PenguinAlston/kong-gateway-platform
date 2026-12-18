@@ -17,7 +17,7 @@ func ListPlugins(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListPlugins(c.Request.Context(), tenantID, c.Query("environment"))
+		list, err := s.ListPlugins(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
 			writeError(c, err)
 			return
@@ -50,7 +50,7 @@ func CreatePlugin(s *service.GatewayService) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if err := s.CreatePlugin(c.Request.Context(), plugin); err != nil {
+		if err := s.CreatePlugin(requestContext(c), plugin); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -76,7 +76,7 @@ func UpdatePlugin(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		plugin.ID = c.Param("id")
-		if err := s.UpdatePlugin(c.Request.Context(), plugin, tenantID, req.Enabled); err != nil {
+		if err := s.UpdatePlugin(requestContext(c), plugin, tenantID, req.Enabled); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -91,7 +91,7 @@ func DeletePlugin(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		if err := s.DeletePlugin(c.Request.Context(), c.Param("id"), tenantID); err != nil {
+		if err := s.DeletePlugin(requestContext(c), c.Param("id"), tenantID); err != nil {
 			writeError(c, err)
 			return
 		}

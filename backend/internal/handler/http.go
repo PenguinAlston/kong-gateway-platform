@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -42,6 +43,17 @@ func caller(c *gin.Context) (tenantID, userID string, err error) {
 		return "", userID, service.ErrInvalid
 	}
 	return own, userID, nil
+}
+
+func requestContext(c *gin.Context) context.Context {
+	return service.WithActor(c.Request.Context(), service.Actor{
+		UserID:    stringFrom(c, "user_id"),
+		Username:  stringFrom(c, "username"),
+		Role:      stringFrom(c, "role"),
+		TenantID:  stringFrom(c, "tenant_id"),
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+	})
 }
 
 func writeError(c *gin.Context, err error) {

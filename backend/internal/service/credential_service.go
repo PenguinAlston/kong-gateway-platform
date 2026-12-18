@@ -54,10 +54,15 @@ type CredentialService struct {
 	repo    CredentialStore
 	kong    CredentialKong
 	plugins PluginEnsurer
+	auditor Auditor
 }
 
 func NewCredentialService(repo CredentialStore, k CredentialKong, plugins PluginEnsurer) *CredentialService {
 	return &CredentialService{repo: repo, kong: k, plugins: plugins}
+}
+
+func (s *CredentialService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
 }
 
 func (s *CredentialService) ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error) {
@@ -117,9 +122,15 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, cre
 			return nil, s.rollbackCreate(ctx, cred, consumer.ID, kongID, createdConsumer, err)
 		}
 	}
-	return &IssuedCredential{
+	issued := &IssuedCredential{
 		ID: cred.ID, Type: typ, Name: name, Secret: secret, Key: keyID, KeyPrefix: prefix, SecretHint: hint,
-	}, nil
+	}
+	if err := recordChange(ctx, s.auditor, "credential.create", "credential", cred.ID, tenantID, nil, map[string]string{
+		"id": cred.ID, "type": typ, "name": name, "key_prefix": prefix,
+	}); err != nil {
+		return nil, err
+	}
+	return issued, nil
 }
 
 func (s *CredentialService) Rotate(ctx context.Context, id, callerTenant, createdBy string) (*IssuedCredential, error) {
@@ -176,7 +187,7 @@ func (s *CredentialService) Revoke(ctx context.Context, id, callerTenant string)
 		}
 		return fmt.Errorf("%w; platform state rolled back", delErr)
 	}
-	return nil
+	return recordChange(ctx, s.auditor, "credential.revoke", "credential", current.ID, current.TenantID, map[string]string{"status": previous}, map[string]string{"status": "revoked"})
 }
 
 func (s *CredentialService) ensureConsumer(ctx context.Context, name, tenantID string) (*kong.Consumer, bool, error) {

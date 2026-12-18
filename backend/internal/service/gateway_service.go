@@ -24,6 +24,7 @@ type RouteStore interface {
 	GetByID(ctx context.Context, id string) (*model.Route, error)
 	List(ctx context.Context, tenantID, env string) ([]model.Route, error)
 	ListByService(ctx context.Context, serviceID string) ([]model.Route, error)
+	Count(ctx context.Context, tenantID string) (int, error)
 }
 
 type PluginStore interface {
@@ -57,12 +58,20 @@ type CredentialLookup interface {
 }
 
 type GatewayService struct {
-	services ServiceStore
-	routes   RouteStore
-	plugins  PluginStore
-	catalog  EnvironmentReplacer
-	kong     KongGateway
-	lookup   CredentialLookup
+	services    ServiceStore
+	routes      RouteStore
+	plugins     PluginStore
+	catalog     EnvironmentReplacer
+	kong        KongGateway
+	lookup      CredentialLookup
+	tenants     TenantReader
+	auditor     Auditor
+	usageIngest string
+	usageToken  string
+}
+
+type TenantReader interface {
+	GetByID(ctx context.Context, id string) (*model.Tenant, error)
 }
 
 func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginStore, catalog EnvironmentReplacer, kongClient KongGateway) *GatewayService {
@@ -71,6 +80,19 @@ func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginS
 
 func (s *GatewayService) SetCredentialLookup(lookup CredentialLookup) {
 	s.lookup = lookup
+}
+
+func (s *GatewayService) SetTenantReader(tenants TenantReader) {
+	s.tenants = tenants
+}
+
+func (s *GatewayService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
+}
+
+func (s *GatewayService) SetUsageIngest(endpoint, token string) {
+	s.usageIngest = endpoint
+	s.usageToken = token
 }
 
 func (s *GatewayService) ListServices(ctx context.Context, tenantID, env string) ([]model.Service, error) {
@@ -97,7 +119,7 @@ func (s *GatewayService) CreateService(ctx context.Context, svc *model.Service) 
 		}
 		return rolledBack(err, s.services.Delete(ctx, svc.ID))
 	}
-	return nil
+	return recordChange(ctx, s.auditor, "service.create", "service", svc.ID, svc.TenantID, nil, svc)
 }
 
 func (s *GatewayService) UpdateService(ctx context.Context, incoming *model.Service, callerTenant string) error {
@@ -119,7 +141,7 @@ func (s *GatewayService) UpdateService(ctx context.Context, incoming *model.Serv
 		return rolledBack(err, s.services.Update(ctx, prev))
 	}
 	*incoming = *next
-	return nil
+	return recordChange(ctx, s.auditor, "service.update", "service", next.ID, next.TenantID, prev, next)
 }
 
 func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant string) error {
@@ -144,7 +166,7 @@ func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant str
 	if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
 		return rolledBack(err, s.restoreServiceTree(ctx, prev, routes, plugins))
 	}
-	return nil
+	return recordChange(ctx, s.auditor, "service.delete", "service", prev.ID, prev.TenantID, prev, nil)
 }
 
 func (s *GatewayService) ListRoutes(ctx context.Context, tenantID, env string) ([]model.Route, error) {
@@ -175,13 +197,19 @@ func (s *GatewayService) CreateRoute(ctx context.Context, rt *model.Route, paths
 	if rt.Environment != svc.Environment {
 		return fmt.Errorf("%w: route environment must match its service", ErrInvalid)
 	}
+	if err := s.enforceRouteQuota(ctx, rt.TenantID); err != nil {
+		return err
+	}
 	if err := s.routes.Create(ctx, rt); err != nil {
 		return err
 	}
 	if err := s.pushRoute(ctx, rt); err != nil {
 		return rolledBack(err, s.routes.Delete(ctx, rt.ID))
 	}
-	return nil
+	if err := s.applyRouteControls(ctx, rt); err != nil {
+		return s.rollbackRoute(ctx, rt, err)
+	}
+	return recordChange(ctx, s.auditor, "route.create", "route", rt.ID, rt.TenantID, nil, rt)
 }
 
 func (s *GatewayService) UpdateRoute(ctx context.Context, incoming *model.Route, callerTenant string, stripPath *bool) error {

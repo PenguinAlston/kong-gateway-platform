@@ -17,7 +17,7 @@ func ListServices(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListServices(c.Request.Context(), tenantID, c.Query("environment"))
+		list, err := s.ListServices(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
 			writeError(c, err)
 			return
@@ -57,7 +57,7 @@ func CreateService(s *service.GatewayService) gin.HandlerFunc {
 			TenantID: tenantID, Name: req.Name, Protocol: req.Protocol, Host: req.Host,
 			Port: req.Port, Path: req.Path, Environment: req.Environment, Status: "active",
 		}
-		if err := s.CreateService(c.Request.Context(), svc); err != nil {
+		if err := s.CreateService(requestContext(c), svc); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -78,7 +78,7 @@ func UpdateService(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		req.ID = c.Param("id")
-		if err := s.UpdateService(c.Request.Context(), &req, tenantID); err != nil {
+		if err := s.UpdateService(requestContext(c), &req, tenantID); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -93,7 +93,7 @@ func DeleteService(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		if err := s.DeleteService(c.Request.Context(), c.Param("id"), tenantID); err != nil {
+		if err := s.DeleteService(requestContext(c), c.Param("id"), tenantID); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -108,7 +108,7 @@ func ListRoutes(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListRoutes(c.Request.Context(), tenantID, c.Query("environment"))
+		list, err := s.ListRoutes(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
 			writeError(c, err)
 			return
@@ -152,7 +152,7 @@ func CreateRoute(s *service.GatewayService) gin.HandlerFunc {
 			TenantID: tenantID, ServiceID: req.ServiceID, Name: req.Name,
 			Environment: req.Environment, StripPath: strip, Status: "active",
 		}
-		if err := s.CreateRoute(c.Request.Context(), rt, req.Paths, req.Methods); err != nil {
+		if err := s.CreateRoute(requestContext(c), rt, req.Paths, req.Methods); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -200,7 +200,7 @@ func UpdateRoute(s *service.GatewayService) gin.HandlerFunc {
 			}
 			rt.Methods = string(encoded)
 		}
-		if err := s.UpdateRoute(c.Request.Context(), rt, tenantID, req.StripPath); err != nil {
+		if err := s.UpdateRoute(requestContext(c), rt, tenantID, req.StripPath); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -215,7 +215,7 @@ func DeleteRoute(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		if err := s.DeleteRoute(c.Request.Context(), c.Param("id"), tenantID); err != nil {
+		if err := s.DeleteRoute(requestContext(c), c.Param("id"), tenantID); err != nil {
 			writeError(c, err)
 			return
 		}

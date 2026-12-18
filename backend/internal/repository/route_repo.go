@@ -86,6 +86,26 @@ func (r *RouteRepo) List(ctx context.Context, tenantID, env string) ([]model.Rou
 	return collectRoutes(rows)
 }
 
+func (r *RouteRepo) Count(ctx context.Context, tenantID string) (int, error) {
+	var n int
+	err := r.db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM routes WHERE tenant_id = $1`, tenantID).Scan(&n)
+	return n, err
+}
+
+func (r *RouteRepo) GetByKongID(ctx context.Context, kongID string) (*model.Route, error) {
+	row := r.db.Pool.QueryRow(ctx, `
+		SELECT id, tenant_id, service_id, name, paths, methods, status, kong_id, environment, strip_path, created_at, updated_at
+		FROM routes WHERE kong_id = $1`, kongID)
+	rt, err := scanRoute(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return rt, nil
+}
+
 func (r *RouteRepo) ListByService(ctx context.Context, serviceID string) ([]model.Route, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, tenant_id, service_id, name, paths, methods, status, kong_id, environment, strip_path, created_at, updated_at

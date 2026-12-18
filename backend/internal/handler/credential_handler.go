@@ -16,7 +16,7 @@ func ListCredentials(s *service.CredentialService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.List(c.Request.Context(), tenantID)
+		list, err := s.List(requestContext(c), tenantID)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -54,7 +54,7 @@ func CreateCredential(s *service.CredentialService) gin.HandlerFunc {
 			}
 			exp = &parsed
 		}
-		issued, err := s.Create(c.Request.Context(), tenantID, req.Name, req.Type, userID, exp)
+		issued, err := s.Create(requestContext(c), tenantID, req.Name, req.Type, userID, exp)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -70,7 +70,7 @@ func RotateCredential(s *service.CredentialService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		issued, err := s.Rotate(c.Request.Context(), c.Param("id"), tenantID, userID)
+		issued, err := s.Rotate(requestContext(c), c.Param("id"), tenantID, userID)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -86,7 +86,7 @@ func RevokeCredential(s *service.CredentialService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		if err := s.Revoke(c.Request.Context(), c.Param("id"), tenantID); err != nil {
+		if err := s.Revoke(requestContext(c), c.Param("id"), tenantID); err != nil {
 			writeError(c, err)
 			return
 		}

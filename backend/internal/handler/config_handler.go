@@ -15,7 +15,7 @@ func ListConfigVersions(s *service.ConfigService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.List(c.Request.Context(), tenantID, c.Query("environment"))
+		list, err := s.List(requestContext(c), tenantID, c.Query("environment"))
 		if err != nil {
 			writeError(c, err)
 			return
@@ -31,7 +31,7 @@ func GetConfigVersion(s *service.ConfigService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		version, err := s.Get(c.Request.Context(), c.Param("id"), tenantID)
+		version, err := s.Get(requestContext(c), c.Param("id"), tenantID)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -59,7 +59,7 @@ func PublishConfig(s *service.ConfigService) gin.HandlerFunc {
 		if tenantID == "" {
 			tenantID = req.TenantID
 		}
-		version, err := s.Publish(c.Request.Context(), tenantID, req.Environment, userID, req.Summary)
+		version, err := s.Publish(requestContext(c), tenantID, req.Environment, userID, req.Summary)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -86,7 +86,7 @@ func RollbackConfig(s *service.ConfigService) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "version_id is required"})
 			return
 		}
-		version, err := s.Rollback(c.Request.Context(), tenantID, req.VersionID, userID)
+		version, err := s.Rollback(requestContext(c), tenantID, req.VersionID, userID)
 		if err != nil {
 			writeError(c, err)
 			return

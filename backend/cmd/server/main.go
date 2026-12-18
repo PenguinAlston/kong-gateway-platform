@@ -67,6 +67,15 @@ func main() {
 	configService := service.NewConfigService(gatewayService, configRepo)
 	credentialService := service.NewCredentialService(credentialRepo, kongClient, gatewayService)
 	gatewayService.SetCredentialLookup(credentialService)
+	auditRepo := repository.NewAuditRepo(db)
+	auditService := service.NewAuditService(auditRepo)
+	gatewayService.SetAuditor(auditService)
+	gatewayService.SetTenantReader(tenantRepo)
+	gatewayService.SetUsageIngest(cfg.UsageIngestURL, cfg.UsageIngestToken)
+	credentialService.SetAuditor(auditService)
+	configService.SetAuditor(auditService)
+	usageRepo := repository.NewUsageRepo(db)
+	alertService := service.NewAlertService(repository.NewAlertRepo(db), usageRepo)
 	usageService := service.NewUsageService(redisClient)
 
 	r := gin.Default()
@@ -76,12 +85,24 @@ func main() {
 	api := r.Group("/api/v1")
 	{
 		api.POST("/auth/login", handler.Login(authService))
+		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, routeRepo, usageRepo, usageService))
 
 		protected := api.Group("")
 		protected.Use(middleware.Auth(cfg.JWTSecret))
 		{
 			protected.GET("/auth/me", handler.Me(userRepo))
-			protected.GET("/dashboard", handler.Dashboard(usageService))
+			protected.GET("/dashboard", handler.Dashboard(usageRepo, usageService))
+			protected.GET("/audit-logs", handler.ListAudit(auditService))
+			protected.GET("/quotas", handler.GetQuota(tenantService, gatewayService))
+			protected.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
+			protected.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))
+			protected.GET("/environments", handler.ListEnvironments(gatewayService))
+			protected.POST("/environments/sync", handler.SyncEnvironment(gatewayService))
+			protected.GET("/config/export", handler.ExportConfig(configService))
+			protected.POST("/config/import", handler.ImportConfig(configService))
+			protected.GET("/alert-rules", handler.ListAlerts(alertService))
+			protected.POST("/alert-rules", handler.CreateAlert(alertService))
+			protected.DELETE("/alert-rules/:id", handler.DeleteAlert(alertService))
 
 			protected.GET("/tenants", handler.ListTenants(tenantService))
 			protected.POST("/tenants", middleware.RequireRole("platform_admin"), handler.CreateTenant(tenantService, authService))
@@ -121,6 +142,23 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
+	runCtx, stopAlerts := context.WithCancel(context.Background())
+	defer stopAlerts()
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				if err := alertService.EvaluateAll(runCtx); err != nil {
+					log.Printf("alert evaluation: %v", err)
+				}
+			}
+		}
+	}()
+
 	srv := &http.Server{Handler: r}
 	listener, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
@@ -135,6 +173,7 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	stopAlerts()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

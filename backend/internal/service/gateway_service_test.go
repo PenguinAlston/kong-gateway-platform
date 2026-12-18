@@ -188,6 +188,9 @@ func (a routeAdapter) List(ctx context.Context, tenantID, env string) ([]model.R
 func (a routeAdapter) ListByService(ctx context.Context, serviceID string) ([]model.Route, error) {
 	return []model.Route{}, nil
 }
+func (a routeAdapter) Count(ctx context.Context, tenantID string) (int, error) {
+	return 0, nil
+}
 
 type pluginAdapter struct{ *memDB }
 

@@ -45,12 +45,12 @@
 
 ## P1 — Product Features (next milestone)
 
-- [ ] Quota management: per-tenant route count / QPS limits enforced at gateway layer
-- [ ] Audit log: record who changed what, before/after diff, queryable in console
-- [ ] Environment management: dev / staging / prod config isolation + sync
+- [x] Quota management: per-tenant route count / QPS limits enforced at gateway layer (`rate-limiting` plugin)
+- [x] Audit log: record who changed what, before/after diff, queryable in console
+- [x] Environment management: dev / staging / prod config isolation + sync
 - [ ] SSO / OIDC login integration
-- [ ] Config import/export in decK format
-- [ ] Basic alerting: error-rate and latency thresholds → notification (webhook/email)
+- [x] Config import/export in decK format
+- [x] Basic alerting: error-rate and latency thresholds → webhook notification
 - [x] Tenant self-service: tenant admin can manage own routes/keys/users without platform admin
 - [ ] **MCP gateway (P1, not core)**: wrap existing REST APIs as MCP tools via OpenAPI mapping; register MCP servers as Kong services with auth + rate limiting. Deferred until API gateway core is stable.
 

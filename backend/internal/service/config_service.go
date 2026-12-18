@@ -21,10 +21,15 @@ type ConfigStore interface {
 type ConfigService struct {
 	gateway *GatewayService
 	configs ConfigStore
+	auditor Auditor
 }
 
 func NewConfigService(gateway *GatewayService, configs ConfigStore) *ConfigService {
 	return &ConfigService{gateway: gateway, configs: configs}
+}
+
+func (s *ConfigService) SetAuditor(auditor Auditor) {
+	s.auditor = auditor
 }
 
 func (s *ConfigService) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
@@ -156,5 +161,12 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 	}
 	version.Status = "published"
 	version.PublishedAt = &now
+	action := "config.publish"
+	if rollbackFrom != "" {
+		action = "config.rollback"
+	}
+	if err := recordChange(ctx, s.auditor, action, "config_version", version.ID, tenantID, nil, version); err != nil {
+		return nil, err
+	}
 	return version, nil
 }
