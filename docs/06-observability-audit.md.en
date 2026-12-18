@@ -1,0 +1,66 @@
+# Observability and Audit Detailed Design
+
+## 1. Goals
+
+- Traffic is observable: request volume, latency, and error rate
+- Operations are auditable: who changed what, and when
+- Problems can be located: log correlation and distributed tracing
+- Anomalies raise alerts: notifications fire when a threshold is crossed
+
+## 2. Monitoring Metrics
+
+### 2.1 Native Kong Metrics (Prometheus plugin)
+- kong_http_requests_total (grouped by route/service/code)
+- kong_latency_ms (P50/P95/P99)
+- kong_bandwidth_bytes
+
+### 2.2 Metrics Built by the Platform
+- Tenant-level call volume (real-time in Redis, then persisted to a time-series store)
+- API Key usage frequency
+- Configuration-change frequency
+- Quota consumption progress
+
+### 2.3 Grafana Dashboards
+- Global overview (QPS, error rate, latency)
+- Dashboards by tenant
+- Drill-down to a single route or a single service
+
+## 3. Audit Logs
+
+### 3.1 What Is Recorded
+- Configuration changes (create/update/delete/publish/rollback)
+- Credential operations (issue/revoke/rotate)
+- Permission changes (role assignment/revocation)
+- Tenant lifecycle events (provision/suspend)
+- Login and authentication events
+
+### 3.2 Audit Fields
+- operator_id, operator_name, tenant_id
+- action, resource_type, resource_id
+- before_snapshot, after_snapshot
+- ip, user_agent, timestamp, result
+
+### 3.3 Storage and Query
+- A dedicated audit table (append-only)
+- Filter by time, operator, resource, or action
+- Long-term retention policy (for example, 1 year, and configurable)
+- Export compliance reports (CSV/JSON)
+
+## 4. Alerting
+
+### 4.1 Alert Rules
+- Error rate above a threshold (for example, 5%) for 5 minutes
+- P99 latency above a threshold
+- Quota consumption above 80% / 100%
+- Kong instance down / health check failed
+- Configuration publish failed
+
+### 4.2 Notification Channels
+- Email, DingTalk/WeCom, and Webhook (P1)
+- Alert grouping and escalation (P2)
+
+## 5. Logs
+
+- Access logs: Kong http-log plugin → log collection (Loki/ELK)
+- Platform logs: structured JSON, emitted by log level
+- Log correlation: request_id runs from the gateway through to the backend

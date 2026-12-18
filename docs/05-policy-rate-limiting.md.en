@@ -1,0 +1,68 @@
+# Policy, Rate Limiting, and Quota Detailed Design
+
+## 1. Goals
+
+Manage all traffic-governance policies in one place:
+- Rate limiting
+- Quotas
+- Access control (IP whitelists and blacklists)
+- Request/response rewriting
+- Circuit breaking and degradation (P1)
+
+## 2. Policy Model
+
+### 2.1 Common Structure
+- id, tenant_id, name, type
+- scope (global/service/route/consumer)
+- target_id (the bound service/route/consumer)
+- rules (JSON, the policy's parameters)
+- priority (precedence when policies conflict)
+- enabled, created_at, updated_at
+
+### 2.2 Policy Types
+| Type | Example parameters | Kong plugin mapping |
+|------|----------|---------------|
+| rate_limit | window=60s, limit=100 | rate-limiting |
+| quota | monthly_limit=10000 | Custom (Redis-based counter) |
+| ip_acl | whitelist=[...], blacklist=[...] | ip-restriction |
+| request_transform | add_headers, remove_headers | request-transformer |
+| response_transform | remove_fields | response-transformer |
+| circuit_breaker | error_threshold, timeout | Custom |
+
+## 3. Rate Limiting Design
+
+### 3.1 Rate-Limiting Dimensions
+- By IP
+- By consumer (API Key / JWT user)
+- By tenant
+- By route/API
+- Combined dimensions (tenant + API)
+
+### 3.2 Rate-Limiting Algorithms
+- Fixed window (Kong's default)
+- Sliding window (custom plugin; smoother)
+- Token bucket (high-concurrency scenarios)
+
+### 3.3 Rate-Limit Responses
+- Default: 429 + a Retry-After header
+- A custom response body can be configured
+- Over-limit events are logged
+
+## 4. Quota Design
+
+- Call-volume caps that reset monthly or daily
+- Based on atomic counters in Redis
+- Quota-consumption visualization (developer portal + admin console)
+- Over-limit policy: hard block / soft alert / automatic scale-up request
+
+## 5. Policy Conflicts and Priority
+
+- When a single resource has multiple policies, they execute in `priority` order
+- Platform-level policy > tenant-level policy > route-level policy
+- Conflict detection: validate before publishing
+
+## 6. Management UI
+
+- Policy list (filter by type/scope)
+- Visual policy editor (a form, plus an advanced JSON mode)
+- Policy-effect preview (simulate a request and see which policies match)

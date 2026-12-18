@@ -1,0 +1,103 @@
+# Frontend Console Module Breakdown
+
+## 1. Technology Choices
+
+- React 18 + TypeScript + Vite
+- Ant Design 5.x component library
+- React Router 6 for routing
+- Zustand for state management
+- Axios + request interceptors (token injection and unified error handling)
+- ECharts for charts
+
+## 2. Directory Structure
+
+```
+src/
+├── api/              # API definitions (split by module)
+├── components/       # Shared components
+│   ├── ProTable/     # Enhanced table
+│   ├── ProForm/      # Enhanced form
+│   ├── CodeEditor/   # JSON/YAML editor
+│   └── StatusTag/    # Status tag
+├── layouts/          # Layout (sidebar + top bar)
+├── pages/
+│   ├── dashboard/    # Dashboard
+│   ├── services/     # Service management
+│   ├── routes/       # Route management
+│   ├── plugins/      # Plugin management
+│   ├── credentials/  # Credential management
+│   ├── policies/     # Policy management
+│   ├── tenants/      # Tenant management
+│   ├── users/        # Users and permissions
+│   ├── environments/ # Environment management
+│   ├── versions/     # Versions and publishing
+│   ├── audit/        # Audit logs
+│   ├── monitoring/   # Monitoring and alerts
+│   └── settings/     # System settings
+├── stores/           # State management
+├── hooks/            # Custom Hooks
+├── utils/            # Utility functions
+└── types/            # TypeScript type definitions
+```
+
+## 3. Page Module Details
+
+### 3.1 Dashboard
+- Global QPS / error rate / latency cards
+- Counts of tenants, routes, and credentials
+- Recent publish records
+- Alert list (unhandled)
+
+### 3.2 Service Management
+- Service list (name, upstream address, status)
+- Create/edit a service (form: name, protocol, host, port, path)
+- Service detail (associated routes, plugins, health status)
+
+### 3.3 Route Management
+- Route list (path, methods, bound service, enabled plugins)
+- Create/edit a route (path, methods, header matching, upstream service)
+- Route detail (plugin configuration, traffic statistics)
+
+### 3.4 Plugin Management
+- Plugin list scoped by service or route
+- Plugin marketplace (catalog of available plugins, plus enable/disable)
+- Plugin configuration forms (a dedicated form for each plugin)
+
+### 3.5 Credential Management
+- API Key list (name, bound entity, status, expiry time, last used)
+- Issuance wizard (choose a type → bind an entity → set permissions/expiry)
+- Revoke/rotate actions (confirmation required)
+
+### 3.6 Policy Management
+- Policy list (type, scope, target, status)
+- Policy editor (forms for rate limiting, quotas, IP control, and so on)
+- Hints when a policy conflict is detected
+
+### 3.7 Tenant Management
+- Tenant list (name, status, plan, quota usage)
+- Tenant detail (users, configuration, usage, audit)
+- Provision / suspend / adjust quota
+
+### 3.8 Versions and Publishing
+- Version list (version number, status, publish time, operator)
+- Version comparison (diff view)
+- Publish/rollback actions (confirmation + target-environment selection)
+
+### 3.9 Audit Logs
+- Timeline view
+- Multi-dimensional filters (operator, action, resource, time)
+- Before-and-after comparison of a change
+- Export
+
+### 3.10 Monitoring and Alerting
+- Embedded Grafana, or charts built in-house
+- Alert rule configuration
+- Alert history
+
+## 4. Interaction Guidelines
+
+- Every list page: search + filters + pagination + bulk actions
+- Every write operation: confirmation required (dangerous operations use a Modal that states the warning explicitly)
+- Long-running operations: a progress indicator + a result notification
+- Forms: live validation + a loading state on submit
+- Empty states: guidance copy + a shortcut to create
