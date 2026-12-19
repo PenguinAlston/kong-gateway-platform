@@ -172,10 +172,19 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 - [ ] API Catalog, Policy Center, developer portal.
 - [ ] Split GatewayService into modules.
 
+## MCP Gateway (2026-12-19)
+
+- [x] 迁移 `005_mcp_gateway.sql`：`mcp_servers` / `mcp_tools`，复合租户唯一键与租户匹配外键
+- [x] MCP Server CRUD：平台库优先 → 推 Kong → 失败回滚；Kong 资源打 `kgp` / `tenant:` / `env:` / `rid:` / `rev:` / `mcp` 标签
+- [x] 删除生命周期：`deleting` → `kong_deleted` → 删行，支持 Kong 已清理后的重试
+- [x] 认证（`key-auth` / `jwt` / `none`）、每分钟限流、流式超时；`rest_adapter` 由 Kong `request-transformer` 注入运行时密钥
+- [x] 内置 MCP Streamable HTTP JSON-RPC 运行时：`initialize` / `tools/list` / `tools/call`，经 Kong 数据面调用并复用 SSRF 防护
+- [x] 管理 API 与控制台「MCP 网关」页：列表、表单、客户端配置、Tools 管理、在线调试；`tenant_user` 写操作与测试返回 403
+
 ## Future / P2 — 暂不实现
 
 - [ ] SSO / OIDC 登录
-- [ ] **MCP gateway**：把现有 REST API 映射为 MCP tools，并以带认证和限流的 Kong 服务注册 MCP server。等 API 网关核心稳定后再做
+- [x] **MCP gateway**：把现有 REST API 映射为 MCP tools，并以带认证和限流的 Kong 服务注册 MCP server。
 - [ ] 配置变更审批流（大型企业）
 - [ ] 双钥宽限期（凭证轮换后旧密钥短暂并存）
 - [ ] AI 代理 / SSE 预设（流式上游、长连接超时、专用插件模板）
@@ -213,7 +222,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 2. Platform DB and Kong DB: separate Postgres services in `docker-compose.yml`.
 3. Kong deployment mode: DB mode (Postgres).
 4. Frontend: React + Ant Design.
-5. MCP-to-API conversion: deferred until the API gateway core is stable.
+5. MCP-to-API conversion: implemented as the MCP Gateway (`proxy` and `rest_adapter` modes).
 
 ---
 

@@ -17,6 +17,7 @@ import {
   SearchOutlined,
   TeamOutlined,
   ThunderboltOutlined,
+  ToolOutlined,
   UserOutlined,
   AppstoreOutlined,
 } from '@ant-design/icons'
@@ -45,6 +46,7 @@ const paletteItems = [
   { path: '/routes', label: '全部路由', hint: '接入管理' },
   { path: '/plugins', label: '插件', hint: '接入管理' },
   { path: '/debug', label: '在线调试', hint: '接入管理' },
+  { path: '/mcp', label: 'MCP 网关', hint: '接入管理' },
   { path: '/credentials', label: '凭证管理', hint: '访问控制' },
   { path: '/quotas', label: '配额与限流', hint: '访问控制' },
   { path: '/versions', label: '配置版本与回滚', hint: '发布与变更' },
@@ -72,6 +74,7 @@ function menuFor(role) {
         { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由' },
         { key: '/plugins', icon: <AppstoreOutlined />, label: '插件' },
         { key: '/debug', icon: <BugOutlined />, label: '在线调试' },
+        { key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' },
       ],
     },
     {

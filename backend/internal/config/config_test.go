@@ -29,6 +29,7 @@ func TestValidateAllowsDevelopmentDefaults(t *testing.T) {
 		AdminPassword:    DefaultAdminPassword,
 		UsageIngestToken: DefaultUsageIngestToken,
 		APIKeyHashSecret: deriveHashSecret(DefaultJWTSecret),
+		MCPRuntimeSecret: DefaultMCPRuntimeSecret,
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("development defaults rejected: %v", err)
@@ -42,6 +43,7 @@ func TestValidateRejectsProductionDefaults(t *testing.T) {
 		AdminPassword:    DefaultAdminPassword,
 		UsageIngestToken: DefaultUsageIngestToken,
 		APIKeyHashSecret: deriveHashSecret(ComposeJWTSecret),
+		MCPRuntimeSecret: DefaultMCPRuntimeSecret,
 	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected production defaults to fail")
@@ -55,6 +57,7 @@ func TestValidateAcceptsProductionSecrets(t *testing.T) {
 		AdminPassword:    "production-admin",
 		UsageIngestToken: "production-usage-token",
 		APIKeyHashSecret: "production-api-key-hash-secret-32ch",
+		MCPRuntimeSecret: "production-mcp-runtime-secret-32ch",
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("strong production secrets rejected: %v", err)
@@ -82,7 +85,7 @@ func TestLoadDevelopmentAppliesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("development load: %v", err)
 	}
-	if cfg.JWTSecret == "" || cfg.AdminPassword == "" || cfg.APIKeyHashSecret == "" {
+	if cfg.JWTSecret == "" || cfg.AdminPassword == "" || cfg.APIKeyHashSecret == "" || cfg.MCPRuntimeSecret == "" {
 		t.Fatalf("defaults missing: %+v", cfg)
 	}
 }

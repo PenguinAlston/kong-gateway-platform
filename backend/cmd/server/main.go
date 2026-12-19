@@ -91,6 +91,17 @@ func main() {
 	if err != nil {
 		log.Fatal("failed to configure debug proxy: ", err)
 	}
+	mcpRepo := repository.NewMCPRepo(db)
+	mcpService, err := service.NewMCPService(mcpRepo, serviceRepo, routeRepo, kongClient, cfg.PlatformInternalURL, cfg.KongProxyPublicURL, cfg.MCPRuntimeSecret)
+	if err != nil {
+		log.Fatal("failed to configure mcp gateway: ", err)
+	}
+	mcpService.SetAuditor(auditService)
+	mcpService.SetTenantReader(tenantRepo)
+	mcpRuntime, err := service.NewMCPRuntime(mcpService, cfg.KongProxyURL)
+	if err != nil {
+		log.Fatal("failed to configure mcp runtime: ", err)
+	}
 
 	r := gin.Default()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -144,9 +155,20 @@ func main() {
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 
+			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
+			protected.GET("/mcp/servers/:id", handler.GetMCPServer(mcpService))
+			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))
+
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())
 			mutate.POST("/debug/request", handler.DebugRequest(debugService))
+			mutate.POST("/mcp/servers", handler.CreateMCPServer(mcpService))
+			mutate.PUT("/mcp/servers/:id", handler.UpdateMCPServer(mcpService))
+			mutate.DELETE("/mcp/servers/:id", handler.DeleteMCPServer(mcpService))
+			mutate.POST("/mcp/servers/:id/tools", handler.CreateMCPTool(mcpService))
+			mutate.PUT("/mcp/servers/:id/tools/:tool_id", handler.UpdateMCPTool(mcpService))
+			mutate.DELETE("/mcp/servers/:id/tools/:tool_id", handler.DeleteMCPTool(mcpService))
+			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpRuntime))
 			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))
@@ -174,6 +196,10 @@ func main() {
 
 	r.GET("/healthz", handler.Healthz())
 	r.GET("/readyz", handler.Readyz(db, redisClient, kongClient))
+	// Built-in MCP Streamable HTTP runtime. Kong injects X-MCP-Runtime-Secret so
+	// callers cannot skip gateway auth/rate-limit by posting to the backend directly.
+	r.POST("/mcp/runtime/:server_id", handler.MCPRuntimePOST(mcpRuntime, cfg.MCPRuntimeSecret))
+	r.GET("/mcp/runtime/:server_id", handler.MCPRuntimeGET())
 
 	runCtx, stopAlerts := context.WithCancel(context.Background())
 	defer stopAlerts()
@@ -195,8 +221,8 @@ func main() {
 	srv := &http.Server{
 		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	listener, err := net.Listen("tcp", ":"+cfg.Port)

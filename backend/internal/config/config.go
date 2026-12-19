@@ -35,24 +35,29 @@ var DefaultCORSOrigins = []string{
 }
 
 type Config struct {
-	AppEnv             string
-	Port               string
-	DatabaseURL        string
-	RedisURL           string
-	KongAdminURL       string
-	KongProxyURL       string
-	KongAdminAuth      kong.Auth
-	JWTSecret          string
-	JWTIssuer          string
-	JWTAudience        string
-	APIKeyHashSecret   string
-	AdminUsername      string
-	AdminPassword      string
-	UsageIngestToken   string
-	UsageIngestURL     string
-	CORSAllowedOrigins []string
-	TrustedProxies     []string
+	AppEnv              string
+	Port                string
+	DatabaseURL         string
+	RedisURL            string
+	KongAdminURL        string
+	KongProxyURL        string
+	KongAdminAuth       kong.Auth
+	JWTSecret           string
+	JWTIssuer           string
+	JWTAudience         string
+	APIKeyHashSecret    string
+	AdminUsername       string
+	AdminPassword       string
+	UsageIngestToken    string
+	UsageIngestURL      string
+	CORSAllowedOrigins  []string
+	TrustedProxies      []string
+	PlatformInternalURL string
+	MCPRuntimeSecret    string
+	KongProxyPublicURL  string
 }
+
+const DefaultMCPRuntimeSecret = "dev-mcp-runtime-secret"
 
 func Load() (*Config, error) {
 	viper.SetConfigFile(".env")
@@ -63,20 +68,23 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		AppEnv:           strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
-		Port:             viper.GetString("PORT"),
-		DatabaseURL:      viper.GetString("DATABASE_URL"),
-		RedisURL:         viper.GetString("REDIS_URL"),
-		KongAdminURL:     viper.GetString("KONG_ADMIN_URL"),
-		KongProxyURL:     viper.GetString("KONG_PROXY_URL"),
-		JWTSecret:        viper.GetString("JWT_SECRET"),
-		JWTIssuer:        viper.GetString("JWT_ISSUER"),
-		JWTAudience:      viper.GetString("JWT_AUDIENCE"),
-		APIKeyHashSecret: viper.GetString("API_KEY_HASH_SECRET"),
-		AdminUsername:    viper.GetString("ADMIN_USERNAME"),
-		AdminPassword:    viper.GetString("ADMIN_PASSWORD"),
-		UsageIngestToken: viper.GetString("USAGE_INGEST_TOKEN"),
-		UsageIngestURL:   viper.GetString("USAGE_INGEST_URL"),
+		AppEnv:              strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
+		Port:                viper.GetString("PORT"),
+		DatabaseURL:         viper.GetString("DATABASE_URL"),
+		RedisURL:            viper.GetString("REDIS_URL"),
+		KongAdminURL:        viper.GetString("KONG_ADMIN_URL"),
+		KongProxyURL:        viper.GetString("KONG_PROXY_URL"),
+		JWTSecret:           viper.GetString("JWT_SECRET"),
+		JWTIssuer:           viper.GetString("JWT_ISSUER"),
+		JWTAudience:         viper.GetString("JWT_AUDIENCE"),
+		APIKeyHashSecret:    viper.GetString("API_KEY_HASH_SECRET"),
+		AdminUsername:       viper.GetString("ADMIN_USERNAME"),
+		AdminPassword:       viper.GetString("ADMIN_PASSWORD"),
+		UsageIngestToken:    viper.GetString("USAGE_INGEST_TOKEN"),
+		UsageIngestURL:      viper.GetString("USAGE_INGEST_URL"),
+		PlatformInternalURL: viper.GetString("PLATFORM_INTERNAL_URL"),
+		MCPRuntimeSecret:    viper.GetString("MCP_RUNTIME_SECRET"),
+		KongProxyPublicURL:  viper.GetString("KONG_PROXY_PUBLIC_URL"),
 		KongAdminAuth: kong.Auth{
 			Token:        viper.GetString("KONG_ADMIN_TOKEN"),
 			Username:     viper.GetString("KONG_ADMIN_USERNAME"),
@@ -102,6 +110,12 @@ func Load() (*Config, error) {
 	if cfg.KongProxyURL == "" {
 		cfg.KongProxyURL = proxyFromAdmin(cfg.KongAdminURL)
 	}
+	if cfg.KongProxyPublicURL == "" {
+		cfg.KongProxyPublicURL = cfg.KongProxyURL
+	}
+	if cfg.PlatformInternalURL == "" {
+		cfg.PlatformInternalURL = "http://backend:8080"
+	}
 	if cfg.RedisURL == "" {
 		cfg.RedisURL = "redis://localhost:6379/0"
 	}
@@ -126,6 +140,9 @@ func Load() (*Config, error) {
 		}
 		if cfg.UsageIngestToken == "" {
 			cfg.UsageIngestToken = DefaultUsageIngestToken
+		}
+		if cfg.MCPRuntimeSecret == "" {
+			cfg.MCPRuntimeSecret = DefaultMCPRuntimeSecret
 		}
 	}
 	if cfg.APIKeyHashSecret == "" && cfg.JWTSecret != "" {
@@ -158,8 +175,17 @@ func (c *Config) Validate() error {
 	if c.APIKeyHashSecret == "" {
 		return errors.New("API_KEY_HASH_SECRET is required")
 	}
+	if c.MCPRuntimeSecret == "" {
+		return errors.New("MCP_RUNTIME_SECRET is required")
+	}
 	if !c.Production() {
 		return nil
+	}
+	if isWeakSecret(c.MCPRuntimeSecret, DefaultMCPRuntimeSecret, "mcp-secret", "changeme") {
+		return errors.New("MCP_RUNTIME_SECRET is missing or still set to a known default")
+	}
+	if len(c.MCPRuntimeSecret) < 32 {
+		return errors.New("MCP_RUNTIME_SECRET must be at least 32 characters in production")
 	}
 	if isWeakSecret(c.JWTSecret, DefaultJWTSecret, ComposeJWTSecret, "secret", "changeme", "jwt-secret") {
 		return errors.New("JWT_SECRET is missing or still set to a known default")

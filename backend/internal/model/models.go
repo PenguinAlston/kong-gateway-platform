@@ -208,3 +208,61 @@ type Credential struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 	LastUsedAt       *time.Time `json:"last_used_at"`
 }
+
+type MCPServer struct {
+	ID                    string    `json:"id"`
+	TenantID              string    `json:"tenant_id"`
+	Env                   string    `json:"env"`
+	Name                  string    `json:"name"`
+	Slug                  string    `json:"slug"`
+	Description           string    `json:"description"`
+	Mode                  string    `json:"mode"`
+	Transport             string    `json:"transport"`
+	UpstreamURL           string    `json:"upstream_url"`
+	GatewayPath           string    `json:"gateway_path"`
+	GatewayURL            string    `json:"gateway_url,omitempty"`
+	AuthType              string    `json:"auth_type"`
+	RateLimitRPM          *int      `json:"rate_limit_rpm"`
+	ReadTimeoutMs         int       `json:"read_timeout_ms"`
+	WriteTimeoutMs        int       `json:"write_timeout_ms"`
+	ConnectTimeoutMs      int       `json:"connect_timeout_ms"`
+	KongServiceID         string    `json:"kong_service_id"`
+	KongRouteID           string    `json:"kong_route_id"`
+	KongAuthPluginID      string    `json:"kong_auth_plugin_id"`
+	KongRatePluginID      string    `json:"kong_rate_plugin_id"`
+	KongTransformPluginID string    `json:"kong_transform_plugin_id"`
+	Status                string    `json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+type MCPTool struct {
+	ID           string          `json:"id"`
+	TenantID     string          `json:"tenant_id"`
+	ServerID     string          `json:"server_id"`
+	ServiceID    string          `json:"service_id,omitempty"`
+	RouteID      string          `json:"route_id,omitempty"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	HTTPMethod   string          `json:"http_method"`
+	PathTemplate string          `json:"path_template"`
+	InputSchema  json.RawMessage `json:"input_schema"`
+	ParamMapping json.RawMessage `json:"param_mapping"`
+	TimeoutMs    int             `json:"timeout_ms"`
+	Enabled      bool            `json:"enabled"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+type MCPTestRequest struct {
+	Method    string          `json:"method"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+	APIKey    string          `json:"api_key"`
+}
+
+type MCPTestResult struct {
+	Method    string          `json:"method"`
+	LatencyMs int64           `json:"latency_ms"`
+	Result    json.RawMessage `json:"result"`
+}
