@@ -5,7 +5,6 @@ import { ArrowLeftOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, quotas, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DebugPanel from '../components/DebugPanel'
-import LiveSyncNotice from '../components/LiveSyncNotice'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
@@ -102,7 +101,6 @@ export default function ServiceDetailPage() {
       {loading && !service ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <>
           <PageHeader title={service?.name || '服务详情'} description="查看该服务的路由、插件、限流，并做在线测试。" />
-          <LiveSyncNotice resource="该服务的路由、插件和限流" />
           <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
             <Descriptions.Item label="环境">{service?.environment || '-'}</Descriptions.Item>
             <Descriptions.Item label="上游">
