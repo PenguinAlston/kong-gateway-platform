@@ -1,39 +1,69 @@
-import { useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { useMemo, useState } from 'react'
+import { Alert, Button, DatePicker, Form, Input, Modal, Select, Table, Tag, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { credentials, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import PageHeader from '../components/PageHeader'
+import ListSearch from '../components/ListSearch'
+import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import EllipsisText from '../components/EllipsisText'
+import TableRowActions from '../components/TableRowActions'
+import DangerConfirm from '../components/DangerConfirm'
+import CopyButton from '../components/CopyButton'
+import { matchesQuery } from '../utils/search'
+import { confirmDiscard } from '../utils/unsaved'
 
 const { Paragraph } = Typography
+
+function formatTime(value) {
+  if (!value) return '永不过期'
+  return String(value).replace('T', ' ').replace('Z', '')
+}
 
 export default function CredentialsPage() {
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [issued, setIssued] = useState(null)
   const [rotateTarget, setRotateTarget] = useState(null)
   const [rotateStep, setRotateStep] = useState(1)
   const [typed, setTyped] = useState('')
+  const [revokeTarget, setRevokeTarget] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [query, setQuery] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { canWrite } = useConsole()
+  const { canWrite, environment } = useConsole()
+  const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
+    setError('')
     credentials.list()
       .then((rows) => {
         if (!isCancelled()) setList(rows || [])
       })
       .catch((err) => {
-        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+        if (!isCancelled()) setError(errorMessage(err, '加载失败'))
       })
       .finally(() => {
         if (!isCancelled()) setLoading(false)
       })
   }
-  useConsoleLoad(load)
+  useConsoleLoad(load, [reloadKey])
+
+  const filtered = useMemo(
+    () => list.filter((row) => matchesQuery([row.name, row.type, row.key_prefix, row.status, row.id], debouncedQuery)),
+    [list, debouncedQuery],
+  )
 
   const onCreate = async (values) => {
+    if (saving) return
+    setSaving(true)
     try {
       const res = await credentials.create({
         ...values,
@@ -45,16 +75,22 @@ export default function CredentialsPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '签发失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
-  const onRevoke = async (id) => {
+  const onRevoke = async () => {
+    setSaving(true)
     try {
-      await credentials.revoke(id)
+      await credentials.revoke(revokeTarget.id)
       message.success('已吊销')
+      setRevokeTarget(null)
       load()
     } catch (err) {
       message.error(errorMessage(err, '吊销失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -69,6 +105,7 @@ export default function CredentialsPage() {
       setRotateStep(2)
       return
     }
+    setSaving(true)
     try {
       const res = await credentials.rotate(rotateTarget.id)
       setIssued(res)
@@ -78,11 +115,19 @@ export default function CredentialsPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '轮换失败'))
+    } finally {
+      setSaving(false)
     }
+  }
+
+  const openCreate = () => {
+    setIssued(null)
+    setOpen(true)
   }
 
   return (
     <div>
+      <PageHeader title="凭证管理" description="签发、轮换和吊销当前租户的 API Key 或 JWT。" />
       <Alert
         type="info"
         showIcon
@@ -90,26 +135,40 @@ export default function CredentialsPage() {
         message="凭证按租户隔离"
         description="密钥只属于当前租户，不能跨租户使用。轮换后旧密钥会立即失效。"
       />
-      <Space style={{ marginBottom: 16 }}>
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setIssued(null); setOpen(true) }}>签发凭证</Button>}
-      </Space>
+      {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <div className="page-toolbar">
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>签发凭证</Button>}
+        <ListSearch value={query} onChange={setQuery} placeholder="搜索凭证名称、类型或前缀" />
+      </div>
       <Table
         rowKey="id"
         loading={loading}
-        dataSource={list}
+        dataSource={filtered}
         size="middle"
+        scroll={{ x: 960 }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              filtered={Boolean(debouncedQuery)}
+              onReset={() => setQuery('')}
+              onCreate={canWrite ? openCreate : undefined}
+              createLabel="签发凭证"
+              description={debouncedQuery ? undefined : '还没有凭证'}
+            />
+          ),
+        }}
         columns={[
-          { title: '名称', dataIndex: 'name' },
+          { title: '名称', dataIndex: 'name', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
           { title: '类型', dataIndex: 'type', width: 100 },
-          { title: '前缀', dataIndex: 'key_prefix' },
+          { title: '前缀', dataIndex: 'key_prefix', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '过期时间', dataIndex: 'expires_at', render: (value) => value || '永不过期' },
-          { title: '创建时间', dataIndex: 'created_at' },
-          { title: '操作', width: 160, render: (_, row) => canWrite && row.status === 'active' ? (
-            <Space>
-              <Button type="link" size="small" onClick={() => startRotate(row)}>轮换</Button>
-              <Button type="link" danger size="small" onClick={() => onRevoke(row.id)}>吊销</Button>
-            </Space>
+          { title: '过期时间', dataIndex: 'expires_at', className: 'timestamp-cell', render: formatTime },
+          { title: '创建时间', dataIndex: 'created_at', className: 'timestamp-cell', render: (value) => formatTime(value) === '永不过期' ? '-' : formatTime(value) },
+          { title: '操作', width: 188, render: (_, row) => canWrite && row.status === 'active' ? (
+            <TableRowActions>
+              <Button type="link" onClick={() => startRotate(row)}>轮换</Button>
+              <Button type="link" danger className="danger-action" onClick={() => setRevokeTarget(row)}>吊销</Button>
+            </TableRowActions>
           ) : '-' },
         ]}
       />
@@ -118,18 +177,26 @@ export default function CredentialsPage() {
         open={open}
         destroyOnClose
         okText={issued ? '关闭' : '签发'}
-        onCancel={() => setOpen(false)}
+        confirmLoading={saving}
+        onCancel={() => {
+          if (issued) {
+            setOpen(false)
+            return
+          }
+          confirmDiscard(form, () => setOpen(false))
+        }}
         onOk={() => { if (issued) { setOpen(false); return } form.submit() }}
       >
         {issued ? (
           <div>
             {issued.key && <Paragraph copyable>Issuer: {issued.key}</Paragraph>}
             <Paragraph copyable strong>{issued.secret}</Paragraph>
-            <p style={{ color: '#999' }}>关闭后无法再次查看完整密钥。</p>
+            {issued.secret ? <CopyButton text={issued.secret}>复制密钥</CopyButton> : null}
+            <p className="muted-text">关闭后无法再次查看完整密钥。</p>
           </div>
         ) : (
-          <Form form={form} layout="vertical" onFinish={onCreate} initialValues={{ type: 'api_key' }}>
-            <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onCreate} initialValues={{ type: 'api_key' }}>
+            <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入凭证名称' }]}><Input /></Form.Item>
             <Form.Item name="type" label="类型">
               <Select options={[{ value: 'api_key', label: 'API Key' }, { value: 'jwt', label: 'JWT' }]} />
             </Form.Item>
@@ -141,6 +208,7 @@ export default function CredentialsPage() {
         title="轮换密钥"
         open={Boolean(rotateTarget)}
         okText={rotateStep === 1 ? '我已了解，继续' : '确认轮换'}
+        confirmLoading={saving}
         okButtonProps={{ danger: true, disabled: rotateStep === 2 && typed !== rotateTarget?.name }}
         onCancel={() => setRotateTarget(null)}
         onOk={confirmRotate}
@@ -150,10 +218,21 @@ export default function CredentialsPage() {
         ) : (
           <div>
             <p>输入凭证名称 <Typography.Text code>{rotateTarget?.name}</Typography.Text> 以完成第二次确认。</p>
-            <Input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={rotateTarget?.name} />
+            <Input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={rotateTarget?.name} aria-label="输入凭证名称以确认轮换" autoComplete="off" />
           </div>
         )}
       </Modal>
+      <DangerConfirm
+        open={Boolean(revokeTarget)}
+        title="吊销凭证"
+        environment={environment}
+        confirmName={revokeTarget?.name}
+        confirmLoading={saving}
+        okText="确认吊销"
+        description="吊销后该密钥立即失效，调用方会收到认证失败。此操作不可恢复。"
+        onCancel={() => setRevokeTarget(null)}
+        onConfirm={onRevoke}
+      />
     </div>
   )
 }

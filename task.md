@@ -53,6 +53,10 @@
 - [x] Tenant self-service: tenant admin can manage own routes/keys/users without platform admin
 - [x] Console pages: Login, Dashboard, Tenants, Services, Routes, Plugins, Credentials, Quotas, Config Versions, Audit Logs, Alerts
 
+## Console UI/UX polish (2026-12-19)
+
+- [x] Audit the React + Ant Design console against the UI/UX 130-term checklist and fix high-impact desktop gaps: hit targets, keyboard/focus, form labels and double-submit guards, loading/empty/error+retry, search debounce, destructive confirms, tabular numbers, ellipsis tooltips, contrast, and reduced motion.
+
 ## Product & UX Polish (P0 & P1)
 
 控制台给真实的研发、运维和租户管理员使用。本里程碑补齐可用性、安全确认、RBAC 和导航缺口。

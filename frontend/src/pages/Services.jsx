@@ -1,40 +1,69 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import LiveSyncNotice from '../components/LiveSyncNotice'
+import PageHeader from '../components/PageHeader'
+import ListSearch from '../components/ListSearch'
+import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import EllipsisText from '../components/EllipsisText'
+import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS } from '../utils/format'
+import { matchesQuery } from '../utils/search'
+import { confirmDiscard } from '../utils/unsaved'
 
 export default function ServicesPage() {
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(null)
   const [confirming, setConfirming] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [query, setQuery] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
+  const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
+    setError('')
     services.list(environment || undefined)
       .then((rows) => {
         if (!isCancelled()) setList(rows || [])
       })
       .catch((err) => {
-        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+        if (!isCancelled()) setError(errorMessage(err, '加载失败'))
       })
       .finally(() => {
         if (!isCancelled()) setLoading(false)
       })
   }
-  useConsoleLoad(load)
+  useConsoleLoad(load, [reloadKey])
+
+  const filtered = useMemo(
+    () => list.filter((row) => matchesQuery([row.name, row.host, row.path, row.protocol, row.status, row.id], debouncedQuery)),
+    [list, debouncedQuery],
+  )
+
+  const closeModal = () => {
+    confirmDiscard(form, () => {
+      setOpen(false)
+      form.resetFields()
+    })
+  }
 
   const onSave = async (values) => {
+    if (saving) return
+    setSaving(true)
     try {
       if (editing) await services.update(editing.id, values)
       else await services.create(values)
@@ -44,6 +73,8 @@ export default function ServicesPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '保存失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -70,54 +101,78 @@ export default function ServicesPage() {
     }
   }
 
+  const openCreate = () => {
+    setEditing(null)
+    form.resetFields()
+    setOpen(true)
+  }
+
   return (
     <div>
+      <PageHeader title="服务" description="管理上游服务。保存后会立即同步到 Kong。" />
       <LiveSyncNotice resource="服务" />
-      <Space style={{ marginBottom: 16 }}>
+      {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <div className="page-toolbar">
         {canWrite && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true) }}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
             新建服务
           </Button>
         )}
-      </Space>
+        <ListSearch value={query} onChange={setQuery} placeholder="搜索服务名称、主机或路径" />
+      </div>
       <Table
         rowKey="id"
         loading={loading}
-        dataSource={list}
+        dataSource={filtered}
         size="middle"
+        scroll={{ x: 960 }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              filtered={Boolean(debouncedQuery)}
+              onReset={() => setQuery('')}
+              onCreate={canWrite ? openCreate : undefined}
+              createLabel="新建服务"
+              description={debouncedQuery ? undefined : '还没有服务，创建后即可配置路由和插件'}
+            />
+          ),
+        }}
         columns={[
-          { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/services/${row.id}`}>{value}</Link> },
+          { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/services/${row.id}`}><EllipsisText value={value} maxWidth={180} /></Link> },
           { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <Tag color={value === 'prod' ? 'red' : 'blue'}>{value}</Tag> },
           { title: '协议', dataIndex: 'protocol', width: 80 },
-          { title: '主机', dataIndex: 'host' },
-          { title: '端口', dataIndex: 'port', width: 80 },
-          { title: '路径', dataIndex: 'path', render: (value) => <Tag>{value}</Tag> },
+          { title: '主机', dataIndex: 'host', render: (value) => <EllipsisText value={value} maxWidth={180} /> },
+          { title: '端口', dataIndex: 'port', width: 80, className: 'tabular-nums' },
+          { title: '路径', dataIndex: 'path', render: (value) => <Tag><EllipsisText value={value} maxWidth={140} /></Tag> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '操作', width: 160, render: (_, row) => canWrite ? (
-            <Space>
-              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
-              <Button type="link" danger size="small" onClick={() => askDelete(row)}>删除</Button>
-            </Space>
+          { title: '操作', width: 188, render: (_, row) => canWrite ? (
+            <TableRowActions>
+              <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
+              <Button type="link" danger className="danger-action" onClick={() => askDelete(row)}>删除</Button>
+            </TableRowActions>
           ) : <Link to={`/services/${row.id}`}>查看</Link> },
         ]}
       />
       <Modal
         title={editing ? '编辑服务' : '新建服务'}
         open={open}
-        onCancel={() => setOpen(false)}
+        onCancel={closeModal}
         onOk={() => form.submit()}
+        confirmLoading={saving}
         destroyOnClose
+        maskClosable={!saving}
       >
         <Form
           form={form}
           layout="vertical"
+          validateTrigger="onBlur"
           onFinish={onSave}
           initialValues={editing || { protocol: 'http', port: 80, path: '/', environment }}
         >
-          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入服务名称' }]}><Input autoComplete="off" /></Form.Item>
           <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
           <Form.Item name="protocol" label="协议"><Select options={[{ value: 'http' }, { value: 'https' }]} /></Form.Item>
-          <Form.Item name="host" label="主机" rules={[{ required: true }]}><Input placeholder="backend.internal" /></Form.Item>
+          <Form.Item name="host" label="主机" rules={[{ required: true, message: '请输入上游主机' }]}><Input placeholder="backend.internal" autoComplete="off" /></Form.Item>
           <Form.Item name="port" label="端口"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="path" label="路径"><Input /></Form.Item>
         </Form>
