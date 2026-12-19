@@ -1,6 +1,8 @@
 -- Remaining product tables plus upgrades for databases created from an older 001_init.sql.
 -- Seven platform tables: tenants, users, credentials, audit_logs (001_init.sql),
 -- kong_clusters, config_versions, usage_stats (this file).
+-- schema_migrations records the full filename. Keep this 001_init_schema.sql name
+-- even though 001_init.sql shares the prefix; renaming would re-run migrations.
 
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();

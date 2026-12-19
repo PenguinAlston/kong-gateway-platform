@@ -7,7 +7,9 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/server ./cmd/server
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates \
+	&& adduser -D -H -u 10001 appuser
 COPY --from=build /bin/server /bin/server
+USER appuser
 EXPOSE 8080
 ENTRYPOINT ["/bin/server"]

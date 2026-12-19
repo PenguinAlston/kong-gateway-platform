@@ -1,9 +1,13 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -11,8 +15,26 @@ import (
 )
 
 const (
-	activeTenantKey = "active_tenant_id"
+	activeTenantKey    = "active_tenant_id"
+	maxRequestIDLen    = 128
+	loginRateLimit     = 10
+	loginRateWindow    = time.Minute
+	DefaultJWTIssuer   = "kong-gateway-platform"
+	DefaultJWTAudience = "kong-gateway-console"
 )
+
+// TokenRevoker reports whether a JWT ID has been revoked.
+type TokenRevoker interface {
+	Revoked(ctx context.Context, jti string) (bool, error)
+}
+
+// AuthOptions configures JWT verification.
+type AuthOptions struct {
+	Secret   string
+	Issuer   string
+	Audience string
+	Revoker  TokenRevoker
+}
 
 // CORS enforces an explicit origin allowlist. Wildcard origins are never emitted.
 func CORS(allowed []string) gin.HandlerFunc {
@@ -54,7 +76,7 @@ func CORS(allowed []string) gin.HandlerFunc {
 
 func RequestID() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id := c.GetHeader("X-Request-ID")
+		id := sanitizeRequestID(c.GetHeader("X-Request-ID"))
 		if id == "" {
 			id = uuid.NewString()
 		}
@@ -64,7 +86,29 @@ func RequestID() gin.HandlerFunc {
 	}
 }
 
-func Auth(secret string) gin.HandlerFunc {
+func sanitizeRequestID(raw string) string {
+	id := strings.TrimSpace(raw)
+	if id == "" || len(id) > maxRequestIDLen {
+		return ""
+	}
+	for _, r := range id {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return ""
+	}
+	return id
+}
+
+func Auth(opts AuthOptions) gin.HandlerFunc {
+	issuer := opts.Issuer
+	if issuer == "" {
+		issuer = DefaultJWTIssuer
+	}
+	audience := opts.Audience
+	if audience == "" {
+		audience = DefaultJWTAudience
+	}
 	return func(c *gin.Context) {
 		h := c.GetHeader("Authorization")
 		if h == "" || !strings.HasPrefix(h, "Bearer ") {
@@ -76,8 +120,8 @@ func Auth(secret string) gin.HandlerFunc {
 			if t.Method != jwt.SigningMethodHS256 {
 				return nil, fmt.Errorf("unexpected signing method")
 			}
-			return []byte(secret), nil
-		})
+			return []byte(opts.Secret), nil
+		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(issuer), jwt.WithAudience(audience))
 		if err != nil || !token.Valid {
 			Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
@@ -87,12 +131,74 @@ func Auth(secret string) gin.HandlerFunc {
 			Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
 			return
 		}
+		jti := claimString(claims, "jti")
+		if jti == "" {
+			Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
+			return
+		}
+		if opts.Revoker != nil {
+			revoked, revErr := opts.Revoker.Revoked(c.Request.Context(), jti)
+			if revErr != nil {
+				Abort(c, http.StatusUnauthorized, "unauthorized", "invalid token")
+				return
+			}
+			if revoked {
+				Abort(c, http.StatusUnauthorized, "unauthorized", "token revoked")
+				return
+			}
+		}
 		c.Set("user_id", claimString(claims, "sub"))
 		c.Set("username", claimString(claims, "username"))
 		c.Set("role", claimString(claims, "role"))
 		c.Set("tenant_id", claimString(claims, "tenant_id"))
+		c.Set("jti", jti)
+		if exp, ok := claimUnix(claims, "exp"); ok {
+			c.Set("token_exp", exp)
+		}
 		c.Next()
 	}
+}
+
+// LoginRateLimit caps POST /auth/login attempts per client IP.
+func LoginRateLimit() gin.HandlerFunc {
+	limiter := newIPLimiter(loginRateLimit, loginRateWindow)
+	return func(c *gin.Context) {
+		if !limiter.allow(c.ClientIP()) {
+			Abort(c, http.StatusTooManyRequests, "rate_limited", "too many login attempts")
+			return
+		}
+		c.Next()
+	}
+}
+
+type ipLimiter struct {
+	mu     sync.Mutex
+	limit  int
+	window time.Duration
+	hits   map[string][]time.Time
+}
+
+func newIPLimiter(limit int, window time.Duration) *ipLimiter {
+	return &ipLimiter{limit: limit, window: window, hits: map[string][]time.Time{}}
+}
+
+func (l *ipLimiter) allow(ip string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := now.Add(-l.window)
+	kept := l.hits[ip][:0]
+	for _, ts := range l.hits[ip] {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= l.limit {
+		l.hits[ip] = kept
+		return false
+	}
+	l.hits[ip] = append(kept, now)
+	return true
 }
 
 // TenantScope resolves and validates the active tenant for the request.
@@ -168,6 +274,21 @@ func claimString(claims jwt.MapClaims, key string) string {
 		return ""
 	}
 	return text
+}
+
+func claimUnix(claims jwt.MapClaims, key string) (time.Time, bool) {
+	value, ok := claims[key]
+	if !ok || value == nil {
+		return time.Time{}, false
+	}
+	switch typed := value.(type) {
+	case float64:
+		return time.Unix(int64(typed), 0), true
+	case int64:
+		return time.Unix(typed, 0), true
+	default:
+		return time.Time{}, false
+	}
 }
 
 func RequireRole(roles ...string) gin.HandlerFunc {

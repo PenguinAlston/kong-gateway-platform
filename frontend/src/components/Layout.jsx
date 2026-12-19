@@ -19,6 +19,7 @@ import {
   UserOutlined,
   AppstoreOutlined,
 } from '@ant-design/icons'
+import { auth, clearSession } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 
 const { Header, Sider, Content } = AntLayout
@@ -108,10 +109,13 @@ export default function Layout() {
     user, role, tenantID, environment, tenantOptions, alertCount, canWrite, scopeKey, selectTenant, selectEnvironment,
   } = useConsole()
 
-  const onLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    localStorage.removeItem('tenant_id')
+  const onLogout = async () => {
+    try {
+      await auth.logout()
+    } catch {
+      // Local session is cleared even if revocation fails.
+    }
+    clearSession()
     navigate('/login')
   }
 

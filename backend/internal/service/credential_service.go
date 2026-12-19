@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,6 +18,8 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 )
+
+const hmacHashPrefix = "hmac-sha256:"
 
 type CredentialStore interface {
 	Create(ctx context.Context, c *model.Credential) error
@@ -54,11 +58,12 @@ type CredentialService struct {
 	repo    CredentialStore
 	kong    CredentialKong
 	plugins PluginEnsurer
+	hashKey []byte
 	auditor Auditor
 }
 
-func NewCredentialService(repo CredentialStore, k CredentialKong, plugins PluginEnsurer) *CredentialService {
-	return &CredentialService{repo: repo, kong: k, plugins: plugins}
+func NewCredentialService(repo CredentialStore, k CredentialKong, plugins PluginEnsurer, hashSecret string) *CredentialService {
+	return &CredentialService{repo: repo, kong: k, plugins: plugins, hashKey: []byte(hashSecret)}
 }
 
 func (s *CredentialService) SetAuditor(auditor Auditor) {
@@ -92,7 +97,7 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, cre
 		TenantID:   tenantID,
 		Type:       typ,
 		Name:       name,
-		KeyHash:    hashSecret(secret),
+		KeyHash:    s.hashSecret(secret),
 		KeyPrefix:  prefix,
 		SecretHint: hint,
 		Status:     "pending",
@@ -279,7 +284,29 @@ func randomHex(n int) (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-func hashSecret(secret string) string {
+func (s *CredentialService) hashSecret(secret string) string {
+	return HashAPIKey(s.hashKey, secret)
+}
+
+// HashAPIKey returns a server-keyed HMAC-SHA256 digest for newly issued secrets.
+func HashAPIKey(key []byte, secret string) string {
+	mac := hmac.New(sha256.New, key)
+	if _, err := mac.Write([]byte(secret)); err != nil {
+		return ""
+	}
+	return hmacHashPrefix + hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyAPIKey accepts current HMAC digests and legacy unsalted SHA-256 hashes.
+func VerifyAPIKey(key []byte, stored, secret string) bool {
+	if stored == "" || secret == "" {
+		return false
+	}
+	if strings.HasPrefix(stored, hmacHashPrefix) {
+		want := HashAPIKey(key, secret)
+		return hmac.Equal([]byte(stored), []byte(want))
+	}
 	sum := sha256.Sum256([]byte(secret))
-	return hex.EncodeToString(sum[:])
+	legacy := hex.EncodeToString(sum[:])
+	return subtle.ConstantTimeCompare([]byte(stored), []byte(legacy)) == 1
 }

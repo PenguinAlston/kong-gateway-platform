@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestParseOriginsUsesLocalDefaults(t *testing.T) {
 	got := ParseOrigins("")
@@ -16,5 +19,70 @@ func TestParseOriginsDropsWildcardAndDuplicates(t *testing.T) {
 	got := ParseOrigins(" https://console.example.com/, *, https://console.example.com ")
 	if len(got) != 1 || got[0] != "https://console.example.com" {
 		t.Fatalf("origins = %#v", got)
+	}
+}
+
+func TestValidateAllowsDevelopmentDefaults(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           EnvDevelopment,
+		JWTSecret:        DefaultJWTSecret,
+		AdminPassword:    DefaultAdminPassword,
+		UsageIngestToken: DefaultUsageIngestToken,
+		APIKeyHashSecret: deriveHashSecret(DefaultJWTSecret),
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("development defaults rejected: %v", err)
+	}
+}
+
+func TestValidateRejectsProductionDefaults(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           EnvProduction,
+		JWTSecret:        ComposeJWTSecret,
+		AdminPassword:    DefaultAdminPassword,
+		UsageIngestToken: DefaultUsageIngestToken,
+		APIKeyHashSecret: deriveHashSecret(ComposeJWTSecret),
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected production defaults to fail")
+	}
+}
+
+func TestValidateAcceptsProductionSecrets(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           EnvProduction,
+		JWTSecret:        "production-jwt-secret-value-32chars",
+		AdminPassword:    "production-admin",
+		UsageIngestToken: "production-usage-token",
+		APIKeyHashSecret: "production-api-key-hash-secret-32ch",
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("strong production secrets rejected: %v", err)
+	}
+}
+
+func TestLoadProductionFailsWithoutSecrets(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://kong:kong@localhost:5432/gateway_manager?sslmode=disable")
+	t.Setenv("KONG_ADMIN_URL", "http://localhost:8001")
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("ADMIN_PASSWORD", "")
+	t.Setenv("USAGE_INGEST_TOKEN", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected production load to fail")
+	}
+}
+
+func TestLoadDevelopmentAppliesDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgres://kong:kong@localhost:5432/gateway_manager?sslmode=disable")
+	t.Setenv("KONG_ADMIN_URL", "http://localhost:8001")
+	os.Unsetenv("JWT_SECRET")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("development load: %v", err)
+	}
+	if cfg.JWTSecret == "" || cfg.AdminPassword == "" || cfg.APIKeyHashSecret == "" {
+		t.Fatalf("defaults missing: %+v", cfg)
 	}
 }

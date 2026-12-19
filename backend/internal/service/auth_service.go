@@ -14,19 +14,50 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 )
 
+const (
+	minPasswordLength = 8
+	tokenTTL          = 24 * time.Hour
+)
+
+type TokenRevoker interface {
+	Revoke(ctx context.Context, jti string, ttl time.Duration) error
+	Revoked(ctx context.Context, jti string) (bool, error)
+}
+
+type UserStore interface {
+	FindByUsername(ctx context.Context, username string) (*model.User, error)
+	Create(ctx context.Context, u *model.User) error
+}
+
 type AuthService struct {
-	userRepo  *repository.UserRepo
+	userRepo  UserStore
 	jwtSecret string
+	issuer    string
+	audience  string
+	revoker   TokenRevoker
 	auditor   Auditor
 }
 
-func NewAuthService(userRepo *repository.UserRepo, secret string) *AuthService {
-	return &AuthService{userRepo: userRepo, jwtSecret: secret}
+func NewAuthService(userRepo UserStore, secret, issuer, audience string) *AuthService {
+	if issuer == "" {
+		issuer = "kong-gateway-platform"
+	}
+	if audience == "" {
+		audience = "kong-gateway-console"
+	}
+	return &AuthService{userRepo: userRepo, jwtSecret: secret, issuer: issuer, audience: audience}
 }
 
 func (s *AuthService) SetAuditor(auditor Auditor) {
 	s.auditor = auditor
 }
+
+func (s *AuthService) SetRevoker(revoker TokenRevoker) {
+	s.revoker = revoker
+}
+
+func (s *AuthService) Issuer() string   { return s.issuer }
+func (s *AuthService) Audience() string { return s.audience }
 
 type LoginRequest struct {
 	Username string `json:"username" binding:"required"`
@@ -53,12 +84,18 @@ func (s *AuthService) Login(ctx context.Context, req LoginRequest) (*LoginRespon
 	if u.TenantID != nil {
 		tenantID = *u.TenantID
 	}
+	now := time.Now()
 	claims := jwt.MapClaims{
 		"sub":       u.ID,
 		"username":  u.Username,
 		"role":      u.Role,
 		"tenant_id": tenantID,
-		"exp":       time.Now().Add(24 * time.Hour).Unix(),
+		"iss":       s.issuer,
+		"aud":       s.audience,
+		"jti":       uuid.NewString(),
+		"iat":       now.Unix(),
+		"nbf":       now.Unix(),
+		"exp":       now.Add(tokenTTL).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString([]byte(s.jwtSecret))
@@ -68,12 +105,33 @@ func (s *AuthService) Login(ctx context.Context, req LoginRequest) (*LoginRespon
 	return &LoginResponse{Token: signed, User: u}, nil
 }
 
+func (s *AuthService) Logout(ctx context.Context, jti string, expiresAt time.Time) error {
+	if s.revoker == nil || jti == "" {
+		return nil
+	}
+	ttl := time.Until(expiresAt)
+	if ttl <= 0 {
+		ttl = time.Minute
+	}
+	return s.revoker.Revoke(ctx, jti, ttl)
+}
+
 func HashPassword(password string) (string, error) {
 	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(b), err
 }
 
+func ValidatePassword(password string) error {
+	if len(password) < minPasswordLength {
+		return fmt.Errorf("%w: password must be at least %d characters", ErrInvalid, minPasswordLength)
+	}
+	return nil
+}
+
 func (s *AuthService) EnsureAdmin(ctx context.Context, username, password string) error {
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
 	_, err := s.userRepo.FindByUsername(ctx, username)
 	if err == nil {
 		return nil
@@ -99,8 +157,8 @@ func (s *AuthService) CreateUser(ctx context.Context, username, password, role s
 	if tenantID == nil || *tenantID == "" {
 		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
 	}
-	if len(password) < 8 {
-		return nil, fmt.Errorf("%w: password must be at least 8 characters", ErrInvalid)
+	if err := ValidatePassword(password); err != nil {
+		return nil, err
 	}
 	hash, err := HashPassword(password)
 	if err != nil {

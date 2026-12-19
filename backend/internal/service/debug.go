@@ -98,6 +98,13 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	if err != nil {
 		return nil, err
 	}
+	matched, err := s.match(ctx, tenantID, method, target.Path)
+	if err != nil {
+		return nil, err
+	}
+	if matched == nil {
+		return nil, fmt.Errorf("%w: path does not match a route in this tenant", ErrForbidden)
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, method, target.String(), strings.NewReader(req.Body))
 	if err != nil {
 		return nil, err
@@ -121,10 +128,6 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	}
 	defer resp.Body.Close()
 	preview, truncated, err := readPreview(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	matched, err := s.match(ctx, tenantID, method, target.Path)
 	if err != nil {
 		return nil, err
 	}

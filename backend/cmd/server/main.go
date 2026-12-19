@@ -22,7 +22,10 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatal("invalid configuration: ", err)
+	}
 
 	db, err := repository.NewDB(cfg.DatabaseURL)
 	if err != nil {
@@ -48,6 +51,7 @@ func main() {
 	}()
 
 	kongClient := kong.NewAuthenticatedClient(cfg.KongAdminURL, cfg.KongAdminAuth)
+	tokenRevocation := repository.NewTokenRevocation(redisClient)
 
 	userRepo := repository.NewUserRepo(db)
 	tenantRepo := repository.NewTenantRepo(db)
@@ -58,14 +62,15 @@ func main() {
 	configRepo := repository.NewConfigRepo(db)
 	catalog := repository.NewCatalog(db)
 
-	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
+	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+	authService.SetRevoker(tokenRevocation)
 	if err := authService.EnsureAdmin(context.Background(), cfg.AdminUsername, cfg.AdminPassword); err != nil {
 		log.Fatal("failed to ensure admin user: ", err)
 	}
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, pluginRepo, catalog, kongClient)
 	configService := service.NewConfigService(gatewayService, configRepo)
-	credentialService := service.NewCredentialService(credentialRepo, kongClient, gatewayService)
+	credentialService := service.NewCredentialService(credentialRepo, kongClient, gatewayService, cfg.APIKeyHashSecret)
 	gatewayService.SetCredentialLookup(credentialService)
 	auditRepo := repository.NewAuditRepo(db)
 	auditService := service.NewAuditService(auditRepo)
@@ -93,24 +98,28 @@ func main() {
 
 	api := r.Group("/api/v1")
 	{
-		api.POST("/auth/login", handler.Login(authService))
+		api.POST("/auth/login", middleware.LoginRateLimit(), handler.Login(authService))
 		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, routeRepo, usageRepo, usageService))
 
 		protected := api.Group("")
-		protected.Use(middleware.Auth(cfg.JWTSecret), middleware.TenantScope())
+		protected.Use(middleware.Auth(middleware.AuthOptions{
+			Secret:   cfg.JWTSecret,
+			Issuer:   cfg.JWTIssuer,
+			Audience: cfg.JWTAudience,
+			Revoker:  tokenRevocation,
+		}), middleware.TenantScope())
 		{
 			protected.GET("/auth/me", handler.Me(userRepo))
+			protected.POST("/auth/logout", handler.Logout(authService))
 			protected.GET("/dashboard", handler.Dashboard(usageRepo, usageService, alertService))
 			protected.GET("/audit-logs", handler.ListAudit(auditService))
 			protected.GET("/audit-logs/export", handler.ExportAudit(auditService))
 			protected.GET("/alert-events/summary", handler.SummaryAlerts(alertService))
 			protected.GET("/alert-events", handler.ListAlertEvents(alertService))
-			protected.POST("/debug/request", handler.DebugRequest(debugService))
 			protected.GET("/quotas", handler.GetQuota(tenantService, gatewayService))
 			protected.GET("/environments", handler.ListEnvironments(gatewayService))
 			protected.POST("/environments/sync/preview", handler.PreviewSync(gatewayService))
 			protected.GET("/config/export", handler.ExportConfig(configService))
-			protected.POST("/config/import", handler.ImportConfig(configService))
 			protected.GET("/alert-rules", handler.ListAlerts(alertService))
 
 			protected.GET("/tenants", handler.ListTenants(tenantService))
@@ -134,6 +143,8 @@ func main() {
 
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())
+			mutate.POST("/debug/request", handler.DebugRequest(debugService))
+			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))
 			mutate.POST("/environments/sync", handler.SyncEnvironment(gatewayService))
@@ -158,9 +169,8 @@ func main() {
 		}
 	}
 
-	r.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
+	r.GET("/healthz", handler.Healthz())
+	r.GET("/readyz", handler.Readyz(db, redisClient, kongClient))
 
 	runCtx, stopAlerts := context.WithCancel(context.Background())
 	defer stopAlerts()
@@ -179,7 +189,13 @@ func main() {
 		}
 	}()
 
-	srv := &http.Server{Handler: r}
+	srv := &http.Server{
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	listener, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
 		log.Fatal("failed to listen: ", err)
