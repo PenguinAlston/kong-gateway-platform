@@ -5,6 +5,16 @@
 
 ---
 
+## Base image and toolchain upgrade (2026-12-19)
+
+- [x] Audit every container image, Compose service image, and CI toolchain pin
+- [x] Upgrade Dockerfiles, Compose, GitHub Actions, `backend/go.mod`, and deployment docs to the latest stable compatible versions
+- [x] Keep Kong OSS on 3.9.5 (latest OSS image) and PostgreSQL on 17.x (Kong-compatible; 18+ changes the official image data directory)
+- [x] Add a Kong `migrations bootstrap/up/finish` job so `docker compose up` can start DB-backed Kong
+- [x] Verify `go test -race ./...`, `go vet ./...`, `go build ./...`, `npm run build`, Docker builds, `docker compose config`, and a live `docker compose up` smoke test
+
+---
+
 ## P0 — CI Fixes (blocking everything)
 
 - [x] **Review fixes for commit `69db6d84` (auth compile + import grouping)**

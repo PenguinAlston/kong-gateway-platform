@@ -6,9 +6,9 @@
 |------|------|------|
 | Management backend | Go (Gin) or Java (Spring Boot) | Prefer what the team already knows; Go is lighter and fits the services around a gateway |
 | Management frontend | React + Ant Design | A mature ecosystem, and high productivity for enterprise admin UIs |
-| Platform database | PostgreSQL 15+ | Reliable, strong JSON support, and the same technology stack as Kong |
-| Kong database | PostgreSQL (a separate instance, or a different database on the same instance) | Kong's official recommendation |
-| Cache | Redis 7+ | Quota counters, sessions, and rate-limiting support |
+| Platform database | PostgreSQL 17 | Reliable, strong JSON support, and the same technology stack as Kong; Kong OSS 3.9 is compatible with 17, while 18+ official images change the data directory used by the current Compose volume mounts |
+| Kong database | PostgreSQL 17 (a separate instance, or a different database on the same instance) | Kong's official recommendation; run `kong migrations bootstrap` first |
+| Cache | Redis 8 | Quota counters, sessions, and rate-limiting support |
 | Monitoring | Prometheus + Grafana | Natively supported by Kong |
 | Logs | Loki or ELK | Follow the stack the team already runs |
 | Deployment | Docker Compose → K8s | Simple to start with, and straightforward to migrate later |
@@ -19,16 +19,26 @@
 version: '3.8'
 services:
   kong-db:
-    image: postgres:15
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_DB: kong
       POSTGRES_USER: kong
       POSTGRES_PASSWORD: kong
     volumes: [kong-db-data:/var/lib/postgresql/data]
 
-  kong:
-    image: kong:3.9
+  kong-migrations:
+    image: kong:3.9.5
     depends_on: [kong-db]
+    command: kong migrations bootstrap
+    environment:
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: kong-db
+      KONG_PG_USER: kong
+      KONG_PG_PASSWORD: kong
+
+  kong:
+    image: kong:3.9.5
+    depends_on: [kong-migrations]
     environment:
       KONG_DATABASE: postgres
       KONG_PG_HOST: kong-db
@@ -37,7 +47,7 @@ services:
     ports: ['8000:8000', '8443:8443', '8001:8001']
 
   manager-db:
-    image: postgres:15
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_DB: gateway_manager
       POSTGRES_USER: manager
@@ -58,7 +68,7 @@ services:
     ports: ['3000:80']
 
   redis:
-    image: redis:7
+    image: redis:8.12.2-alpine
 
 volumes:
   kong-db-data:
