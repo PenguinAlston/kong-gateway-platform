@@ -5,7 +5,6 @@ import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
-import LiveSyncNotice from '../components/LiveSyncNotice'
 import PageHeader from '../components/PageHeader'
 import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
@@ -110,7 +109,6 @@ export default function ServicesPage() {
   return (
     <div>
       <PageHeader title="服务" description="管理上游服务。保存后会立即同步到 Kong。" />
-      <LiveSyncNotice resource="服务" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && (

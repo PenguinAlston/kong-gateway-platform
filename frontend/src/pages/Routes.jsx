@@ -4,7 +4,6 @@ import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
-import LiveSyncNotice from '../components/LiveSyncNotice'
 import PageHeader from '../components/PageHeader'
 import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
@@ -116,7 +115,6 @@ export default function RoutesPage() {
   return (
     <div>
       <PageHeader title="全部路由" description="按路径和方法把流量转到对应服务。保存后立即同步到 Kong。" />
-      <LiveSyncNotice resource="路由" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}

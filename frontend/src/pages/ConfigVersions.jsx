@@ -199,13 +199,6 @@ export default function ConfigVersionsPage() {
   return (
     <div>
       <PageHeader title="配置版本与回滚" description="快照只记录当前已生效状态，用于 Diff 和回滚，不会再次向 Kong 发布一套新配置。" />
-      <Alert
-        style={{ marginBottom: 16 }}
-        type="info"
-        showIcon
-        message="版本快照 ≠ 实时保存"
-        description="服务、路由和插件在资源页保存时就已经立即写入 Kong。这里的「保存版本快照」只记录当前已生效状态，方便以后 Diff 对比和回滚，不会再次向 Kong 发布一套新配置。"
-      />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Space id="deck" style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>

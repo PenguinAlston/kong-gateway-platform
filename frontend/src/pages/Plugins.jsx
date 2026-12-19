@@ -4,7 +4,6 @@ import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
-import LiveSyncNotice from '../components/LiveSyncNotice'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
 import PageHeader from '../components/PageHeader'
 import ListSearch from '../components/ListSearch'
@@ -123,7 +122,6 @@ export default function PluginsPage() {
   return (
     <div>
       <PageHeader title="插件" description="把认证、限流和转换插件挂到服务或路由。保存后立即同步到 Kong。" />
-      <LiveSyncNotice resource="插件" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}

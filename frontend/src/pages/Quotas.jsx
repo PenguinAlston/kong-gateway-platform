@@ -5,7 +5,6 @@ import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
-import LiveSyncNotice from '../components/LiveSyncNotice'
 
 export default function QuotasPage() {
   const [quota, setQuota] = useState(null)
@@ -81,7 +80,6 @@ export default function QuotasPage() {
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <PageHeader title="配额与限流" description="查看租户路由/QPS 配额，并把路由限流同步到 Kong。" />
-      <LiveSyncNotice resource="配额和路由限流" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Card title="租户配额">
         {loading ? <Skeleton active /> : (

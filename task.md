@@ -67,6 +67,11 @@
 
 - [x] Audit the React + Ant Design console against the UI/UX 130-term checklist and fix high-impact desktop gaps: hit targets, keyboard/focus, form labels and double-submit guards, loading/empty/error+retry, search debounce, destructive confirms, tabular numbers, ellipsis tooltips, contrast, and reduced motion.
 
+## Console Copy Cleanup (2026-12-20)
+
+- [x] 移除「保存即同步到 Kong」蓝色提示框：服务、路由、插件、配额、服务详情五个页面上的 `LiveSyncNotice`，以及配置版本页同类的「版本快照 ≠ 实时保存」提示框；删除不再使用的 `LiveSyncNotice` 组件
+- [x] 重新构建前端并确认页面不再显示这些提示框（线上前端包里已搜不到这些文案，保留项仍在）
+
 ## Product & UX Polish (P0 & P1)
 
 控制台给真实的研发、运维和租户管理员使用。本里程碑补齐可用性、安全确认、RBAC 和导航缺口。
