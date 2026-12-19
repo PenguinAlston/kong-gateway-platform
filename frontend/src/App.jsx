@@ -15,6 +15,7 @@ import Alerts from './pages/Alerts'
 import ServiceDetail from './pages/ServiceDetail'
 import Debug from './pages/Debug'
 import Guide from './pages/Guide'
+import McpGateway from './pages/McpGateway'
 import Layout from './components/Layout'
 import { ConsoleProvider } from './context/ConsoleContext'
 import { isAuthenticated } from './api/client'
@@ -45,6 +46,7 @@ export default function App() {
           <Route path="services/:id" element={<ServiceDetail />} />
           <Route path="routes" element={<RoutesPage />} />
           <Route path="debug" element={<Debug />} />
+          <Route path="mcp" element={<McpGateway />} />
           <Route path="guide" element={<Guide />} />
           <Route path="plugins" element={<Plugins />} />
           <Route path="credentials" element={<Credentials />} />

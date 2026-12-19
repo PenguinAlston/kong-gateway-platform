@@ -97,13 +97,16 @@ type Ref struct {
 }
 
 type Service struct {
-	ID       string   `json:"id,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Protocol string   `json:"protocol,omitempty"`
-	Host     string   `json:"host,omitempty"`
-	Port     int      `json:"port,omitempty"`
-	Path     string   `json:"path,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
+	ID             string   `json:"id,omitempty"`
+	Name           string   `json:"name,omitempty"`
+	Protocol       string   `json:"protocol,omitempty"`
+	Host           string   `json:"host,omitempty"`
+	Port           int      `json:"port,omitempty"`
+	Path           string   `json:"path,omitempty"`
+	ConnectTimeout int      `json:"connect_timeout,omitempty"`
+	ReadTimeout    int      `json:"read_timeout,omitempty"`
+	WriteTimeout   int      `json:"write_timeout,omitempty"`
+	Tags           []string `json:"tags,omitempty"`
 }
 
 type Route struct {

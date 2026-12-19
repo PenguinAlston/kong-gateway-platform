@@ -133,6 +133,19 @@ export const debugApi = {
   send: (data) => client.post('/debug/request', data).then((r) => r.data),
 }
 
+export const mcp = {
+  list: (environment) => client.get('/mcp/servers', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/mcp/servers/${id}`).then((r) => r.data),
+  create: (data) => client.post('/mcp/servers', data).then((r) => r.data),
+  update: (id, data) => client.put(`/mcp/servers/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/mcp/servers/${id}`).then((r) => r.data),
+  listTools: (id) => client.get(`/mcp/servers/${id}/tools`).then((r) => r.data),
+  createTool: (id, data) => client.post(`/mcp/servers/${id}/tools`, data).then((r) => r.data),
+  updateTool: (id, toolId, data) => client.put(`/mcp/servers/${id}/tools/${toolId}`, data).then((r) => r.data),
+  removeTool: (id, toolId) => client.delete(`/mcp/servers/${id}/tools/${toolId}`).then((r) => r.data),
+  test: (id, data) => client.post(`/mcp/servers/${id}/test`, data, { timeout: 60000 }).then((r) => r.data),
+}
+
 export const errorMessage = (err, fallback) => err?.response?.data?.error || fallback
 
 export default client

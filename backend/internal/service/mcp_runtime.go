@@ -1,0 +1,470 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
+)
+
+const (
+	mcpProtocolLatest = "2025-03-26"
+	mcpProtocolPrev   = "2024-11-05"
+	mcpRuntimeVersion = "1.0.0"
+	mcpCallBodyLimit  = 64 * 1024
+)
+
+var pathParamPattern = regexp.MustCompile(`\{([a-zA-Z0-9_.-]+)\}`)
+
+type MCPRuntime struct {
+	mcp    *MCPService
+	proxy  *url.URL
+	client *http.Client
+}
+
+type jsonRPCRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+type jsonRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type jsonRPCResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *jsonRPCError   `json:"error,omitempty"`
+}
+
+type mcpCallParams struct {
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+type mcpToolCallResult struct {
+	Content []mcpContent `json:"content"`
+	IsError bool         `json:"isError"`
+}
+
+type mcpContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type mappedRequest struct {
+	Path    string
+	Query   url.Values
+	Headers map[string]string
+	Body    map[string]any
+}
+
+func NewMCPRuntime(mcp *MCPService, kongProxyURL string) (*MCPRuntime, error) {
+	parsed, err := url.Parse(strings.TrimSpace(kongProxyURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("%w: kong proxy url is required", ErrInvalid)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return nil, fmt.Errorf("%w: kong proxy url must be http or https", ErrInvalid)
+	}
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup)}, nil
+}
+
+func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials) (int, any) {
+	server, err := r.mcp.store.GetServer(ctx, serverID)
+	if err != nil {
+		return http.StatusNotFound, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32004, Message: "mcp server not found"}}
+	}
+	if server.Mode != mcpModeRestAdapter {
+		return http.StatusBadRequest, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not a rest_adapter runtime"}}
+	}
+	if server.Status != "active" {
+		return http.StatusConflict, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not active"}}
+	}
+	var req jsonRPCRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32700, Message: "parse error"}}
+	}
+	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: &jsonRPCError{Code: -32600, Message: "invalid json-rpc version"}}
+	}
+	if req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
+		return http.StatusAccepted, nil
+	}
+	result, rpcErr := r.dispatch(ctx, server, req, creds)
+	resp := jsonRPCResponse{JSONRPC: "2.0", ID: req.ID}
+	if rpcErr != nil {
+		resp.Error = rpcErr
+	} else {
+		resp.Result = result
+	}
+	return http.StatusOK, resp
+}
+
+func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, req model.MCPTestRequest, creds MCPCallCredentials) (*model.MCPTestResult, error) {
+	server, err := r.mcp.GetServer(ctx, serverID, callerTenant)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorize(server.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	if server.Mode != mcpModeRestAdapter {
+		return nil, fmt.Errorf("%w: online test is only available for rest_adapter servers", ErrInvalid)
+	}
+	method := strings.TrimSpace(req.Method)
+	if method == "" {
+		method = "tools/list"
+	}
+	started := time.Now()
+	var result any
+	var rpcErr *jsonRPCError
+	switch method {
+	case "tools/list":
+		result, rpcErr = r.listTools(ctx, server.ID)
+	case "tools/call":
+		params, err := json.Marshal(mcpCallParams{Name: req.Name, Arguments: decodeArguments(req.Arguments)})
+		if err != nil {
+			return nil, err
+		}
+		if creds.APIKey == "" {
+			creds.APIKey = req.APIKey
+		}
+		result, rpcErr = r.callTool(ctx, server, params, creds)
+	default:
+		return nil, fmt.Errorf("%w: method must be tools/list or tools/call", ErrInvalid)
+	}
+	if rpcErr != nil {
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, rpcErr.Message)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	return &model.MCPTestResult{Method: method, LatencyMs: time.Since(started).Milliseconds(), Result: raw}, nil
+}
+
+type MCPCallCredentials struct {
+	APIKey        string
+	Authorization string
+}
+
+func (r *MCPRuntime) dispatch(ctx context.Context, server *model.MCPServer, req jsonRPCRequest, creds MCPCallCredentials) (any, *jsonRPCError) {
+	switch req.Method {
+	case "initialize":
+		return r.initialize(server, req.Params), nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		return r.listTools(ctx, server.ID)
+	case "tools/call":
+		return r.callTool(ctx, server, req.Params, creds)
+	default:
+		return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+	}
+}
+
+func (r *MCPRuntime) initialize(server *model.MCPServer, params json.RawMessage) map[string]any {
+	version := mcpProtocolLatest
+	var body struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &body)
+	}
+	if body.ProtocolVersion == mcpProtocolPrev || body.ProtocolVersion == mcpProtocolLatest {
+		version = body.ProtocolVersion
+	}
+	return map[string]any{
+		"protocolVersion": version,
+		"capabilities":    map[string]any{"tools": map[string]any{}},
+		"serverInfo":      map[string]any{"name": server.Name, "version": mcpRuntimeVersion},
+	}
+}
+
+func (r *MCPRuntime) listTools(ctx context.Context, serverID string) (any, *jsonRPCError) {
+	tools, err := r.mcp.store.ListEnabledTools(ctx, serverID)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
+	}
+	out := make([]map[string]any, 0, len(tools))
+	for _, tool := range tools {
+		schema := map[string]any{"type": "object", "properties": map[string]any{}}
+		if len(tool.InputSchema) > 0 {
+			_ = json.Unmarshal(tool.InputSchema, &schema)
+		}
+		out = append(out, map[string]any{
+			"name":        tool.Name,
+			"description": tool.Description,
+			"inputSchema": schema,
+		})
+	}
+	return map[string]any{"tools": out}, nil
+}
+
+func (r *MCPRuntime) callTool(ctx context.Context, server *model.MCPServer, params json.RawMessage, creds MCPCallCredentials) (any, *jsonRPCError) {
+	var body mcpCallParams
+	if len(params) > 0 {
+		if err := json.Unmarshal(params, &body); err != nil {
+			return nil, &jsonRPCError{Code: -32602, Message: "invalid tools/call params"}
+		}
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		return nil, &jsonRPCError{Code: -32602, Message: "tool name is required"}
+	}
+	tool, err := r.mcp.store.GetToolByName(ctx, server.ID, body.Name)
+	if err != nil {
+		if err == repository.ErrNotFound {
+			return toolError("tool not found"), nil
+		}
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to load tool"}
+	}
+	if !tool.Enabled {
+		return toolError("tool is disabled"), nil
+	}
+	if body.Arguments == nil {
+		body.Arguments = map[string]any{}
+	}
+	mapped, err := mapToolRequest(tool, body.Arguments)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
+	if err := r.authorizeMappedPath(ctx, server, tool, mapped.Path); err != nil {
+		return toolError(err.Error()), nil
+	}
+	text, isError := r.invoke(ctx, tool, mapped, creds)
+	return mcpToolCallResult{Content: []mcpContent{{Type: "text", Text: text}}, IsError: isError}, nil
+}
+
+func (r *MCPRuntime) authorizeMappedPath(ctx context.Context, server *model.MCPServer, tool *model.MCPTool, path string) error {
+	if err := validateToolPath(path); err != nil {
+		return err
+	}
+	if tool.RouteID != "" {
+		rt, err := r.mcp.routes.GetByID(ctx, tool.RouteID)
+		if err != nil {
+			return err
+		}
+		if rt.TenantID != server.TenantID || rt.Environment != server.Env {
+			return fmt.Errorf("%w: route is outside this MCP server", ErrForbidden)
+		}
+		paths, err := decodeList(rt.Paths)
+		if err != nil {
+			return err
+		}
+		for _, candidate := range paths {
+			if pathMatches(candidate, path) {
+				return nil
+			}
+		}
+		return fmt.Errorf("%w: resolved path does not match the bound route", ErrForbidden)
+	}
+	routes, err := r.mcp.routes.List(ctx, server.TenantID, server.Env)
+	if err != nil {
+		return err
+	}
+	for _, rt := range routes {
+		paths, err := decodeList(rt.Paths)
+		if err != nil {
+			return err
+		}
+		for _, candidate := range paths {
+			if pathMatches(candidate, path) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%w: resolved path does not match a tenant route", ErrForbidden)
+}
+
+func (r *MCPRuntime) invoke(ctx context.Context, tool *model.MCPTool, mapped mappedRequest, creds MCPCallCredentials) (string, bool) {
+	target, err := proxyTarget(r.proxy, mapped.Path, mapped.Query.Encode())
+	if err != nil {
+		return err.Error(), true
+	}
+	if err := validateProxyURL(ctx, target, defaultLookup); err != nil {
+		return err.Error(), true
+	}
+	var reader io.Reader
+	if tool.HTTPMethod != http.MethodGet && tool.HTTPMethod != http.MethodDelete && len(mapped.Body) > 0 {
+		raw, err := json.Marshal(mapped.Body)
+		if err != nil {
+			return err.Error(), true
+		}
+		if len(raw) > mcpCallBodyLimit {
+			return "request body is too large", true
+		}
+		reader = bytes.NewReader(raw)
+	}
+	timeout := time.Duration(tool.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(callCtx, tool.HTTPMethod, target.String(), reader)
+	if err != nil {
+		return err.Error(), true
+	}
+	if reader != nil {
+		httpReq.Header.Set("Content-Type", "application/json")
+	}
+	for key, value := range mapped.Headers {
+		if allowedDebugHeader(key) {
+			httpReq.Header.Set(key, value)
+		}
+	}
+	if creds.APIKey != "" && httpReq.Header.Get("apikey") == "" {
+		httpReq.Header.Set("apikey", creds.APIKey)
+	}
+	if creds.Authorization != "" && httpReq.Header.Get("Authorization") == "" {
+		httpReq.Header.Set("Authorization", creds.Authorization)
+	}
+	client := *r.client
+	client.Timeout = timeout
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return err.Error(), true
+	}
+	defer resp.Body.Close()
+	preview, truncated, err := readPreviewLimit(resp.Body, mcpCallBodyLimit)
+	if err != nil {
+		return err.Error(), true
+	}
+	if truncated {
+		preview += "\n[truncated]"
+	}
+	text := fmt.Sprintf("HTTP %d\n%s", resp.StatusCode, preview)
+	return text, resp.StatusCode < 200 || resp.StatusCode >= 300
+}
+
+func mapToolRequest(tool *model.MCPTool, args map[string]any) (mappedRequest, error) {
+	out := mappedRequest{Query: url.Values{}, Headers: map[string]string{}, Body: map[string]any{}}
+	mapping := map[string]paramTarget{}
+	if len(tool.ParamMapping) > 0 && string(tool.ParamMapping) != "{}" && string(tool.ParamMapping) != "null" {
+		if err := json.Unmarshal(tool.ParamMapping, &mapping); err != nil {
+			return out, fmt.Errorf("%w: param_mapping must be a JSON object", ErrInvalid)
+		}
+	}
+	path := tool.PathTemplate
+	used := map[string]bool{}
+	for _, match := range pathParamPattern.FindAllStringSubmatch(tool.PathTemplate, -1) {
+		name := match[1]
+		value, ok := args[name]
+		if !ok {
+			return out, fmt.Errorf("%w: missing path parameter %s", ErrInvalid, name)
+		}
+		escaped := url.PathEscape(fmt.Sprint(value))
+		if escaped == "" || strings.Contains(escaped, "..") {
+			return out, fmt.Errorf("%w: path parameter %s is not allowed", ErrInvalid, name)
+		}
+		path = strings.ReplaceAll(path, "{"+name+"}", escaped)
+		used[name] = true
+	}
+	if err := validateToolPath(path); err != nil {
+		return out, err
+	}
+	out.Path = path
+	for key, value := range args {
+		target, mappedExplicitly := mapping[key]
+		if !mappedExplicitly {
+			if used[key] {
+				continue
+			}
+			target = defaultParamTarget(tool.HTTPMethod, key)
+		}
+		if err := applyMappedValue(&out, target, value); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+type paramTarget struct {
+	In   string `json:"in"`
+	Name string `json:"name"`
+}
+
+func defaultParamTarget(method, key string) paramTarget {
+	if method == http.MethodGet || method == http.MethodDelete {
+		return paramTarget{In: "query", Name: key}
+	}
+	return paramTarget{In: "body", Name: key}
+}
+
+func applyMappedValue(out *mappedRequest, target paramTarget, value any) error {
+	name := strings.TrimSpace(target.Name)
+	in := strings.ToLower(strings.TrimSpace(target.In))
+	if name == "" {
+		return fmt.Errorf("%w: param mapping name is required", ErrInvalid)
+	}
+	switch in {
+	case "path":
+		return nil
+	case "query":
+		out.Query.Set(name, fmt.Sprint(value))
+	case "header":
+		if !allowedDebugHeader(name) {
+			return fmt.Errorf("%w: header %s is not allowed", ErrInvalid, name)
+		}
+		out.Headers[name] = fmt.Sprint(value)
+	case "body", "":
+		out.Body[name] = value
+	default:
+		return fmt.Errorf("%w: param mapping must use path, query, header, or body", ErrInvalid)
+	}
+	return nil
+}
+
+func toolError(message string) mcpToolCallResult {
+	return mcpToolCallResult{Content: []mcpContent{{Type: "text", Text: message}}, IsError: true}
+}
+
+func decodeArguments(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return map[string]any{}
+	}
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil || args == nil {
+		return map[string]any{}
+	}
+	return args
+}
+
+func jsonUnmarshalObject(raw []byte, dest *map[string]any) error {
+	if err := json.Unmarshal(raw, dest); err != nil {
+		return err
+	}
+	if *dest == nil {
+		*dest = map[string]any{}
+	}
+	return nil
+}
+
+func readPreviewLimit(body io.Reader, limit int) (string, bool, error) {
+	limited := io.LimitReader(body, int64(limit)+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return "", false, err
+	}
+	if len(raw) > limit {
+		return string(raw[:limit]), true, nil
+	}
+	return string(raw), false, nil
+}
