@@ -1,4 +1,4 @@
-import { Table, Tag, Typography } from 'antd'
+import { Table, Tag, Tooltip, Typography } from 'antd'
 
 const { Text } = Typography
 
@@ -19,6 +19,16 @@ function showValue(value) {
   }
 }
 
+function DiffValue({ value, secondary = false }) {
+  const text = showValue(value)
+  if (!text) return <Text type="secondary">空</Text>
+  return (
+    <Tooltip title={text}>
+      <Text type={secondary ? 'secondary' : undefined} className="diff-value">{text}</Text>
+    </Tooltip>
+  )
+}
+
 function rowsOf(diff, key) {
   return (diff?.[key] || []).map((item, index) => ({ ...item, key: `${key}-${index}` }))
 }
@@ -27,7 +37,7 @@ export default function DiffView({ diff }) {
   if (!diff) return null
   const columns = [
     { title: '类型', dataIndex: 'kind', width: 110 },
-    { title: '名称', dataIndex: 'name' },
+    { title: '名称', dataIndex: 'name', render: (value) => <DiffValue value={value} /> },
     { title: '说明', dataIndex: 'reason', render: (value) => value || '-' },
     {
       title: '字段',
@@ -36,9 +46,9 @@ export default function DiffView({ diff }) {
         <div key={field.field}>
           <Text code>{field.field}</Text>
           {' '}
-          <Text type="secondary">{showValue(field.before)}</Text>
+          <DiffValue value={field.before} secondary />
           {' → '}
-          <Text>{showValue(field.after)}</Text>
+          <DiffValue value={field.after} />
         </div>
       )),
     },
@@ -51,7 +61,7 @@ export default function DiffView({ diff }) {
         return (
           <div key={section.key} style={{ marginBottom: 16 }}>
             <Tag color={section.color}>{section.title} {data.length}</Tag>
-            <Table size="small" pagination={false} columns={columns} dataSource={data} />
+            <Table size="small" pagination={false} columns={columns} dataSource={data} scroll={{ x: 720 }} />
           </div>
         )
       })}

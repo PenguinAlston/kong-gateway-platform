@@ -25,7 +25,18 @@ function PrivateRoute({ children }) {
 
 export default function App() {
   return (
-    <ConfigProvider locale={zhCN} theme={{ token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        token: {
+          colorPrimary: '#1677ff',
+          borderRadius: 6,
+          colorTextSecondary: '#595959',
+          colorTextTertiary: '#595959',
+        },
+      }}
+      form={{ validateMessages: { required: '请填写${label}' } }}
+    >
       <Routes>
         <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/" element={<PrivateRoute><ConsoleProvider><Layout /></ConsoleProvider></PrivateRoute>}>

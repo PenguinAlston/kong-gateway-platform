@@ -194,8 +194,8 @@ export default function PluginFields() {
       <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
       <Form.Item name="advanced" label="高级 JSON 模式" valuePropName="checked"><Switch /></Form.Item>
       {advanced ? (
-        <Form.Item name="config_text" label="配置 JSON" rules={[{ validator: validateJSON }]}>
-          <Input.TextArea rows={8} />
+        <Form.Item name="config_text" label="配置 JSON" validateTrigger="onBlur" rules={[{ validator: validateJSON }]}>
+          <Input.TextArea rows={8} spellCheck={false} />
         </Form.Item>
       ) : (
         <StructuredFields pluginName={pluginName} />

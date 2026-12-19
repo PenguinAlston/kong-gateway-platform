@@ -1,28 +1,44 @@
-import { useState } from 'react'
-import { Alert, Button, Form, Modal, Radio, Select, Space, Table, Tag, Tooltip, message } from 'antd'
+import { useMemo, useState } from 'react'
+import { Alert, Button, Form, Modal, Radio, Select, Table, Tag, Tooltip, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import LiveSyncNotice from '../components/LiveSyncNotice'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
+import PageHeader from '../components/PageHeader'
+import ListSearch from '../components/ListSearch'
+import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import EllipsisText from '../components/EllipsisText'
+import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { isSystemPlugin, routeName, serviceName } from '../utils/format'
+import { matchesQuery } from '../utils/search'
+import { confirmDiscard } from '../utils/unsaved'
 
 export default function PluginsPage() {
   const [list, setList] = useState([])
   const [svcList, setSvcList] = useState([])
   const [routeList, setRouteList] = useState([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [query, setQuery] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
   const target = Form.useWatch('target', form)
+  const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
+    setError('')
     Promise.all([
       plugins.list(environment || undefined),
       services.list(environment || undefined),
@@ -35,15 +51,28 @@ export default function PluginsPage() {
         setRouteList(routeRows || [])
       })
       .catch((err) => {
-        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+        if (!isCancelled()) setError(errorMessage(err, '加载失败'))
       })
       .finally(() => {
         if (!isCancelled()) setLoading(false)
       })
   }
-  useConsoleLoad(load)
+  useConsoleLoad(load, [reloadKey])
+
+  const filtered = useMemo(
+    () => list.filter((row) => matchesQuery([
+      row.name,
+      row.plugin_name,
+      serviceName(svcList, row.service_id),
+      row.route_id ? routeName(routeList, row.route_id) : '',
+      row.id,
+    ], debouncedQuery)),
+    [list, svcList, routeList, debouncedQuery],
+  )
 
   const onSave = async (values) => {
+    if (saving) return
+    setSaving(true)
     try {
       const config = configFromValues(values)
       const body = {
@@ -67,10 +96,13 @@ export default function PluginsPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '保存失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
   const onDelete = async () => {
+    setConfirming(true)
     try {
       await plugins.remove(pending.id)
       message.success('已删除')
@@ -78,48 +110,79 @@ export default function PluginsPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '删除失败'))
+    } finally {
+      setConfirming(false)
     }
+  }
+
+  const openCreate = () => {
+    setEditing(null)
+    setOpen(true)
   }
 
   return (
     <div>
+      <PageHeader title="插件" description="把认证、限流和转换插件挂到服务或路由。保存后立即同步到 Kong。" />
       <LiveSyncNotice resource="插件" />
-      <Space style={{ marginBottom: 16 }}>
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true) }}>启用插件</Button>}
-      </Space>
+      {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <div className="page-toolbar">
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}
+        <ListSearch value={query} onChange={setQuery} placeholder="搜索插件、服务或路由" />
+      </div>
       <Table
         rowKey="id"
         loading={loading}
-        dataSource={list}
+        dataSource={filtered}
         size="middle"
+        scroll={{ x: 1080 }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              filtered={Boolean(debouncedQuery)}
+              onReset={() => setQuery('')}
+              onCreate={canWrite ? openCreate : undefined}
+              createLabel="启用插件"
+              description={debouncedQuery ? undefined : '还没有插件'}
+            />
+          ),
+        }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => (
-            <Space>
-              {value}
-              {isSystemPlugin(row) && <Tag color="gold">系统托管</Tag>}
-            </Space>
+            <span>
+              <EllipsisText value={value} maxWidth={160} />
+              {isSystemPlugin(row) && <Tag color="gold" style={{ marginInlineStart: 8 }}>系统托管</Tag>}
+            </span>
           ) },
           { title: '插件', dataIndex: 'plugin_name', render: (value) => <Tag>{value}</Tag> },
-          { title: '服务', dataIndex: 'service_id', render: (value) => serviceName(svcList, value) },
-          { title: '路由', dataIndex: 'route_id', render: (value) => value ? routeName(routeList, value) : '-' },
+          { title: '服务', dataIndex: 'service_id', render: (value) => <EllipsisText value={serviceName(svcList, value)} maxWidth={150} /> },
+          { title: '路由', dataIndex: 'route_id', render: (value) => value ? <EllipsisText value={routeName(routeList, value)} maxWidth={150} /> : '-' },
           { title: '环境', dataIndex: 'environment', width: 100 },
           { title: '启用', dataIndex: 'enabled', width: 80, render: (value) => <Tag color={value ? 'green' : 'default'}>{value ? '是' : '否'}</Tag> },
-          { title: '操作', width: 160, render: (_, row) => canWrite ? (
-            <Space>
-              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
+          { title: '操作', width: 188, render: (_, row) => canWrite ? (
+            <TableRowActions>
+              <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
               {isSystemPlugin(row) ? (
-                <Tooltip title="系统托管插件由配额或凭证自动维护"><Button type="link" size="small" disabled>删除</Button></Tooltip>
+                <Tooltip title="系统托管插件由配额或凭证自动维护"><Button type="link" disabled className="danger-action">删除</Button></Tooltip>
               ) : (
-                <Button type="link" danger size="small" onClick={() => setPending(row)}>删除</Button>
+                <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button>
               )}
-            </Space>
+            </TableRowActions>
           ) : null },
         ]}
       />
-      <Modal title={editing ? '编辑插件' : '启用插件'} open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose width={720}>
+      <Modal
+        title={editing ? '编辑插件' : '启用插件'}
+        open={open}
+        onCancel={() => confirmDiscard(form, () => setOpen(false))}
+        onOk={() => form.submit()}
+        confirmLoading={saving}
+        destroyOnClose
+        width={720}
+      >
         <Form
           form={form}
           layout="vertical"
+          validateTrigger="onBlur"
           onFinish={onSave}
           initialValues={editing ? valuesFromPlugin(editing) : { enabled: true, advanced: false, environment, target: 'service', policy: 'local', limit_by: 'consumer', key_names: 'apikey', key_claim_name: 'iss' }}
         >
@@ -131,12 +194,12 @@ export default function PluginsPage() {
             </Form.Item>
           )}
           {(!editing && target !== 'route') || (editing && !editing.route_id) ? (
-            <Form.Item name="service_id" label="服务" rules={[{ required: !editing || !editing.route_id }]}>
+            <Form.Item name="service_id" label="服务" rules={[{ required: !editing || !editing.route_id, message: '请选择服务' }]}>
               <Select showSearch optionFilterProp="label" options={svcList.map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))} />
             </Form.Item>
           ) : null}
           {(!editing && target === 'route') || (editing && editing.route_id) ? (
-            <Form.Item name="route_id" label="路由" rules={[{ required: true }]}>
+            <Form.Item name="route_id" label="路由" rules={[{ required: true, message: '请选择路由' }]}>
               <Select showSearch optionFilterProp="label" options={routeList.map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))} />
             </Form.Item>
           ) : null}
@@ -147,6 +210,7 @@ export default function PluginsPage() {
         title="删除插件"
         environment={pending?.environment}
         confirmName={pending?.name}
+        confirmLoading={confirming}
         description="删除后 Kong 上的插件会立即移除。"
         onCancel={() => setPending(null)}
         onConfirm={onDelete}

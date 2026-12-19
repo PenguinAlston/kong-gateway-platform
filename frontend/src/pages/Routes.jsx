@@ -1,12 +1,21 @@
-import { useState } from 'react'
-import { Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from 'antd'
+import { useMemo, useState } from 'react'
+import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import LiveSyncNotice from '../components/LiveSyncNotice'
+import PageHeader from '../components/PageHeader'
+import ListSearch from '../components/ListSearch'
+import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import EllipsisText from '../components/EllipsisText'
+import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS, parseList, serviceName } from '../utils/format'
+import { matchesQuery } from '../utils/search'
+import { confirmDiscard } from '../utils/unsaved'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -14,14 +23,21 @@ export default function RoutesPage() {
   const [list, setList] = useState([])
   const [svcList, setSvcList] = useState([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [query, setQuery] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
+  const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
+    setError('')
     Promise.all([routes.list(environment || undefined), services.list(environment || undefined)])
       .then(([routeRows, serviceRows]) => {
         if (isCancelled()) return
@@ -29,13 +45,24 @@ export default function RoutesPage() {
         setSvcList(serviceRows || [])
       })
       .catch((err) => {
-        if (!isCancelled()) message.error(errorMessage(err, '加载失败'))
+        if (!isCancelled()) setError(errorMessage(err, '加载失败'))
       })
       .finally(() => {
         if (!isCancelled()) setLoading(false)
       })
   }
-  useConsoleLoad(load)
+  useConsoleLoad(load, [reloadKey])
+
+  const filtered = useMemo(
+    () => list.filter((row) => matchesQuery([
+      row.name,
+      serviceName(svcList, row.service_id),
+      parseList(row.paths).join(' '),
+      parseList(row.methods).join(' '),
+      row.id,
+    ], debouncedQuery)),
+    [list, svcList, debouncedQuery],
+  )
 
   const payload = (values) => ({
     ...values,
@@ -45,6 +72,8 @@ export default function RoutesPage() {
   })
 
   const onSave = async (values) => {
+    if (saving) return
+    setSaving(true)
     try {
       const body = payload(values)
       if (editing) await routes.update(editing.id, body)
@@ -54,10 +83,13 @@ export default function RoutesPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '保存失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
   const onDelete = async () => {
+    setConfirming(true)
     try {
       await routes.remove(pending.id)
       message.success('已删除')
@@ -65,6 +97,8 @@ export default function RoutesPage() {
       load()
     } catch (err) {
       message.error(errorMessage(err, '删除失败'))
+    } finally {
+      setConfirming(false)
     }
   }
 
@@ -74,41 +108,69 @@ export default function RoutesPage() {
     methods: parseList(editing.methods),
   } : { environment, strip_path: true }
 
+  const openCreate = () => {
+    setEditing(null)
+    setOpen(true)
+  }
+
   return (
     <div>
+      <PageHeader title="全部路由" description="按路径和方法把流量转到对应服务。保存后立即同步到 Kong。" />
       <LiveSyncNotice resource="路由" />
-      <Space style={{ marginBottom: 16 }}>
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true) }}>新建路由</Button>}
-      </Space>
+      {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <div className="page-toolbar">
+        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}
+        <ListSearch value={query} onChange={setQuery} placeholder="搜索路由、服务或路径" />
+      </div>
       <Table
         rowKey="id"
         loading={loading}
-        dataSource={list}
+        dataSource={filtered}
         size="middle"
+        scroll={{ x: 1080 }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              filtered={Boolean(debouncedQuery)}
+              onReset={() => setQuery('')}
+              onCreate={canWrite ? openCreate : undefined}
+              createLabel="新建路由"
+              description={debouncedQuery ? undefined : '还没有路由'}
+            />
+          ),
+        }}
         columns={[
-          { title: '名称', dataIndex: 'name' },
+          { title: '名称', dataIndex: 'name', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
           { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <Tag color={value === 'prod' ? 'red' : 'blue'}>{value}</Tag> },
-          { title: '服务', dataIndex: 'service_id', render: (value) => serviceName(svcList, value) },
-          { title: '路径', dataIndex: 'paths', render: (value) => parseList(value).map((item) => <Tag key={item}>{item}</Tag>) },
+          { title: '服务', dataIndex: 'service_id', render: (value) => <EllipsisText value={serviceName(svcList, value)} maxWidth={160} /> },
+          { title: '路径', dataIndex: 'paths', render: (value) => parseList(value).map((item) => <Tag key={item}><EllipsisText value={item} maxWidth={160} /></Tag>) },
           { title: '方法', dataIndex: 'methods', render: (value) => {
             const items = parseList(value)
             return items.length ? items.map((item) => <Tag key={item} color="geekblue">{item}</Tag>) : <Tag>全部</Tag>
           } },
           { title: 'strip_path', dataIndex: 'strip_path', width: 110, render: (value) => <Tag>{value ? '是' : '否'}</Tag> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '操作', width: 160, render: (_, row) => canWrite ? (
-            <Space>
-              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
-              <Button type="link" danger size="small" onClick={() => setPending(row)}>删除</Button>
-            </Space>
+          { title: '操作', width: 188, render: (_, row) => canWrite ? (
+            <TableRowActions>
+              <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
+              <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button>
+            </TableRowActions>
           ) : null },
         ]}
       />
-      <Modal title={editing ? '编辑路由' : '新建路由'} open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose width={680}>
-        <Form form={form} layout="vertical" onFinish={onSave} initialValues={formValues}>
-          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+      <Modal
+        title={editing ? '编辑路由' : '新建路由'}
+        open={open}
+        onCancel={() => confirmDiscard(form, () => setOpen(false))}
+        onOk={() => form.submit()}
+        confirmLoading={saving}
+        destroyOnClose
+        width={680}
+      >
+        <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave} initialValues={formValues}>
+          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入路由名称' }]}><Input /></Form.Item>
           <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
-          <Form.Item name="service_id" label="所属服务" rules={[{ required: true }]}>
+          <Form.Item name="service_id" label="所属服务" rules={[{ required: true, message: '请选择所属服务' }]}>
             <Select
               showSearch
               optionFilterProp="label"
@@ -117,7 +179,7 @@ export default function RoutesPage() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="paths" label="路径（每行一个）" rules={[{ required: true }]}>
+          <Form.Item name="paths" label="路径（每行一个）" rules={[{ required: true, message: '请输入至少一条路径' }]}>
             <Input.TextArea rows={4} placeholder="/api/users" />
           </Form.Item>
           <Form.Item name="methods" label="方法">
@@ -131,6 +193,7 @@ export default function RoutesPage() {
         title="删除路由"
         environment={pending?.environment}
         confirmName={pending?.name}
+        confirmLoading={confirming}
         description="删除后 Kong 上的对应路由会立即移除。"
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
