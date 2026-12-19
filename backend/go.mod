@@ -1,6 +1,6 @@
 module github.com/PenguinAlston/kong-gateway-platform/backend
 
-go 1.23
+go 1.27.5
 
 require (
 	github.com/gin-gonic/gin v1.9.1

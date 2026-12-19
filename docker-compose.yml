@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: kong
       POSTGRES_PASSWORD: kong
@@ -16,7 +16,7 @@ services:
       retries: 12
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.12.2-alpine
     ports:
       - "6379:6379"
     healthcheck:
@@ -26,7 +26,7 @@ services:
       retries: 12
 
   kong-db:
-    image: postgres:16-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_USER: kong
       POSTGRES_PASSWORD: kong
@@ -39,11 +39,38 @@ services:
       timeout: 5s
       retries: 12
 
-  kong:
-    image: kong:3.9
+  kong-migrations:
+    image: kong:3.9.5
+    restart: "no"
     depends_on:
       kong-db:
         condition: service_healthy
+    environment:
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: kong-db
+      KONG_PG_PORT: "5432"
+      KONG_PG_USER: kong
+      KONG_PG_PASSWORD: kong
+      KONG_PG_DATABASE: kong
+      KONG_PG_SSL: "off"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        # bootstrap is not idempotent; continue when the schema already exists.
+        if ! kong migrations bootstrap; then
+          kong migrations list
+        fi
+        kong migrations up
+        kong migrations finish
+
+  kong:
+    image: kong:3.9.5
+    depends_on:
+      kong-db:
+        condition: service_healthy
+      kong-migrations:
+        condition: service_completed_successfully
     environment:
       KONG_DATABASE: postgres
       KONG_PG_HOST: kong-db
