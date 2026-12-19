@@ -72,7 +72,19 @@ func (r *AlertRepo) Get(ctx context.Context, id string) (*model.AlertRule, error
 }
 
 func (r *AlertRepo) List(ctx context.Context, tenantID string) ([]model.AlertRule, error) {
-	rows, err := r.db.Pool.Query(ctx, alertSelect+` WHERE ($1 = '' OR tenant_id = $1) ORDER BY created_at DESC`, tenantID)
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, false)
+}
+
+// ListAll returns alert rules across tenants. Used by the evaluator and platform-admin listing.
+func (r *AlertRepo) ListAll(ctx context.Context) ([]model.AlertRule, error) {
+	return r.list(ctx, "", true)
+}
+
+func (r *AlertRepo) list(ctx context.Context, tenantID string, allTenants bool) ([]model.AlertRule, error) {
+	rows, err := r.db.Pool.Query(ctx, alertSelect+` WHERE ($2 OR tenant_id = $1) ORDER BY created_at DESC`, tenantID, allTenants)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +125,18 @@ func (r *AlertRepo) InsertEvent(ctx context.Context, event *model.AlertEvent) er
 }
 
 func (r *AlertRepo) ListEvents(ctx context.Context, tenantID string, limit, offset int) ([]model.AlertEvent, int, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, 0, err
+	}
+	return r.listEvents(ctx, tenantID, false, limit, offset)
+}
+
+// ListAllEvents returns alert events across tenants for platform-admin listing.
+func (r *AlertRepo) ListAllEvents(ctx context.Context, limit, offset int) ([]model.AlertEvent, int, error) {
+	return r.listEvents(ctx, "", true, limit, offset)
+}
+
+func (r *AlertRepo) listEvents(ctx context.Context, tenantID string, allTenants bool, limit, offset int) ([]model.AlertEvent, int, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -124,13 +148,13 @@ func (r *AlertRepo) ListEvents(ctx context.Context, tenantID string, limit, offs
 	}
 	var total int
 	if err := r.db.Pool.QueryRow(ctx, `
-		SELECT COUNT(*) FROM alert_events WHERE ($1 = '' OR tenant_id = $1)`, tenantID).Scan(&total); err != nil {
+		SELECT COUNT(*) FROM alert_events WHERE ($2 OR tenant_id = $1)`, tenantID, allTenants).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, alertEventSelect+`
-		WHERE ($1 = '' OR tenant_id = $1)
+		WHERE ($4 OR tenant_id = $1)
 		ORDER BY fired_at DESC
-		LIMIT $2 OFFSET $3`, tenantID, limit, offset)
+		LIMIT $2 OFFSET $3`, tenantID, limit, offset, allTenants)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -143,19 +167,31 @@ func (r *AlertRepo) ListEvents(ctx context.Context, tenantID string, limit, offs
 }
 
 func (r *AlertRepo) RecentEvents(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.AlertEvent, int, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, 0, err
+	}
+	return r.recentEvents(ctx, tenantID, false, since, limit)
+}
+
+// RecentAllEvents returns recent alert events across tenants for platform-admin dashboards.
+func (r *AlertRepo) RecentAllEvents(ctx context.Context, since time.Time, limit int) ([]model.AlertEvent, int, error) {
+	return r.recentEvents(ctx, "", true, since, limit)
+}
+
+func (r *AlertRepo) recentEvents(ctx context.Context, tenantID string, allTenants bool, since time.Time, limit int) ([]model.AlertEvent, int, error) {
 	if limit <= 0 {
 		limit = 10
 	}
 	var total int
 	if err := r.db.Pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM alert_events
-		WHERE ($1 = '' OR tenant_id = $1) AND fired_at >= $2`, tenantID, since).Scan(&total); err != nil {
+		WHERE ($3 OR tenant_id = $1) AND fired_at >= $2`, tenantID, since, allTenants).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, alertEventSelect+`
-		WHERE ($1 = '' OR tenant_id = $1) AND fired_at >= $2
+		WHERE ($4 OR tenant_id = $1) AND fired_at >= $2
 		ORDER BY fired_at DESC
-		LIMIT $3`, tenantID, since, limit)
+		LIMIT $3`, tenantID, since, limit, allTenants)
 	if err != nil {
 		return nil, 0, err
 	}

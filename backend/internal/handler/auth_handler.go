@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
@@ -90,7 +91,12 @@ func ListUsers(userRepo *repository.UserRepo) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := userRepo.List(c.Request.Context(), tenantID)
+		var list []model.User
+		if platformAdminGlobal(c) {
+			list, err = userRepo.ListAll(c.Request.Context())
+		} else {
+			list, err = userRepo.List(c.Request.Context(), tenantID)
+		}
 		if err != nil {
 			writeError(c, err)
 			return

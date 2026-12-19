@@ -17,7 +17,12 @@ func ListPlugins(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListPlugins(requestContext(c), tenantID, c.Query("environment"))
+		var list []model.Plugin
+		if platformAdminGlobal(c) {
+			list, err = s.ListAllPlugins(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.ListPlugins(requestContext(c), tenantID, c.Query("environment"))
+		}
 		if err != nil {
 			writeError(c, err)
 			return

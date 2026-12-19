@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
 
@@ -15,7 +16,12 @@ func ListConfigVersions(s *service.ConfigService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.List(requestContext(c), tenantID, c.Query("environment"))
+		var list []model.ConfigVersion
+		if platformAdminGlobal(c) {
+			list, err = s.ListAll(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.List(requestContext(c), tenantID, c.Query("environment"))
+		}
 		if err != nil {
 			writeError(c, err)
 			return

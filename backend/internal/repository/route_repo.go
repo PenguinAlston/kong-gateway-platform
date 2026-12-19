@@ -74,11 +74,23 @@ func (r *RouteRepo) GetByID(ctx context.Context, id string) (*model.Route, error
 }
 
 func (r *RouteRepo) List(ctx context.Context, tenantID, env string) ([]model.Route, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, env, false)
+}
+
+// ListAll returns routes across tenants. Callers must authorize platform-admin access first.
+func (r *RouteRepo) ListAll(ctx context.Context, env string) ([]model.Route, error) {
+	return r.list(ctx, "", env, true)
+}
+
+func (r *RouteRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.Route, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, tenant_id, service_id, name, paths, methods, status, kong_id, environment, strip_path, created_at, updated_at
 		FROM routes
-		WHERE ($1 = '' OR tenant_id = $1) AND ($2 = '' OR environment = $2)
-		ORDER BY created_at DESC`, tenantID, env)
+		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
+		ORDER BY created_at DESC`, tenantID, env, allTenants)
 	if err != nil {
 		return nil, err
 	}

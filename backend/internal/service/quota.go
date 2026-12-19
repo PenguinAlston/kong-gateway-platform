@@ -65,10 +65,8 @@ func (s *GatewayService) SetRouteRateLimit(ctx context.Context, routeID, callerT
 	if err != nil {
 		return err
 	}
-	if callerTenant != "" {
-		if err := authorize(rt.TenantID, callerTenant); err != nil {
-			return err
-		}
+	if err := authorize(rt.TenantID, callerTenant); err != nil {
+		return err
 	}
 	if second < 0 || minute < 0 {
 		return fmt.Errorf("%w: rate limits must be zero or positive", ErrInvalid)
@@ -164,7 +162,7 @@ func (s *GatewayService) ReapplyQuota(ctx context.Context, tenantID string) erro
 		return err
 	}
 	for _, route := range routes {
-		if err := s.SetRouteRateLimit(ctx, route.ID, "", tenant.QuotaQPS, 0); err != nil {
+		if err := s.SetRouteRateLimit(ctx, route.ID, tenantID, tenant.QuotaQPS, 0); err != nil {
 			return err
 		}
 	}

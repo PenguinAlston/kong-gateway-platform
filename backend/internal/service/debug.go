@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,18 +65,12 @@ func NewDebugService(proxyURL string, routes debugRoutes) (*DebugService, error)
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
-	base := *parsed
-	client := &http.Client{Timeout: 10 * time.Second}
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !sameProxy(req.URL, &base) {
-			return fmt.Errorf("%w: redirect left the kong proxy", ErrInvalid)
+	if ip := net.ParseIP(parsed.Hostname()); ip != nil {
+		if err := validateDebugIP(ip); err != nil {
+			return nil, err
 		}
-		if len(via) >= 2 {
-			return fmt.Errorf("%w: too many redirects", ErrInvalid)
-		}
-		return nil
 	}
-	return &DebugService{proxy: parsed, routes: routes, client: client}, nil
+	return &DebugService{proxy: parsed, routes: routes, client: newDebugHTTPClient(parsed, defaultLookup)}, nil
 }
 
 func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugRequest) (*DebugResult, error) {
@@ -96,6 +91,9 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	}
 	target, err := proxyTarget(s.proxy, req.Path, req.Query)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateProxyURL(ctx, target, defaultLookup); err != nil {
 		return nil, err
 	}
 	matched, err := s.match(ctx, tenantID, method, target.Path)

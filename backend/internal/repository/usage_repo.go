@@ -32,15 +32,27 @@ func (r *UsageRepo) Increment(ctx context.Context, tenantID, routeID string, fai
 }
 
 func (r *UsageRepo) Series(ctx context.Context, tenantID string, days int) ([]model.UsagePoint, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.series(ctx, tenantID, false, days)
+}
+
+// SeriesAll returns usage across tenants for platform-admin dashboards.
+func (r *UsageRepo) SeriesAll(ctx context.Context, days int) ([]model.UsagePoint, error) {
+	return r.series(ctx, "", true, days)
+}
+
+func (r *UsageRepo) series(ctx context.Context, tenantID string, allTenants bool, days int) ([]model.UsagePoint, error) {
 	if days <= 0 {
 		days = 7
 	}
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT stat_date, COALESCE(SUM(request_count), 0), COALESCE(SUM(error_count), 0), COALESCE(SUM(total_latency_ms), 0)
 		FROM usage_stats
-		WHERE ($1 = '' OR tenant_id = $1) AND stat_date >= CURRENT_DATE - $2::int
+		WHERE ($3 OR tenant_id = $1) AND stat_date >= CURRENT_DATE - $2::int
 		GROUP BY stat_date
-		ORDER BY stat_date`, tenantID, days-1)
+		ORDER BY stat_date`, tenantID, days-1, allTenants)
 	if err != nil {
 		return nil, err
 	}
@@ -75,27 +87,42 @@ func (r *UsageRepo) Series(ctx context.Context, tenantID string, days int) ([]mo
 }
 
 func (r *UsageRepo) Today(ctx context.Context, tenantID string) (requests, errors, latency int64, err error) {
+	if err = requireTenant(tenantID); err != nil {
+		return 0, 0, 0, err
+	}
 	err = r.db.Pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(request_count), 0), COALESCE(SUM(error_count), 0), COALESCE(SUM(total_latency_ms), 0)
 		FROM usage_stats
-		WHERE ($1 = '' OR tenant_id = $1) AND stat_date = CURRENT_DATE`, tenantID).Scan(&requests, &errors, &latency)
+		WHERE tenant_id = $1 AND stat_date = CURRENT_DATE`, tenantID).Scan(&requests, &errors, &latency)
 	return requests, errors, latency, err
 }
 
 func (r *UsageRepo) Counts(ctx context.Context, tenantID string) (model.DashboardCounts, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return model.DashboardCounts{}, err
+	}
+	return r.counts(ctx, tenantID, false)
+}
+
+// CountsAll returns dashboard counts across tenants for platform-admin views.
+func (r *UsageRepo) CountsAll(ctx context.Context) (model.DashboardCounts, error) {
+	return r.counts(ctx, "", true)
+}
+
+func (r *UsageRepo) counts(ctx context.Context, tenantID string, allTenants bool) (model.DashboardCounts, error) {
 	var counts model.DashboardCounts
 	queries := []struct {
 		sql  string
 		dest *int
 	}{
-		{`SELECT COUNT(*) FROM tenants WHERE ($1 = '' OR id = $1)`, &counts.TenantCount},
-		{`SELECT COUNT(*) FROM services WHERE ($1 = '' OR tenant_id = $1)`, &counts.ServiceCount},
-		{`SELECT COUNT(*) FROM routes WHERE ($1 = '' OR tenant_id = $1)`, &counts.RouteCount},
-		{`SELECT COUNT(*) FROM credentials WHERE ($1 = '' OR tenant_id = $1)`, &counts.CredentialCount},
-		{`SELECT COUNT(*) FROM plugins WHERE ($1 = '' OR tenant_id = $1)`, &counts.PluginCount},
+		{`SELECT COUNT(*) FROM tenants WHERE ($2 OR id = $1)`, &counts.TenantCount},
+		{`SELECT COUNT(*) FROM services WHERE ($2 OR tenant_id = $1)`, &counts.ServiceCount},
+		{`SELECT COUNT(*) FROM routes WHERE ($2 OR tenant_id = $1)`, &counts.RouteCount},
+		{`SELECT COUNT(*) FROM credentials WHERE ($2 OR tenant_id = $1)`, &counts.CredentialCount},
+		{`SELECT COUNT(*) FROM plugins WHERE ($2 OR tenant_id = $1)`, &counts.PluginCount},
 	}
 	for _, query := range queries {
-		if err := r.db.Pool.QueryRow(ctx, query.sql, tenantID).Scan(query.dest); err != nil {
+		if err := r.db.Pool.QueryRow(ctx, query.sql, tenantID, allTenants).Scan(query.dest); err != nil {
 			return model.DashboardCounts{}, err
 		}
 	}
@@ -103,6 +130,18 @@ func (r *UsageRepo) Counts(ctx context.Context, tenantID string) (model.Dashboar
 }
 
 func (r *UsageRepo) Breakdown(ctx context.Context, tenantID string, days int) (routes []model.UsageBreakdown, services []model.UsageBreakdown, err error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, nil, err
+	}
+	return r.breakdown(ctx, tenantID, false, days)
+}
+
+// BreakdownAll returns usage breakdowns across tenants for platform-admin dashboards.
+func (r *UsageRepo) BreakdownAll(ctx context.Context, days int) ([]model.UsageBreakdown, []model.UsageBreakdown, error) {
+	return r.breakdown(ctx, "", true, days)
+}
+
+func (r *UsageRepo) breakdown(ctx context.Context, tenantID string, allTenants bool, days int) (routes []model.UsageBreakdown, services []model.UsageBreakdown, err error) {
 	if days <= 0 {
 		days = 7
 	}
@@ -117,9 +156,9 @@ func (r *UsageRepo) Breakdown(ctx context.Context, tenantID string, days int) (r
 		FROM usage_stats u
 		LEFT JOIN routes r ON r.id = u.route_id
 		LEFT JOIN services s ON s.id = r.service_id
-		WHERE ($1 = '' OR u.tenant_id = $1) AND u.stat_date >= CURRENT_DATE - $2::int
+		WHERE ($3 OR u.tenant_id = $1) AND u.stat_date >= CURRENT_DATE - $2::int
 		GROUP BY u.route_id, r.name, r.service_id, s.name
-		ORDER BY SUM(u.request_count) DESC`, tenantID, days-1)
+		ORDER BY SUM(u.request_count) DESC`, tenantID, days-1, allTenants)
 	if err != nil {
 		return nil, nil, err
 	}

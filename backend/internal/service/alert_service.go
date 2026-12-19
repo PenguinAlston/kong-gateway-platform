@@ -18,6 +18,7 @@ type AlertStore interface {
 	Delete(ctx context.Context, id string) error
 	Get(ctx context.Context, id string) (*model.AlertRule, error)
 	List(ctx context.Context, tenantID string) ([]model.AlertRule, error)
+	ListAll(ctx context.Context) ([]model.AlertRule, error)
 }
 
 type UsageSnapshot interface {
@@ -27,7 +28,9 @@ type UsageSnapshot interface {
 type AlertEventStore interface {
 	InsertEvent(ctx context.Context, event *model.AlertEvent) error
 	ListEvents(ctx context.Context, tenantID string, limit, offset int) ([]model.AlertEvent, int, error)
+	ListAllEvents(ctx context.Context, limit, offset int) ([]model.AlertEvent, int, error)
 	RecentEvents(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.AlertEvent, int, error)
+	RecentAllEvents(ctx context.Context, since time.Time, limit int) ([]model.AlertEvent, int, error)
 	FiredSince(ctx context.Context, ruleID string, since time.Time) (bool, error)
 }
 
@@ -59,7 +62,14 @@ func (s *AlertService) SetAuditor(auditor Auditor) {
 }
 
 func (s *AlertService) List(ctx context.Context, tenantID string) ([]model.AlertRule, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	return s.repo.List(ctx, tenantID)
+}
+
+func (s *AlertService) ListAll(ctx context.Context) ([]model.AlertRule, error) {
+	return s.repo.ListAll(ctx)
 }
 
 func (s *AlertService) Create(ctx context.Context, rule *model.AlertRule) error {
@@ -127,14 +137,31 @@ func (s *AlertService) History(ctx context.Context, tenantID string, limit, offs
 	if s.events == nil {
 		return []model.AlertEvent{}, 0, nil
 	}
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, 0, err
+	}
 	return s.events.ListEvents(ctx, tenantID, limit, offset)
+}
+
+func (s *AlertService) HistoryAll(ctx context.Context, limit, offset int) ([]model.AlertEvent, int, error) {
+	if s.events == nil {
+		return []model.AlertEvent{}, 0, nil
+	}
+	return s.events.ListAllEvents(ctx, limit, offset)
 }
 
 func (s *AlertService) Summary(ctx context.Context, tenantID string) (model.AlertSummary, error) {
 	if s.events == nil {
 		return model.AlertSummary{Items: []model.AlertEvent{}}, nil
 	}
-	items, total, err := s.events.RecentEvents(ctx, tenantID, time.Now().UTC().Add(-24*time.Hour), 10)
+	var items []model.AlertEvent
+	var total int
+	var err error
+	if tenantID == "" {
+		items, total, err = s.events.RecentAllEvents(ctx, time.Now().UTC().Add(-24*time.Hour), 10)
+	} else {
+		items, total, err = s.events.RecentEvents(ctx, tenantID, time.Now().UTC().Add(-24*time.Hour), 10)
+	}
 	if err != nil {
 		return model.AlertSummary{}, err
 	}
@@ -206,7 +233,7 @@ func (s *AlertService) Evaluate(ctx context.Context, rule *model.AlertRule) (boo
 }
 
 func (s *AlertService) EvaluateAll(ctx context.Context) error {
-	rules, err := s.repo.List(ctx, "")
+	rules, err := s.repo.ListAll(ctx)
 	if err != nil {
 		return err
 	}

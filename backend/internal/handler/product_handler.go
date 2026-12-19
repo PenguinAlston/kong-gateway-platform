@@ -21,17 +21,34 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 			writeError(c, err)
 			return
 		}
-		counts, err := stats.Counts(requestContext(c), tenantID)
-		if err != nil {
-			writeError(c, err)
-			return
+		var counts model.DashboardCounts
+		var series []model.UsagePoint
+		var routeUsage, serviceUsage []model.UsageBreakdown
+		if platformAdminGlobal(c) {
+			counts, err = stats.CountsAll(requestContext(c))
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			series, err = stats.SeriesAll(requestContext(c), 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			routeUsage, serviceUsage, err = stats.BreakdownAll(requestContext(c), 7)
+		} else {
+			counts, err = stats.Counts(requestContext(c), tenantID)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			series, err = stats.Series(requestContext(c), tenantID, 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			routeUsage, serviceUsage, err = stats.Breakdown(requestContext(c), tenantID, 7)
 		}
-		series, err := stats.Series(requestContext(c), tenantID, 7)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		routeUsage, serviceUsage, err := stats.Breakdown(requestContext(c), tenantID, 7)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -42,10 +59,13 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 		if serviceUsage == nil {
 			serviceUsage = []model.UsageBreakdown{}
 		}
-		daily, err := usage.Daily(requestContext(c), tenantID, 7)
-		if err != nil {
-			writeError(c, err)
-			return
+		daily := map[string]int64{}
+		if tenantID != "" {
+			daily, err = usage.Daily(requestContext(c), tenantID, 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
 		}
 		if daily == nil {
 			daily = map[string]int64{}
@@ -140,6 +160,7 @@ func ListAudit(audit *service.AuditService) gin.HandlerFunc {
 		}
 		filter := model.AuditFilter{
 			TenantID:     tenantID,
+			AllTenants:   platformAdminGlobal(c),
 			UserID:       c.Query("user_id"),
 			Action:       c.Query("action"),
 			ResourceType: c.Query("resource_type"),
@@ -180,6 +201,7 @@ func ExportAudit(audit *service.AuditService) gin.HandlerFunc {
 		}
 		filter := model.AuditFilter{
 			TenantID:     tenantID,
+			AllTenants:   platformAdminGlobal(c),
 			UserID:       c.Query("user_id"),
 			Action:       c.Query("action"),
 			ResourceType: c.Query("resource_type"),
@@ -444,7 +466,12 @@ func ListAlerts(alerts *service.AlertService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := alerts.List(requestContext(c), tenantID)
+		var list []model.AlertRule
+		if platformAdminGlobal(c) {
+			list, err = alerts.ListAll(requestContext(c))
+		} else {
+			list, err = alerts.List(requestContext(c), tenantID)
+		}
 		if err != nil {
 			writeError(c, err)
 			return
@@ -522,7 +549,13 @@ func ListAlertEvents(alerts *service.AlertService) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		items, total, err := alerts.History(requestContext(c), tenantID, limit, offset)
+		var items []model.AlertEvent
+		var total int
+		if platformAdminGlobal(c) {
+			items, total, err = alerts.HistoryAll(requestContext(c), limit, offset)
+		} else {
+			items, total, err = alerts.History(requestContext(c), tenantID, limit, offset)
+		}
 		if err != nil {
 			writeError(c, err)
 			return

@@ -120,6 +120,12 @@ func (m *memEvents) InsertEvent(ctx context.Context, event *model.AlertEvent) er
 func (m *memEvents) ListEvents(ctx context.Context, tenantID string, limit, offset int) ([]model.AlertEvent, int, error) {
 	return m.items, len(m.items), nil
 }
+func (m *memEvents) ListAllEvents(ctx context.Context, limit, offset int) ([]model.AlertEvent, int, error) {
+	return m.items, len(m.items), nil
+}
+func (m *memEvents) RecentAllEvents(ctx context.Context, since time.Time, limit int) ([]model.AlertEvent, int, error) {
+	return m.RecentEvents(ctx, "", since, limit)
+}
 func (m *memEvents) RecentEvents(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.AlertEvent, int, error) {
 	out := make([]model.AlertEvent, 0)
 	for _, item := range m.items {

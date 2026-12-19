@@ -62,7 +62,7 @@ func TestAuthRejectsMissingIssuer(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.POST("/login", LoginRateLimit(), func(c *gin.Context) {
+	r.POST("/login", LoginRateLimit(nil), func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
 	var last int

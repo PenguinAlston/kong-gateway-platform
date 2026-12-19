@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -84,8 +85,25 @@ func rolledBack(pushErr, rollbackErr error) error {
 }
 
 func authorize(resourceTenant, callerTenant string) error {
-	if callerTenant == "" || resourceTenant == callerTenant {
+	if callerTenant != "" && resourceTenant == callerTenant {
 		return nil
 	}
 	return ErrForbidden
+}
+
+func authorizeRead(ctx context.Context, resourceTenant, callerTenant string) error {
+	if err := authorize(resourceTenant, callerTenant); err == nil {
+		return nil
+	}
+	if callerTenant == "" && ActorFrom(ctx).Role == "platform_admin" {
+		return nil
+	}
+	return ErrForbidden
+}
+
+func requireTenantID(tenantID string) error {
+	if tenantID == "" {
+		return fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	return nil
 }

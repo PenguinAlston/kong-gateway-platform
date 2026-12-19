@@ -51,6 +51,7 @@ type Config struct {
 	UsageIngestToken   string
 	UsageIngestURL     string
 	CORSAllowedOrigins []string
+	TrustedProxies     []string
 }
 
 func Load() (*Config, error) {
@@ -84,6 +85,7 @@ func Load() (*Config, error) {
 			APIKeyHeader: viper.GetString("KONG_ADMIN_API_KEY_HEADER"),
 		},
 		CORSAllowedOrigins: ParseOrigins(viper.GetString("CORS_ALLOWED_ORIGINS")),
+		TrustedProxies:     ParseCSV(viper.GetString("TRUSTED_PROXIES")),
 	}
 	if cfg.AppEnv == "" {
 		cfg.AppEnv = EnvDevelopment
@@ -199,6 +201,25 @@ func isWeakSecret(value string, known ...string) bool {
 		}
 	}
 	return false
+}
+
+// ParseCSV splits a comma-separated list and drops empty entries.
+func ParseCSV(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}
+	}
+	out := make([]string, 0)
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	return out
 }
 
 // ParseOrigins splits a comma-separated allowlist. An empty value uses local-dev defaults.

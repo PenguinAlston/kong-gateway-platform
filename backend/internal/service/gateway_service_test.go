@@ -97,11 +97,22 @@ func (m *memDB) GetByID(ctx context.Context, id string) (*model.Service, error) 
 }
 
 func (m *memDB) List(ctx context.Context, tenantID, env string) ([]model.Service, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return m.listServices(tenantID, env, false)
+}
+
+func (m *memDB) ListAll(ctx context.Context, env string) ([]model.Service, error) {
+	return m.listServices("", env, true)
+}
+
+func (m *memDB) listServices(tenantID, env string, allTenants bool) ([]model.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]model.Service, 0)
 	for _, svc := range m.services {
-		if (tenantID == "" || svc.TenantID == tenantID) && (env == "" || svc.Environment == env) {
+		if (allTenants || svc.TenantID == tenantID) && (env == "" || svc.Environment == env) {
 			out = append(out, svc)
 		}
 	}
@@ -178,11 +189,20 @@ func (a routeAdapter) GetByID(ctx context.Context, id string) (*model.Route, err
 	return nil, repository.ErrNotFound
 }
 func (a routeAdapter) List(ctx context.Context, tenantID, env string) ([]model.Route, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return a.listRoutes(tenantID, env, false)
+}
+func (a routeAdapter) ListAll(ctx context.Context, env string) ([]model.Route, error) {
+	return a.listRoutes("", env, true)
+}
+func (a routeAdapter) listRoutes(tenantID, env string, allTenants bool) ([]model.Route, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]model.Route, 0)
 	for _, rt := range a.routes {
-		if (tenantID == "" || rt.TenantID == tenantID) && (env == "" || rt.Environment == env) {
+		if (allTenants || rt.TenantID == tenantID) && (env == "" || rt.Environment == env) {
 			out = append(out, rt)
 		}
 	}
@@ -255,11 +275,20 @@ func (a pluginAdapter) GetByID(ctx context.Context, id string) (*model.Plugin, e
 	return nil, repository.ErrNotFound
 }
 func (a pluginAdapter) List(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return a.listPlugins(tenantID, env, false)
+}
+func (a pluginAdapter) ListAll(ctx context.Context, env string) ([]model.Plugin, error) {
+	return a.listPlugins("", env, true)
+}
+func (a pluginAdapter) listPlugins(tenantID, env string, allTenants bool) ([]model.Plugin, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]model.Plugin, 0)
 	for _, plugin := range a.plugins {
-		if (tenantID == "" || plugin.TenantID == tenantID) && (env == "" || plugin.Environment == env) {
+		if (allTenants || plugin.TenantID == tenantID) && (env == "" || plugin.Environment == env) {
 			out = append(out, plugin)
 		}
 	}
@@ -516,11 +545,20 @@ func (m *memConfigs) Get(ctx context.Context, id string) (*model.ConfigVersion, 
 	return nil, repository.ErrNotFound
 }
 func (m *memConfigs) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return m.list(tenantID, env, false)
+}
+func (m *memConfigs) ListAll(ctx context.Context, env string) ([]model.ConfigVersion, error) {
+	return m.list("", env, true)
+}
+func (m *memConfigs) list(tenantID, env string, allTenants bool) ([]model.ConfigVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]model.ConfigVersion, 0)
 	for _, version := range m.versions {
-		if (tenantID == "" || version.TenantID == tenantID) && (env == "" || version.Environment == env) {
+		if (allTenants || version.TenantID == tenantID) && (env == "" || version.Environment == env) {
 			out = append(out, version)
 		}
 	}

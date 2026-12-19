@@ -93,12 +93,15 @@ func main() {
 	}
 
 	r := gin.Default()
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatal("invalid TRUSTED_PROXIES: ", err)
+	}
 	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(middleware.RequestID())
 
 	api := r.Group("/api/v1")
 	{
-		api.POST("/auth/login", middleware.LoginRateLimit(), handler.Login(authService))
+		api.POST("/auth/login", middleware.LoginRateLimit(middleware.NewLoginRateLimiter(redisClient)), handler.Login(authService))
 		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, routeRepo, usageRepo, usageService))
 
 		protected := api.Group("")

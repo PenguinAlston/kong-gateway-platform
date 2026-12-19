@@ -159,18 +159,6 @@ func Auth(opts AuthOptions) gin.HandlerFunc {
 	}
 }
 
-// LoginRateLimit caps POST /auth/login attempts per client IP.
-func LoginRateLimit() gin.HandlerFunc {
-	limiter := newIPLimiter(loginRateLimit, loginRateWindow)
-	return func(c *gin.Context) {
-		if !limiter.allow(c.ClientIP()) {
-			Abort(c, http.StatusTooManyRequests, "rate_limited", "too many login attempts")
-			return
-		}
-		c.Next()
-	}
-}
-
 type ipLimiter struct {
 	mu     sync.Mutex
 	limit  int

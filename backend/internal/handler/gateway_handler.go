@@ -49,7 +49,12 @@ func ListServices(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListServices(requestContext(c), tenantID, c.Query("environment"))
+		var list []model.Service
+		if platformAdminGlobal(c) {
+			list, err = s.ListAllServices(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.ListServices(requestContext(c), tenantID, c.Query("environment"))
+		}
 		if err != nil {
 			writeError(c, err)
 			return
@@ -138,7 +143,12 @@ func ListRoutes(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.ListRoutes(requestContext(c), tenantID, c.Query("environment"))
+		var list []model.Route
+		if platformAdminGlobal(c) {
+			list, err = s.ListAllRoutes(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.ListRoutes(requestContext(c), tenantID, c.Query("environment"))
+		}
 		if err != nil {
 			writeError(c, err)
 			return

@@ -14,6 +14,7 @@ type ConfigStore interface {
 	UpdateStatus(ctx context.Context, id, status string, publishedAt *time.Time) error
 	Get(ctx context.Context, id string) (*model.ConfigVersion, error)
 	List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error)
+	ListAll(ctx context.Context, env string) ([]model.ConfigVersion, error)
 	NextVersion(ctx context.Context, tenantID, env string) (int, error)
 	DefaultClusterID(ctx context.Context) (string, error)
 }
@@ -33,11 +34,22 @@ func (s *ConfigService) SetAuditor(auditor Auditor) {
 }
 
 func (s *ConfigService) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	env, err := optionalEnv(env)
 	if err != nil {
 		return nil, err
 	}
 	return s.configs.List(ctx, tenantID, env)
+}
+
+func (s *ConfigService) ListAll(ctx context.Context, env string) ([]model.ConfigVersion, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.configs.ListAll(ctx, env)
 }
 
 func (s *ConfigService) PreviewPublish(ctx context.Context, tenantID, env string) (model.PreviewDiff, error) {
@@ -64,7 +76,7 @@ func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versi
 	if err != nil {
 		return model.PreviewDiff{}, err
 	}
-	if err := authorize(target.TenantID, callerTenant); err != nil {
+	if err := authorizeRead(ctx, target.TenantID, callerTenant); err != nil {
 		return model.PreviewDiff{}, err
 	}
 	var desired model.Snapshot
@@ -108,7 +120,7 @@ func (s *ConfigService) Get(ctx context.Context, id, callerTenant string) (*mode
 	if err != nil {
 		return nil, err
 	}
-	if err := authorize(version.TenantID, callerTenant); err != nil {
+	if err := authorizeRead(ctx, version.TenantID, callerTenant); err != nil {
 		return nil, err
 	}
 	return version, nil

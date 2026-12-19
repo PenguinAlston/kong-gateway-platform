@@ -134,6 +134,29 @@ Verified against `main` at `30a473d`. Confirmed items below were fixed in this c
 - [ ] Add Kong core primitives (`Upstreams`, `Targets`, `Certificates`, `SNIs`).
 - [ ] Document multi-tenant shared Data Plane isolation boundaries vs dedicated Data Plane deployment for strict isolation.
 
+## Architecture Review (static score 6.8/10 · verified on `main` at `b4f4635`)
+
+Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim below was checked against current code before editing.
+
+### Near-term verification
+
+- [x] **Tenant boundary — Confirmed & Fixed**: tenant-scoped `List` queries used `($1 = '' OR tenant_id = $1)`, and `authorize()` treated an empty caller tenant as allow-all. Tenant business queries now require a non-empty `tenant_id`. Platform-admin global listing uses explicit `ListAll` / `AllTenants` paths. Migration `004_tenant_integrity.sql` adds composite unique keys and tenant-matching foreign keys only when existing rows are consistent.
+- [x] **Kong resource ownership — Confirmed & Fixed**: synced services, routes, plugins, and consumers are tagged with `kgp`, `tenant:`, `env:`, `rid:`, and `rev:`. Update/delete refuse tagged resources owned by another tenant or platform object. Untagged legacy resources created by the platform remain mutable and are retagged on the next successful push.
+- [x] **Rate limiting — Confirmed & Fixed**: login limiting was process-local, and Gin trusted forwarded client IPs by default. Login now uses a Redis counter when Redis is available, with a process-local fallback. `TRUSTED_PROXIES` defaults to none, so `X-Forwarded-For` is ignored unless the immediate proxy is configured as trusted.
+- [x] **SSRF depth — Confirmed & Fixed**: debug requests were already pinned to the configured Kong proxy and rejected off-proxy redirects. Remaining gaps were proxy environment variables, DNS rebinding to link-local/metadata addresses, and missing resolved-IP checks. The debug client now disables env proxies, dials only validated resolved IPs, and rechecks redirect targets. Private and loopback Kong addresses remain allowed because the data plane runs there.
+- [x] **Audit vs publish outcome — Confirmed & Fixed**: a successful Kong sync/publish returned failure when `recordChange` failed. Audit writes after a successful mutation are now best-effort: failures are logged and the caller still sees the successful outcome.
+- [x] **Delete lifecycle — Confirmed & Fixed**: `deleting` compensation already existed, but Kong-success / DB-failure left an ambiguous retry state. Deletes now move through `deleting` → `kong_deleted` → row removal, so a retry can skip Kong after the data plane object is gone.
+
+### Roadmap only (do not implement in this change set)
+
+- [ ] Three-plane architecture write-up (control / reconciliation / data plane).
+- [ ] Desired State / Observed State / Revision / Deployment / Reconciliation model.
+- [ ] Persistent Deployment Jobs, Outbox, environment/cluster publish locks, post-publish read-back, drift detection.
+- [ ] PostgreSQL RLS evaluation.
+- [ ] Helm/Kubernetes, secret manager, backups/PITR, Redis HA, Prometheus/Grafana/OTel.
+- [ ] API Catalog, Policy Center, developer portal.
+- [ ] Split GatewayService into modules.
+
 ## Future / P2 — 暂不实现
 
 - [ ] SSO / OIDC 登录
@@ -179,4 +202,4 @@ Verified against `main` at `30a473d`. Confirmed items below were fixed in this c
 
 ---
 
-**Next action**: Security and reliability review for commit `30a473d` is addressed (Admin API bind, production secret fail-fast, JWT/API-key hardening, debug/import RBAC, Kong retry limits, health probes, and CI race tests). P2 roadmap items are recorded above. Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: Architecture review items verified on `b4f4635` are addressed for tenant isolation, Kong ownership tags, shared login rate limiting, debug SSRF depth, audit-after-success, and delete retry states. Long-term control-plane work is recorded above. Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
