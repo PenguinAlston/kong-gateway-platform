@@ -201,7 +201,7 @@ func (s *GatewayService) ServiceImpact(ctx context.Context, id, callerTenant str
 	if err != nil {
 		return model.DeleteImpact{}, err
 	}
-	if err := authorize(svc.TenantID, callerTenant); err != nil {
+	if err := authorizeRead(ctx, svc.TenantID, callerTenant); err != nil {
 		return model.DeleteImpact{}, err
 	}
 	routes, err := s.routes.ListByService(ctx, id)
@@ -222,7 +222,7 @@ func (s *GatewayService) GetService(ctx context.Context, id, callerTenant string
 	if err != nil {
 		return nil, err
 	}
-	if err := authorize(svc.TenantID, callerTenant); err != nil {
+	if err := authorizeRead(ctx, svc.TenantID, callerTenant); err != nil {
 		return nil, err
 	}
 	return svc, nil

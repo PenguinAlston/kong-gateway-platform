@@ -74,11 +74,23 @@ func (r *ServiceRepo) GetByID(ctx context.Context, id string) (*model.Service, e
 }
 
 func (r *ServiceRepo) List(ctx context.Context, tenantID, env string) ([]model.Service, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, env, false)
+}
+
+// ListAll returns services across tenants. Callers must authorize platform-admin access first.
+func (r *ServiceRepo) ListAll(ctx context.Context, env string) ([]model.Service, error) {
+	return r.list(ctx, "", env, true)
+}
+
+func (r *ServiceRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.Service, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, created_at, updated_at
 		FROM services
-		WHERE ($1 = '' OR tenant_id = $1) AND ($2 = '' OR environment = $2)
-		ORDER BY created_at DESC`, tenantID, env)
+		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
+		ORDER BY created_at DESC`, tenantID, env, allTenants)
 	if err != nil {
 		return nil, err
 	}

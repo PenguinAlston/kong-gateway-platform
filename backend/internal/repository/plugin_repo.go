@@ -78,9 +78,21 @@ func (r *PluginRepo) GetByID(ctx context.Context, id string) (*model.Plugin, err
 }
 
 func (r *PluginRepo) List(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, env, false)
+}
+
+// ListAll returns plugins across tenants. Callers must authorize platform-admin access first.
+func (r *PluginRepo) ListAll(ctx context.Context, env string) ([]model.Plugin, error) {
+	return r.list(ctx, "", env, true)
+}
+
+func (r *PluginRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.Plugin, error) {
 	rows, err := r.db.Pool.Query(ctx, pluginSelect+`
-		WHERE ($1 = '' OR tenant_id = $1) AND ($2 = '' OR environment = $2)
-		ORDER BY created_at DESC`, tenantID, env)
+		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
+		ORDER BY created_at DESC`, tenantID, env, allTenants)
 	if err != nil {
 		return nil, err
 	}

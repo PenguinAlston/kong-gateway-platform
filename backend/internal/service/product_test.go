@@ -86,7 +86,7 @@ func TestAuditRecordAndList(t *testing.T) {
 	store := &memAudit{}
 	audit := NewAuditService(store)
 	ctx := WithActor(context.Background(), Actor{UserID: "u1", Username: "ada", TenantID: "t1"})
-	if err := recordChange(ctx, audit, "service.create", "service", "s1", "t1", nil, map[string]string{"name": "api"}); err != nil {
+	if err := recordChangeStrict(ctx, audit, "service.create", "service", "s1", "t1", nil, map[string]string{"name": "api"}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := audit.List(context.Background(), model.AuditFilter{TenantID: "t1", Action: "service.create"})

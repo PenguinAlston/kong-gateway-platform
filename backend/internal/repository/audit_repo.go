@@ -40,6 +40,11 @@ func (r *AuditRepo) Create(ctx context.Context, entry *model.AuditLog) error {
 }
 
 func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model.AuditLog, error) {
+	if !filter.AllTenants {
+		if err := requireTenant(filter.TenantID); err != nil {
+			return nil, err
+		}
+	}
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 50
@@ -54,14 +59,14 @@ func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, COALESCE(tenant_id, ''), COALESCE(user_id, ''), username, action, resource_type, resource_id, before_data, after_data, ip, user_agent, created_at
 		FROM audit_logs
-		WHERE ($1 = '' OR tenant_id = $1)
+		WHERE ($9 OR tenant_id = $1)
 		  AND ($2 = '' OR user_id = $2)
 		  AND ($3 = '' OR action = $3)
 		  AND ($4 = '' OR resource_type = $4)
 		  AND ($5::timestamptz IS NULL OR created_at >= $5)
 		  AND ($6::timestamptz IS NULL OR created_at <= $6)
 		ORDER BY created_at DESC
-		LIMIT $7 OFFSET $8`, filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To, limit, offset)
+		LIMIT $7 OFFSET $8`, filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To, limit, offset, filter.AllTenants)
 	if err != nil {
 		return nil, err
 	}
@@ -84,16 +89,21 @@ func (r *AuditRepo) List(ctx context.Context, filter model.AuditFilter) ([]model
 }
 
 func (r *AuditRepo) Count(ctx context.Context, filter model.AuditFilter) (int, error) {
+	if !filter.AllTenants {
+		if err := requireTenant(filter.TenantID); err != nil {
+			return 0, err
+		}
+	}
 	var total int
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT COUNT(*)
 		FROM audit_logs
-		WHERE ($1 = '' OR tenant_id = $1)
+		WHERE ($7 OR tenant_id = $1)
 		  AND ($2 = '' OR user_id = $2)
 		  AND ($3 = '' OR action = $3)
 		  AND ($4 = '' OR resource_type = $4)
 		  AND ($5::timestamptz IS NULL OR created_at >= $5)
 		  AND ($6::timestamptz IS NULL OR created_at <= $6)`,
-		filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To).Scan(&total)
+		filter.TenantID, filter.UserID, filter.Action, filter.ResourceType, filter.From, filter.To, filter.AllTenants).Scan(&total)
 	return total, err
 }

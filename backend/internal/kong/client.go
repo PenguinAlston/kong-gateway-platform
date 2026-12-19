@@ -97,12 +97,13 @@ type Ref struct {
 }
 
 type Service struct {
-	ID       string `json:"id,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Protocol string `json:"protocol,omitempty"`
-	Host     string `json:"host,omitempty"`
-	Port     int    `json:"port,omitempty"`
-	Path     string `json:"path,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Protocol string   `json:"protocol,omitempty"`
+	Host     string   `json:"host,omitempty"`
+	Port     int      `json:"port,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
 }
 
 type Route struct {
@@ -112,6 +113,7 @@ type Route struct {
 	Methods   []string `json:"methods,omitempty"`
 	StripPath *bool    `json:"strip_path,omitempty"`
 	Service   *Ref     `json:"service,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
 }
 
 type Plugin struct {
@@ -121,12 +123,14 @@ type Plugin struct {
 	Enabled *bool          `json:"enabled,omitempty"`
 	Service *Ref           `json:"service,omitempty"`
 	Route   *Ref           `json:"route,omitempty"`
+	Tags    []string       `json:"tags,omitempty"`
 }
 
 type Consumer struct {
-	ID       string `json:"id,omitempty"`
-	Username string `json:"username,omitempty"`
-	CustomID string `json:"custom_id,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Username string   `json:"username,omitempty"`
+	CustomID string   `json:"custom_id,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
 }
 
 type KeyAuth struct {
@@ -147,6 +151,14 @@ type Status struct {
 	} `json:"database"`
 }
 
+func (c *Client) GetService(ctx context.Context, id string) (*Service, error) {
+	var out Service
+	if err := c.do(ctx, http.MethodGet, "/services/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) CreateService(ctx context.Context, body Service) (*Service, error) {
 	var out Service
 	if err := c.do(ctx, http.MethodPost, "/services", body, &out); err != nil {
@@ -165,6 +177,14 @@ func (c *Client) UpdateService(ctx context.Context, id string, body Service) (*S
 
 func (c *Client) DeleteService(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/services/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) GetRoute(ctx context.Context, id string) (*Route, error) {
+	var out Route
+	if err := c.do(ctx, http.MethodGet, "/routes/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *Client) CreateRoute(ctx context.Context, serviceID string, body Route) (*Route, error) {
@@ -188,6 +208,14 @@ func (c *Client) DeleteRoute(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/routes/"+url.PathEscape(id), nil, nil)
 }
 
+func (c *Client) GetPlugin(ctx context.Context, id string) (*Plugin, error) {
+	var out Plugin
+	if err := c.do(ctx, http.MethodGet, "/plugins/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) CreatePlugin(ctx context.Context, body Plugin) (*Plugin, error) {
 	var out Plugin
 	if err := c.do(ctx, http.MethodPost, "/plugins", body, &out); err != nil {
@@ -209,8 +237,12 @@ func (c *Client) DeletePlugin(ctx context.Context, id string) error {
 }
 
 func (c *Client) CreateConsumer(ctx context.Context, username, customID string) (*Consumer, error) {
+	return c.CreateConsumerTagged(ctx, username, customID, nil)
+}
+
+func (c *Client) CreateConsumerTagged(ctx context.Context, username, customID string, tags []string) (*Consumer, error) {
 	var out Consumer
-	body := Consumer{Username: username, CustomID: customID}
+	body := Consumer{Username: username, CustomID: customID, Tags: tags}
 	if err := c.do(ctx, http.MethodPost, "/consumers", body, &out); err != nil {
 		return nil, err
 	}

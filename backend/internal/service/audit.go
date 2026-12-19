@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"time"
 
@@ -197,6 +198,13 @@ func decodeAuditValue(raw json.RawMessage) any {
 }
 
 func recordChange(ctx context.Context, auditor Auditor, action, resourceType, resourceID, tenantID string, before, after any) error {
+	if err := recordChangeStrict(ctx, auditor, action, resourceType, resourceID, tenantID, before, after); err != nil {
+		log.Printf("audit record failed after successful %s %s %s: %v", action, resourceType, resourceID, err)
+	}
+	return nil
+}
+
+func recordChangeStrict(ctx context.Context, auditor Auditor, action, resourceType, resourceID, tenantID string, before, after any) error {
 	if auditor == nil {
 		return nil
 	}

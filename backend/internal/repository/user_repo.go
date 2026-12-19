@@ -58,11 +58,23 @@ func (r *UserRepo) Create(ctx context.Context, u *model.User) error {
 }
 
 func (r *UserRepo) List(ctx context.Context, tenantID string) ([]model.User, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, false)
+}
+
+// ListAll returns users across tenants. Callers must authorize platform-admin access first.
+func (r *UserRepo) ListAll(ctx context.Context) ([]model.User, error) {
+	return r.list(ctx, "", true)
+}
+
+func (r *UserRepo) list(ctx context.Context, tenantID string, allTenants bool) ([]model.User, error) {
 	rows, err := r.db.Pool.Query(ctx,
 		`SELECT id, username, role, tenant_id, status, created_at
 		 FROM users
-		 WHERE ($1 = '' OR tenant_id = $1)
-		 ORDER BY created_at DESC`, tenantID)
+		 WHERE ($2 OR tenant_id = $1)
+		 ORDER BY created_at DESC`, tenantID, allTenants)
 	if err != nil {
 		return nil, err
 	}

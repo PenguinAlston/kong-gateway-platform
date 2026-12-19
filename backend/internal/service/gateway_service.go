@@ -15,6 +15,7 @@ type ServiceStore interface {
 	Delete(ctx context.Context, id string) error
 	GetByID(ctx context.Context, id string) (*model.Service, error)
 	List(ctx context.Context, tenantID, env string) ([]model.Service, error)
+	ListAll(ctx context.Context, env string) ([]model.Service, error)
 }
 
 type RouteStore interface {
@@ -23,6 +24,7 @@ type RouteStore interface {
 	Delete(ctx context.Context, id string) error
 	GetByID(ctx context.Context, id string) (*model.Route, error)
 	List(ctx context.Context, tenantID, env string) ([]model.Route, error)
+	ListAll(ctx context.Context, env string) ([]model.Route, error)
 	ListByService(ctx context.Context, serviceID string) ([]model.Route, error)
 	Count(ctx context.Context, tenantID string) (int, error)
 }
@@ -33,6 +35,7 @@ type PluginStore interface {
 	Delete(ctx context.Context, id string) error
 	GetByID(ctx context.Context, id string) (*model.Plugin, error)
 	List(ctx context.Context, tenantID, env string) ([]model.Plugin, error)
+	ListAll(ctx context.Context, env string) ([]model.Plugin, error)
 	ListByService(ctx context.Context, serviceID string) ([]model.Plugin, error)
 	ListByRoute(ctx context.Context, routeID string) ([]model.Plugin, error)
 }
@@ -42,12 +45,15 @@ type EnvironmentReplacer interface {
 }
 
 type KongGateway interface {
+	GetService(ctx context.Context, id string) (*kong.Service, error)
 	CreateService(ctx context.Context, body kong.Service) (*kong.Service, error)
 	UpdateService(ctx context.Context, id string, body kong.Service) (*kong.Service, error)
 	DeleteService(ctx context.Context, id string) error
+	GetRoute(ctx context.Context, id string) (*kong.Route, error)
 	CreateRoute(ctx context.Context, serviceID string, body kong.Route) (*kong.Route, error)
 	UpdateRoute(ctx context.Context, id string, body kong.Route) (*kong.Route, error)
 	DeleteRoute(ctx context.Context, id string) error
+	GetPlugin(ctx context.Context, id string) (*kong.Plugin, error)
 	CreatePlugin(ctx context.Context, body kong.Plugin) (*kong.Plugin, error)
 	UpdatePlugin(ctx context.Context, id string, body kong.Plugin) (*kong.Plugin, error)
 	DeletePlugin(ctx context.Context, id string) error
@@ -96,11 +102,22 @@ func (s *GatewayService) SetUsageIngest(endpoint, token string) {
 }
 
 func (s *GatewayService) ListServices(ctx context.Context, tenantID, env string) ([]model.Service, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	env, err := optionalEnv(env)
 	if err != nil {
 		return nil, err
 	}
 	return s.services.List(ctx, tenantID, env)
+}
+
+func (s *GatewayService) ListAllServices(ctx context.Context, env string) ([]model.Service, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.services.ListAll(ctx, env)
 }
 
 func (s *GatewayService) CreateService(ctx context.Context, svc *model.Service) error {
@@ -160,11 +177,16 @@ func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant str
 	if err != nil {
 		return err
 	}
-	if err := s.markServiceTreeDeleting(ctx, prev, routes, plugins); err != nil {
-		return err
-	}
-	if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
-		return rolledBack(err, s.restoreServiceTreeStatus(ctx, prev, routes, plugins))
+	if prev.Status != statusKongDeleted {
+		if err := s.markServiceTreeDeleting(ctx, prev, routes, plugins); err != nil {
+			return err
+		}
+		if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
+			return rolledBack(err, s.restoreServiceTreeStatus(ctx, prev, routes, plugins))
+		}
+		if err := s.markServiceTreeStatus(ctx, prev, routes, plugins, statusKongDeleted); err != nil {
+			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+		}
 	}
 	if err := s.services.Delete(ctx, id); err != nil {
 		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
@@ -173,11 +195,22 @@ func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant str
 }
 
 func (s *GatewayService) ListRoutes(ctx context.Context, tenantID, env string) ([]model.Route, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	env, err := optionalEnv(env)
 	if err != nil {
 		return nil, err
 	}
 	return s.routes.List(ctx, tenantID, env)
+}
+
+func (s *GatewayService) ListAllRoutes(ctx context.Context, env string) ([]model.Route, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.routes.ListAll(ctx, env)
 }
 
 func (s *GatewayService) CreateRoute(ctx context.Context, rt *model.Route, paths, methods []string) error {
@@ -267,11 +300,16 @@ func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant strin
 	if err != nil {
 		return err
 	}
-	if err := s.markRouteDeleting(ctx, prev, plugins); err != nil {
-		return err
-	}
-	if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
-		return rolledBack(err, s.restoreRouteStatus(ctx, prev, plugins))
+	if prev.Status != statusKongDeleted {
+		if err := s.markRouteDeleting(ctx, prev, plugins); err != nil {
+			return err
+		}
+		if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
+			return rolledBack(err, s.restoreRouteStatus(ctx, prev, plugins))
+		}
+		if err := s.markRouteStatus(ctx, prev, plugins, statusKongDeleted); err != nil {
+			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+		}
 	}
 	if err := s.routes.Delete(ctx, id); err != nil {
 		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
@@ -280,11 +318,22 @@ func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant strin
 }
 
 func (s *GatewayService) ListPlugins(ctx context.Context, tenantID, env string) ([]model.Plugin, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	env, err := optionalEnv(env)
 	if err != nil {
 		return nil, err
 	}
 	return s.plugins.List(ctx, tenantID, env)
+}
+
+func (s *GatewayService) ListAllPlugins(ctx context.Context, env string) ([]model.Plugin, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.plugins.ListAll(ctx, env)
 }
 
 func (s *GatewayService) CreatePlugin(ctx context.Context, p *model.Plugin) error {
@@ -334,18 +383,30 @@ func (s *GatewayService) DeletePlugin(ctx context.Context, id, callerTenant stri
 		return err
 	}
 	previousStatus := prev.Status
-	if prev.Status != statusDeleting {
-		marked := *prev
-		marked.Status = statusDeleting
-		if err := s.plugins.Update(ctx, &marked); err != nil {
-			return err
+	if prev.Status != statusKongDeleted {
+		if prev.Status != statusDeleting {
+			marked := *prev
+			marked.Status = statusDeleting
+			if err := s.plugins.Update(ctx, &marked); err != nil {
+				return err
+			}
 		}
-	}
-	if prev.KongID != "" {
-		if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
-			restored := *prev
-			restored.Status = previousStatus
-			return rolledBack(err, s.plugins.Update(ctx, &restored))
+		if prev.KongID != "" {
+			if err := s.ensureKongPluginOwned(ctx, prev.ID, prev.TenantID, prev.KongID); err != nil {
+				restored := *prev
+				restored.Status = previousStatus
+				return rolledBack(err, s.plugins.Update(ctx, &restored))
+			}
+			if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
+				restored := *prev
+				restored.Status = previousStatus
+				return rolledBack(err, s.plugins.Update(ctx, &restored))
+			}
+		}
+		marked := *prev
+		marked.Status = statusKongDeleted
+		if err := s.plugins.Update(ctx, &marked); err != nil {
+			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
 	}
 	if err := s.plugins.Delete(ctx, id); err != nil {
@@ -399,6 +460,9 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 	keepPlugins := idsOf(len(desired.Plugins), func(i int) string { return desired.Plugins[i].KongID })
 	for _, plugin := range previous.Plugins {
 		if plugin.KongID != "" && !keepPlugins[plugin.KongID] {
+			if err := s.ensureKongPluginOwned(ctx, plugin.ID, plugin.TenantID, plugin.KongID); err != nil {
+				return err
+			}
 			if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
 				return err
 			}
@@ -406,6 +470,9 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 	}
 	for _, route := range previous.Routes {
 		if route.KongID != "" && !keepRoutes[route.KongID] {
+			if err := s.ensureKongRouteOwned(ctx, route.ID, route.TenantID, route.KongID); err != nil {
+				return err
+			}
 			if err := s.kong.DeleteRoute(ctx, route.KongID); err != nil {
 				return err
 			}
@@ -413,6 +480,9 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 	}
 	for _, svc := range previous.Services {
 		if svc.KongID != "" && !keepServices[svc.KongID] {
+			if err := s.ensureKongServiceOwned(ctx, svc.ID, svc.TenantID, svc.KongID); err != nil {
+				return err
+			}
 			if err := s.kong.DeleteService(ctx, svc.KongID); err != nil {
 				return err
 			}
@@ -428,6 +498,7 @@ func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) er
 		Host:     svc.Host,
 		Port:     svc.Port,
 		Path:     svc.Path,
+		Tags:     ownershipTags(svc.TenantID, svc.Environment, svc.ID, svc.UpdatedAt),
 	}
 	if svc.KongID == "" {
 		created, err := s.kong.CreateService(ctx, body)
@@ -443,6 +514,9 @@ func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) er
 			return err
 		}
 		return nil
+	}
+	if err := s.ensureKongServiceOwned(ctx, svc.ID, svc.TenantID, svc.KongID); err != nil {
+		return err
 	}
 	if _, err := s.kong.UpdateService(ctx, svc.KongID, body); err != nil {
 		return err
@@ -472,6 +546,7 @@ func (s *GatewayService) pushRoute(ctx context.Context, rt *model.Route) error {
 		Methods:   methods,
 		StripPath: boolPtr(rt.StripPath),
 		Service:   &kong.Ref{ID: svc.KongID},
+		Tags:      ownershipTags(rt.TenantID, rt.Environment, rt.ID, rt.UpdatedAt),
 	}
 	if rt.KongID == "" {
 		created, err := s.kong.CreateRoute(ctx, svc.KongID, body)
@@ -488,6 +563,9 @@ func (s *GatewayService) pushRoute(ctx context.Context, rt *model.Route) error {
 		}
 		return nil
 	}
+	if err := s.ensureKongRouteOwned(ctx, rt.ID, rt.TenantID, rt.KongID); err != nil {
+		return err
+	}
 	if _, err := s.kong.UpdateRoute(ctx, rt.KongID, body); err != nil {
 		return err
 	}
@@ -503,6 +581,7 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 		Name:    p.PluginName,
 		Config:  cfg,
 		Enabled: boolPtr(p.Enabled),
+		Tags:    ownershipTags(p.TenantID, p.Environment, p.ID, p.UpdatedAt),
 	}
 	if p.ServiceID != "" {
 		svc, err := s.services.GetByID(ctx, p.ServiceID)
@@ -539,6 +618,9 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 		}
 		return nil
 	}
+	if err := s.ensureKongPluginOwned(ctx, p.ID, p.TenantID, p.KongID); err != nil {
+		return err
+	}
 	if _, err := s.kong.UpdatePlugin(ctx, p.KongID, body); err != nil {
 		return err
 	}
@@ -547,11 +629,17 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 
 func (s *GatewayService) deleteServiceFromKong(ctx context.Context, svc *model.Service, routes []model.Route, plugins []model.Plugin) error {
 	if svc.KongID != "" {
+		if err := s.ensureKongServiceOwned(ctx, svc.ID, svc.TenantID, svc.KongID); err != nil {
+			return err
+		}
 		return s.kong.DeleteService(ctx, svc.KongID)
 	}
 	for _, plugin := range plugins {
 		if plugin.KongID == "" {
 			continue
+		}
+		if err := s.ensureKongPluginOwned(ctx, plugin.ID, plugin.TenantID, plugin.KongID); err != nil {
+			return err
 		}
 		if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
 			return err
@@ -560,6 +648,9 @@ func (s *GatewayService) deleteServiceFromKong(ctx context.Context, svc *model.S
 	for _, route := range routes {
 		if route.KongID == "" {
 			continue
+		}
+		if err := s.ensureKongRouteOwned(ctx, route.ID, route.TenantID, route.KongID); err != nil {
+			return err
 		}
 		if err := s.kong.DeleteRoute(ctx, route.KongID); err != nil {
 			return err
@@ -570,11 +661,17 @@ func (s *GatewayService) deleteServiceFromKong(ctx context.Context, svc *model.S
 
 func (s *GatewayService) deleteRouteFromKong(ctx context.Context, rt *model.Route, plugins []model.Plugin) error {
 	if rt.KongID != "" {
+		if err := s.ensureKongRouteOwned(ctx, rt.ID, rt.TenantID, rt.KongID); err != nil {
+			return err
+		}
 		return s.kong.DeleteRoute(ctx, rt.KongID)
 	}
 	for _, plugin := range plugins {
 		if plugin.KongID == "" {
 			continue
+		}
+		if err := s.ensureKongPluginOwned(ctx, plugin.ID, plugin.TenantID, plugin.KongID); err != nil {
+			return err
 		}
 		if err := s.kong.DeletePlugin(ctx, plugin.KongID); err != nil {
 			return err
@@ -583,7 +680,10 @@ func (s *GatewayService) deleteRouteFromKong(ctx context.Context, rt *model.Rout
 	return nil
 }
 
-const statusDeleting = "deleting"
+const (
+	statusDeleting    = "deleting"
+	statusKongDeleted = "kong_deleted"
+)
 
 func (s *GatewayService) markServiceTreeDeleting(ctx context.Context, svc *model.Service, routes []model.Route, plugins []model.Plugin) error {
 	if svc.Status != statusDeleting {
@@ -631,6 +731,45 @@ func (s *GatewayService) markRouteDeleting(ctx context.Context, rt *model.Route,
 		marked := plugins[i]
 		marked.Status = statusDeleting
 		if err := s.plugins.Update(ctx, &marked); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) markServiceTreeStatus(ctx context.Context, svc *model.Service, routes []model.Route, plugins []model.Plugin, status string) error {
+	marked := *svc
+	marked.Status = status
+	if err := s.services.Update(ctx, &marked); err != nil {
+		return err
+	}
+	for i := range routes {
+		item := routes[i]
+		item.Status = status
+		if err := s.routes.Update(ctx, &item); err != nil {
+			return err
+		}
+	}
+	for i := range plugins {
+		item := plugins[i]
+		item.Status = status
+		if err := s.plugins.Update(ctx, &item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *GatewayService) markRouteStatus(ctx context.Context, rt *model.Route, plugins []model.Plugin, status string) error {
+	marked := *rt
+	marked.Status = status
+	if err := s.routes.Update(ctx, &marked); err != nil {
+		return err
+	}
+	for i := range plugins {
+		item := plugins[i]
+		item.Status = status
+		if err := s.plugins.Update(ctx, &item); err != nil {
 			return err
 		}
 	}

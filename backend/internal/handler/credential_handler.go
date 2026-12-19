@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/service"
 )
 
@@ -16,7 +17,14 @@ func ListCredentials(s *service.CredentialService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		list, err := s.List(requestContext(c), tenantID)
+		var list []model.Credential
+		var listErr error
+		if platformAdminGlobal(c) {
+			list, listErr = s.ListAll(requestContext(c))
+		} else {
+			list, listErr = s.List(requestContext(c), tenantID)
+		}
+		err = listErr
 		if err != nil {
 			writeError(c, err)
 			return

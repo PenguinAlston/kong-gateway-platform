@@ -90,6 +90,7 @@ type ConfigVersion struct {
 
 type AuditFilter struct {
 	TenantID     string
+	AllTenants   bool
 	UserID       string
 	Action       string
 	ResourceType string

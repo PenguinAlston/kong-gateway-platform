@@ -68,11 +68,20 @@ func (m *memCredentials) GetByID(ctx context.Context, id string) (*model.Credent
 	return nil, repository.ErrNotFound
 }
 func (m *memCredentials) List(ctx context.Context, tenantID string) ([]model.Credential, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return m.list(tenantID, false)
+}
+func (m *memCredentials) ListAll(ctx context.Context) ([]model.Credential, error) {
+	return m.list("", true)
+}
+func (m *memCredentials) list(tenantID string, allTenants bool) ([]model.Credential, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]model.Credential, 0)
 	for _, item := range m.items {
-		if tenantID == "" || item.TenantID == tenantID {
+		if allTenants || item.TenantID == tenantID {
 			item.KeyHash = ""
 			out = append(out, item)
 		}

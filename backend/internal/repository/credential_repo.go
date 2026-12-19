@@ -72,9 +72,21 @@ func (r *CredentialRepo) GetByID(ctx context.Context, id string) (*model.Credent
 }
 
 func (r *CredentialRepo) List(ctx context.Context, tenantID string) ([]model.Credential, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, false)
+}
+
+// ListAll returns credentials across tenants. Callers must authorize platform-admin access first.
+func (r *CredentialRepo) ListAll(ctx context.Context) ([]model.Credential, error) {
+	return r.list(ctx, "", true)
+}
+
+func (r *CredentialRepo) list(ctx context.Context, tenantID string, allTenants bool) ([]model.Credential, error) {
 	rows, err := r.db.Pool.Query(ctx, credentialSelect+`
-		WHERE ($1 = '' OR tenant_id = $1)
-		ORDER BY created_at DESC`, tenantID)
+		WHERE ($2 OR tenant_id = $1)
+		ORDER BY created_at DESC`, tenantID, allTenants)
 	if err != nil {
 		return nil, err
 	}

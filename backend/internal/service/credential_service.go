@@ -27,12 +27,14 @@ type CredentialStore interface {
 	Delete(ctx context.Context, id string) error
 	GetByID(ctx context.Context, id string) (*model.Credential, error)
 	List(ctx context.Context, tenantID string) ([]model.Credential, error)
+	ListAll(ctx context.Context) ([]model.Credential, error)
 	ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error)
 }
 
 type CredentialKong interface {
 	GetConsumer(ctx context.Context, usernameOrID string) (*kong.Consumer, error)
 	CreateConsumer(ctx context.Context, username, customID string) (*kong.Consumer, error)
+	CreateConsumerTagged(ctx context.Context, username, customID string, tags []string) (*kong.Consumer, error)
 	DeleteConsumer(ctx context.Context, usernameOrID string) error
 	CreateKeyAuth(ctx context.Context, consumer, key string) (*kong.KeyAuth, error)
 	DeleteKeyAuth(ctx context.Context, consumer, idOrKey string) error
@@ -75,7 +77,14 @@ func (s *CredentialService) ActiveTypes(ctx context.Context, tenantID string) (m
 }
 
 func (s *CredentialService) List(ctx context.Context, tenantID string) ([]model.Credential, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	return s.repo.List(ctx, tenantID)
+}
+
+func (s *CredentialService) ListAll(ctx context.Context) ([]model.Credential, error) {
+	return s.repo.ListAll(ctx)
 }
 
 func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, createdBy string, expiresAt *time.Time) (*IssuedCredential, error) {
@@ -198,13 +207,16 @@ func (s *CredentialService) Revoke(ctx context.Context, id, callerTenant string)
 func (s *CredentialService) ensureConsumer(ctx context.Context, name, tenantID string) (*kong.Consumer, bool, error) {
 	existing, err := s.kong.GetConsumer(ctx, name)
 	if err == nil {
+		if ownErr := kongOwned(existing.Tags, tenantID, tenantID); ownErr != nil {
+			return nil, false, ownErr
+		}
 		return existing, false, nil
 	}
 	var apiErr *kong.APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
 		return nil, false, err
 	}
-	created, err := s.kong.CreateConsumer(ctx, name, tenantID)
+	created, err := s.kong.CreateConsumerTagged(ctx, name, tenantID, ownershipTags(tenantID, "consumer", tenantID, time.Now().UTC()))
 	if err != nil {
 		return nil, false, err
 	}

@@ -61,9 +61,21 @@ func (r *ConfigRepo) Get(ctx context.Context, id string) (*model.ConfigVersion, 
 }
 
 func (r *ConfigRepo) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.list(ctx, tenantID, env, false)
+}
+
+// ListAll returns config versions across tenants. Callers must authorize platform-admin access first.
+func (r *ConfigRepo) ListAll(ctx context.Context, env string) ([]model.ConfigVersion, error) {
+	return r.list(ctx, "", env, true)
+}
+
+func (r *ConfigRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.ConfigVersion, error) {
 	rows, err := r.db.Pool.Query(ctx, configSelect+`
-		WHERE ($1 = '' OR tenant_id = $1) AND ($2 = '' OR environment = $2)
-		ORDER BY created_at DESC`, tenantID, env)
+		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
+		ORDER BY created_at DESC`, tenantID, env, allTenants)
 	if err != nil {
 		return nil, err
 	}

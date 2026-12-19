@@ -45,6 +45,11 @@ func caller(c *gin.Context) (tenantID, userID string, err error) {
 	return tenantID, userID, nil
 }
 
+func platformAdminGlobal(c *gin.Context) bool {
+	tenantID, _, err := caller(c)
+	return err == nil && tenantID == "" && stringFrom(c, "role") == "platform_admin"
+}
+
 func scopedTenant(c *gin.Context, bodyTenant string) (string, error) {
 	tenantID, _, err := caller(c)
 	if err != nil {
@@ -86,6 +91,8 @@ func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		writeJSONError(c, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, repository.ErrTenantRequired):
+		writeJSONError(c, http.StatusBadRequest, "invalid", "tenant_id is required")
 	case errors.Is(err, service.ErrForbidden):
 		writeJSONError(c, http.StatusForbidden, "forbidden", "forbidden")
 	case errors.Is(err, service.ErrConflict):

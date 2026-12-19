@@ -31,6 +31,9 @@ func (s *UsageService) Incr(ctx context.Context, tenantID, routeID string) error
 }
 
 func (s *UsageService) Daily(ctx context.Context, tenantID string, days int) (map[string]int64, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
 	result := make(map[string]int64)
 	for i := 0; i < days; i++ {
 		d := time.Now().AddDate(0, 0, -i).Format("2006-01-02")
