@@ -18,6 +18,9 @@ func TestAuthPropagatesClaims(t *testing.T) {
 		"username":  "ada",
 		"role":      "tenant_admin",
 		"tenant_id": "tenant-1",
+		"iss":       DefaultJWTIssuer,
+		"aud":       DefaultJWTAudience,
+		"jti":       "token-1",
 		"exp":       time.Now().Add(time.Hour).Unix(),
 	})
 	signed, err := token.SignedString([]byte("secret"))
@@ -25,7 +28,7 @@ func TestAuthPropagatesClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := gin.New()
-	r.Use(Auth("secret"))
+	r.Use(Auth(AuthOptions{Secret: "secret"}))
 	r.GET("/protected", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"user_id":   c.GetString("user_id"),
@@ -60,7 +63,7 @@ func TestAuthRejectsUnexpectedSigningMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := gin.New()
-	r.Use(Auth("secret"))
+	r.Use(Auth(AuthOptions{Secret: "secret"}))
 	r.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
 	req.Header.Set("Authorization", "Bearer "+signed)

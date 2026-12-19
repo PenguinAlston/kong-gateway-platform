@@ -391,6 +391,8 @@ func ExportConfig(config *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+const maxImportBodyBytes = 1 << 20
+
 func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)
@@ -398,6 +400,7 @@ func ImportConfig(config *service.ConfigService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImportBodyBytes)
 		var req struct {
 			TenantID    string `json:"tenant_id"`
 			Environment string `json:"environment"`

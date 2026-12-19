@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-18
+> Last updated: 2026-12-19
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -99,6 +99,37 @@
 - [x] **均衡测试覆盖**：补齐薄弱模块（含边界条件、回滚路径、前后端联调场景）的自动化测试
 - [x] **收敛前端租户/环境切换后的状态刷新**：统一全局上下文驱动的数据刷新机制，避免各页面刷新逻辑分散
 
+## Security & Architecture Review (commit `30a473d` · 2026-12-19)
+
+Verified against `main` at `30a473d`. Confirmed items below were fixed in this change set. P2 items are recorded only.
+
+### P0 — Security
+
+- [x] **Kong Admin API host exposure**: `docker-compose.yml` published `8001:8001` on all interfaces. Bound to `127.0.0.1:8001:8001`; backend still reaches Admin on the Compose network. Production must keep 8001 unpublished and enable Kong Admin auth.
+- [x] **Production fail-fast secrets**: `config.Load()` defaulted weak `JWT_SECRET` / `ADMIN_PASSWORD` / `USAGE_INGEST_TOKEN`. Added `APP_ENV` (default `development`); `APP_ENV=production` refuses missing or known-default secrets.
+- [x] **`EnsureAdmin()` password validation**: seed path skipped the 8-character check used by `CreateUser`. Admin seed now uses the same validation.
+- [x] **API key hashing**: stored hashes were unsalted SHA-256. New credentials use server-keyed HMAC-SHA256; verification still accepts legacy SHA-256 hashes.
+- [x] **JWT hardening**: tokens now carry `iss` / `aud` / `jti`; middleware verifies issuer and audience; logout revokes `jti` in Redis; `POST /auth/login` is rate-limited.
+- [x] **Debug proxy authorization order**: `POST /debug/request` was on `protected` and sent the live Kong request before tenant route matching. Matching and writer RBAC now happen first; existing SSRF checks remain.
+- [x] **Config import write path**: `POST /config/import` sat on `protected`. Non-dry-run already called `AllowWrite`, but the route is now in `mutate`, tenant-scoped, and capped with `http.MaxBytesReader`. Dry-run therefore also requires a writer.
+- [x] **Frontend 401/logout session cleanup**: interceptor now clears `tenant_id` with `token`/`user`, and axios has a 15s timeout.
+
+### P1 — Reliability
+
+- [x] **Kong client retries**: `do()` retried POST on 429/502/503/504 and network errors, and `io.ReadAll` was unbounded. Retries are limited to idempotent methods; response bodies are capped.
+- [x] **HTTP server timeouts and non-root image**: `http.Server` now sets read/write/idle timeouts; backend runtime image uses `USER appuser`.
+- [x] **Migration startup lock**: `migrate.Apply` takes `pg_advisory_lock`. `001_init.sql` and `001_init_schema.sql` share the `001_` prefix; filenames stay unchanged because `schema_migrations.version` stores the full filename.
+- [x] **Health checks and CI baseline**: `/healthz` remains liveness; `/readyz` probes Postgres, Redis, and Kong. Go is aligned on 1.23; CI verifies modules without rewriting them and runs `go test -race ./...`.
+- [x] **`X-Request-ID` validation**: incoming IDs must be short and use a safe charset; otherwise a UUID is generated.
+
+### P2 — Product / architecture roadmap (record only)
+
+- [ ] Evolve live-save + snapshot into Draft -> Diff -> Approve/Publish -> Rollback workflow + cross-env drift detection/cleanup.
+- [ ] Upgrade imperative dual-write to DB single source of truth + async Reconciler.
+- [ ] Persist usage metrics beyond Redis 48h TTL (Postgres / Prometheus).
+- [ ] Add Kong core primitives (`Upstreams`, `Targets`, `Certificates`, `SNIs`).
+- [ ] Document multi-tenant shared Data Plane isolation boundaries vs dedicated Data Plane deployment for strict isolation.
+
 ## Future / P2 — 暂不实现
 
 - [ ] SSO / OIDC 登录
@@ -144,4 +175,4 @@
 
 ---
 
-**Next action**: Expert Code Review backlog for commit `982d26d` is addressed (CORS allowlist, Kong Admin API auth, two-phase delete compensation, tenant middleware, unified errors, snapshot vs live-save copy, tests, and centralized frontend refresh). Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: Security and reliability review for commit `30a473d` is addressed (Admin API bind, production secret fail-fast, JWT/API-key hardening, debug/import RBAC, Kong retry limits, health probes, and CI race tests). P2 roadmap items are recorded above. Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.

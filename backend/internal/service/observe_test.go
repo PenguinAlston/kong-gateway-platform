@@ -179,7 +179,17 @@ type fakeRoutes struct {
 }
 
 func (f fakeRoutes) List(ctx context.Context, tenantID, env string) ([]model.Route, error) {
-	return f.items, nil
+	out := make([]model.Route, 0, len(f.items))
+	for _, item := range f.items {
+		if tenantID != "" && item.TenantID != tenantID {
+			continue
+		}
+		if env != "" && item.Environment != env {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
@@ -192,7 +202,7 @@ func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
 	proxyHits := 0
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyHits++
-		if r.URL.Path == "/bounce" {
+		if r.URL.Path == "/users/bounce" {
 			http.Redirect(w, r, evil.URL+"/pwn", http.StatusFound)
 			return
 		}
@@ -220,7 +230,13 @@ func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
 	if _, err := debug.Send(ctx, "t1", DebugRequest{Method: "GET", Path: "//evil.example/secret"}); err == nil {
 		t.Fatal("protocol-relative path was accepted")
 	}
-	if _, err := debug.Send(ctx, "t1", DebugRequest{Method: "GET", Path: "/bounce"}); err == nil {
+	if _, err := debug.Send(ctx, "t1", DebugRequest{Method: "GET", Path: "/other"}); err == nil {
+		t.Fatal("unmatched path was accepted")
+	}
+	if proxyHits != 0 {
+		t.Fatalf("unmatched path contacted proxy %d times", proxyHits)
+	}
+	if _, err := debug.Send(ctx, "t1", DebugRequest{Method: "GET", Path: "/users/bounce"}); err == nil {
 		t.Fatal("redirect off proxy was accepted")
 	}
 	if evilHits != 0 {
@@ -244,5 +260,26 @@ func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
 	}
 	if proxyHits < 2 {
 		t.Fatalf("proxy hits = %d", proxyHits)
+	}
+}
+
+func TestDebugProxyRejectsCrossTenantPathBeforeSend(t *testing.T) {
+	proxyHits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	debug, err := NewDebugService(proxy.URL, fakeRoutes{items: []model.Route{{
+		ID: "r1", TenantID: "t1", ServiceID: "s1", Name: "users", Paths: `["/users"]`, Methods: `["GET"]`, Environment: "dev",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := debug.Send(context.Background(), "t2", DebugRequest{Method: "GET", Path: "/users/1"}); err == nil {
+		t.Fatal("cross-tenant path was accepted")
+	}
+	if proxyHits != 0 {
+		t.Fatalf("proxy hits = %d, want 0", proxyHits)
 	}
 }

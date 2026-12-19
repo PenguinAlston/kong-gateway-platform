@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -95,6 +96,24 @@ func ListUsers(userRepo *repository.UserRepo) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, list)
+	}
+}
+
+// Logout handles POST /api/v1/auth/logout and revokes the current JWT ID.
+func Logout(authService *service.AuthService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		jti := stringFrom(c, "jti")
+		expiresAt := time.Now().Add(24 * time.Hour)
+		if value, ok := c.Get("token_exp"); ok {
+			if parsed, ok := value.(time.Time); ok {
+				expiresAt = parsed
+			}
+		}
+		if err := authService.Logout(c.Request.Context(), jti, expiresAt); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "logged_out"})
 	}
 }
 

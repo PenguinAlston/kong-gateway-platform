@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log"
 	"sort"
 	"strings"
 
@@ -13,14 +14,28 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/migrations"
 )
 
+// migrationLockKey serializes schema changes across backend replicas.
+const migrationLockKey int64 = 0x4b47504d // "KGPM"
+
 // Apply runs every embedded SQL migration that has not been recorded yet.
 // Each file executes in one implicit transaction together with its schema_migrations insert.
+// schema_migrations.version stores the full filename, so 001_init.sql and
+// 001_init_schema.sql can coexist without rewriting historical records.
 func Apply(ctx context.Context, db *repository.DB) error {
 	conn, err := db.Pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire connection: %w", err)
 	}
 	defer conn.Release()
+
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationLockKey); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
+	defer func() {
+		if _, unlockErr := conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, migrationLockKey); unlockErr != nil {
+			log.Printf("release migration lock: %v", unlockErr)
+		}
+	}()
 
 	pg := conn.Conn().PgConn()
 	bootstrap := `CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -1,6 +1,9 @@
 -- Core platform tables. Idempotent: safe on an empty database.
 -- tenants, users, credentials, and audit_logs are four of the seven product tables.
 -- kong_clusters, config_versions, and usage_stats are created in 001_init_schema.sql.
+-- schema_migrations records the full filename, so this file and 001_init_schema.sql
+-- share the 001_ prefix without colliding. Do not rename either file: existing
+-- databases already store these names as applied versions.
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 

@@ -19,6 +19,7 @@ func DebugRequest(debug *service.DebugService) gin.HandlerFunc {
 			writeJSONError(c, http.StatusBadRequest, "invalid", "select a tenant before debugging")
 			return
 		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 96*1024)
 		var req service.DebugRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)

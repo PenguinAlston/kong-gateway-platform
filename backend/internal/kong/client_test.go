@@ -11,30 +11,49 @@ import (
 	"time"
 )
 
-func TestClientRetriesThenSucceeds(t *testing.T) {
+func TestClientRetriesIdempotentThenSucceeds(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s", r.Method)
+		}
 		if hits.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"message":"busy"}`))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"svc-1","name":"demo","protocol":"http","host":"example.com","port":80}`))
+		_, _ = w.Write([]byte(`{"database":{"reachable":true}}`))
 	}))
 	defer srv.Close()
 
 	client := NewClient(srv.URL)
 	client.backoff = 10 * time.Millisecond
-	created, err := client.CreateService(context.Background(), Service{Name: "demo", Host: "example.com"})
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if created.ID != "svc-1" {
-		t.Fatalf("id = %s", created.ID)
+	if err := client.Healthy(context.Background()); err != nil {
+		t.Fatalf("healthy: %v", err)
 	}
 	if hits.Load() != 2 {
 		t.Fatalf("hits = %d, want 2", hits.Load())
+	}
+}
+
+func TestClientDoesNotRetryPost(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"message":"busy"}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL)
+	client.backoff = 10 * time.Millisecond
+	_, err := client.CreateService(context.Background(), Service{Name: "demo", Host: "example.com"})
+	if err == nil {
+		t.Fatal("expected create failure")
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits = %d, want 1", hits.Load())
 	}
 }
 

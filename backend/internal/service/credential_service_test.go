@@ -118,7 +118,7 @@ func TestCreateCredentialRollsBackWhenKongFails(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	svc := NewCredentialService(store, kong.NewClient(srv.URL), nopPlugins{})
+	svc := NewCredentialService(store, kong.NewClient(srv.URL), nopPlugins{}, "test-hash-secret")
 	_, err := svc.Create(context.Background(), "tenant-1", "mobile", "api_key", "user-1", nil)
 	if err == nil {
 		t.Fatal("expected kong failure")
@@ -147,7 +147,7 @@ func TestRevokeRestoresStatusWhenKongFails(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	svc := NewCredentialService(store, kong.NewClient(srv.URL), nopPlugins{})
+	svc := NewCredentialService(store, kong.NewClient(srv.URL), nopPlugins{}, "test-hash-secret")
 	if err := svc.Revoke(context.Background(), "cred-1", "tenant-1"); err == nil {
 		t.Fatal("expected revoke failure")
 	}

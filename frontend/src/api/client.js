@@ -1,6 +1,12 @@
 import axios from 'axios'
 
-const client = axios.create({ baseURL: '/api/v1' })
+const client = axios.create({ baseURL: '/api/v1', timeout: 15000 })
+
+const clearSession = () => {
+  localStorage.removeItem('token')
+  localStorage.removeItem('user')
+  localStorage.removeItem('tenant_id')
+}
 
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
@@ -14,8 +20,7 @@ client.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
+      clearSession()
       window.location.href = '/login'
     }
     return Promise.reject(err)
@@ -35,7 +40,10 @@ export const currentUser = () => {
 export const auth = {
   login: (data) => client.post('/auth/login', data).then((r) => r.data),
   me: () => client.get('/auth/me').then((r) => r.data),
+  logout: () => client.post('/auth/logout').then((r) => r.data),
 }
+
+export { clearSession }
 
 export const dashboard = {
   get: () => client.get('/dashboard').then((r) => r.data),

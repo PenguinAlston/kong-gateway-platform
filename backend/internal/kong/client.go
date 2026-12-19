@@ -64,6 +64,8 @@ func (e *APIError) Retryable() bool {
 	}
 }
 
+const maxKongResponseBytes = 1 << 20
+
 // Client talks to Kong only through the Admin API.
 type Client struct {
 	baseURL    string
@@ -287,6 +289,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	if attempts < 1 {
 		attempts = 1
 	}
+	if !idempotentMethod(method) {
+		attempts = 1
+	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		if attempt > 0 {
@@ -307,6 +312,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if !idempotentMethod(method) {
+			return err
+		}
 		var apiErr *APIError
 		if errors.As(err, &apiErr) {
 			if apiErr.Retryable() {
@@ -316,6 +324,15 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 		}
 	}
 	return lastErr
+}
+
+func idempotentMethod(method string) bool {
+	switch strings.ToUpper(method) {
+	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte, out any) (err error) {
@@ -341,9 +358,12 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 			err = closeErr
 		}
 	}()
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxKongResponseBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(respBody) > maxKongResponseBytes {
+		return fmt.Errorf("kong response body exceeds %d bytes", maxKongResponseBytes)
 	}
 	if resp.StatusCode >= 300 {
 		if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {

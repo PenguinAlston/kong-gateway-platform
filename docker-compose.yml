@@ -61,7 +61,9 @@ services:
       KONG_LOG_LEVEL: notice
     ports:
       - "8000:8000"
-      - "8001:8001"
+      # Local-only Admin API bind. Production must not publish 8001; keep Admin
+      # on the internal network and enable Kong Admin authentication.
+      - "127.0.0.1:8001:8001"
     healthcheck:
       test: ["CMD", "kong", "health"]
       interval: 10s
@@ -79,6 +81,7 @@ services:
       kong:
         condition: service_healthy
     environment:
+      APP_ENV: development
       PORT: "8080"
       DATABASE_URL: postgres://kong:kong@postgres:5432/gateway_manager?sslmode=disable
       REDIS_URL: redis://redis:6379/0
