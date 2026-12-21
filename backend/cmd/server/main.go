@@ -159,6 +159,8 @@ func main() {
 			mutate.PUT("/services/:id", handler.UpdateService(gatewayService))
 			mutate.DELETE("/services/:id", handler.DeleteService(gatewayService))
 			mutate.POST("/routes", handler.CreateRoute(gatewayService))
+			mutate.POST("/routes/import/preview", handler.PreviewOpenAPIImport(configService))
+			mutate.POST("/routes/import", handler.ImportOpenAPI(configService))
 			mutate.PUT("/routes/:id", handler.UpdateRoute(gatewayService))
 			mutate.DELETE("/routes/:id", handler.DeleteRoute(gatewayService))
 			mutate.POST("/plugins", handler.CreatePlugin(gatewayService))
