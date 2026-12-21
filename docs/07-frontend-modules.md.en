@@ -57,6 +57,7 @@ src/
 - Route list (path, methods, bound service, enabled plugins)
 - Create/edit a route (path, methods, header matching, upstream service)
 - Route detail (plugin configuration, traffic statistics)
+- OpenAPI / Swagger import: pick a service, paste or upload a document → preview the recognized routes and select them (create / update / unchanged) → import onto the service; when the route quota is exceeded the preview turns red and the import is rejected as a whole
 
 ### 3.4 Plugin Management
 - Plugin list scoped by service or route

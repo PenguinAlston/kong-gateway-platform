@@ -67,6 +67,12 @@ The management platform's configuration center is responsible for:
 - Export: convert a version snapshot to decK YAML
 - Import: parse decK YAML and turn it into a draft
 - Batch import of multiple resources is supported
+- **OpenAPI / Swagger import**: `POST /api/v1/routes/import/preview` and `POST /api/v1/routes/import` turn the paths of a Swagger 2.0 or OpenAPI 3 document (JSON / YAML, up to 1MB) into routes of an existing service:
+  - Operations of one path are merged into a single route
+  - Paths with parameters become exact Kong regexes (`/users/{id}` → `~/users/[^/]+$`), a document root path becomes `~/?$`, everything else stays a prefix match
+  - Route names derive from "service name + path"; duplicates get `-2`, `-3` suffixes; imported routes use `strip_path=false`
+  - The preview reports per-route `create / update / unchanged` status, route quota usage, and warnings (`$ref` paths, no importable operations, overlap with an existing route path)
+  - The quota is checked before the first write; when the creates exceed the remaining quota the import is rejected as a whole, leaving no half-applied state. The import follows the same pipeline as manual route creation (Kong push, system plugins, rollback on failure) and records a `route.import_openapi` audit entry
 
 ## 8. Synchronization Strategy with Kong
 
