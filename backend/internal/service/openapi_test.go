@@ -282,7 +282,7 @@ func TestPreviewOpenAPIImportStatuses(t *testing.T) {
 func TestImportOpenAPICreatesSelectedRoutes(t *testing.T) {
 	store := seededStore(t, "t1", "s1", "petstore", "dev")
 	routes := countingRoutes{routeAdapter{store}}
-	fake := newFakeKong(t)
+	fake := newKongStub(t)
 	gw := NewGatewayService(store, routes, pluginAdapter{store}, store, fake.gateway())
 	gw.SetTenantReader(quotaTenants{quota: 50})
 	auditLog := &memAudit{}
@@ -355,7 +355,7 @@ func TestImportOpenAPIUpdatesChangedRoute(t *testing.T) {
 	if err := routes.Create(context.Background(), &existing); err != nil {
 		t.Fatal(err)
 	}
-	fake := newFakeKong(t)
+	fake := newKongStub(t)
 	// The Kong route was created by an older release that left no ownership tags.
 	fake.objects["kong-old"] = nil
 	gw := NewGatewayService(store, routes, pluginAdapter{store}, store, fake.gateway())
@@ -389,7 +389,7 @@ func TestImportOpenAPIUpdatesChangedRoute(t *testing.T) {
 func TestImportOpenAPIRejectsOverQuota(t *testing.T) {
 	store := seededStore(t, "t1", "s1", "petstore", "dev")
 	routes := countingRoutes{routeAdapter{store}}
-	fake := newFakeKong(t)
+	fake := newKongStub(t)
 	gw := NewGatewayService(store, routes, pluginAdapter{store}, store, fake.gateway())
 	gw.SetTenantReader(quotaTenants{quota: 2})
 	cfg := NewConfigService(gw, &memConfigs{})

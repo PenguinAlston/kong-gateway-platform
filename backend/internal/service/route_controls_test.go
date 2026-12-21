@@ -23,10 +23,10 @@ type kongCall struct {
 	Body   map[string]any
 }
 
-// fakeKong stands in for the Kong Admin API. It hands out fresh ids for every
+// kongStub stands in for the Kong Admin API. It hands out fresh ids for every
 // create, echoes the ownership tags of created objects on later reads, and
 // records every request so tests can assert what reached Kong.
-type fakeKong struct {
+type kongStub struct {
 	server  *httptest.Server
 	mu      sync.Mutex
 	seq     atomic.Int32
@@ -34,9 +34,9 @@ type fakeKong struct {
 	objects map[string][]string
 }
 
-func newFakeKong(t *testing.T) *fakeKong {
+func newKongStub(t *testing.T) *kongStub {
 	t.Helper()
-	fake := &fakeKong{objects: map[string][]string{}}
+	fake := &kongStub{objects: map[string][]string{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := map[string]any{}
 		if r.Body != nil {
@@ -80,12 +80,12 @@ func newFakeKong(t *testing.T) *fakeKong {
 	return fake
 }
 
-func (f *fakeKong) gateway() KongGateway {
+func (f *kongStub) gateway() KongGateway {
 	return kong.NewClient(f.server.URL)
 }
 
 // writes lists the create and update calls Kong received under a path prefix.
-func (f *fakeKong) writes(pathPrefix string) []kongCall {
+func (f *kongStub) writes(pathPrefix string) []kongCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]kongCall, 0)
@@ -112,7 +112,7 @@ func seededStore(t *testing.T, tenantID, serviceID, name, env string) *memDB {
 
 func TestCreateRouteAttachesTenantRateLimit(t *testing.T) {
 	store := seededStore(t, "t1", "s1", "api", "dev")
-	fake := newFakeKong(t)
+	fake := newKongStub(t)
 	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, fake.gateway())
 	gw.SetTenantReader(quotaTenants{quota: 50})
 
