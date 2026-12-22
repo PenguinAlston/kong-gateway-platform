@@ -68,6 +68,12 @@
 - 导出：将版本快照转为 decK YAML 格式
 - 导入：解析 decK YAML，转为草稿
 - 支持批量导入多个资源
+- **OpenAPI / Swagger 导入**：`POST /api/v1/routes/import/preview` 与 `POST /api/v1/routes/import`，把 Swagger 2.0 或 OpenAPI 3 文档（JSON / YAML，≤1MB）中的路径导入为某个已有服务的路由：
+  - 按路径合并，一条路径下的所有 HTTP 方法合成一条路由
+  - 带参数的路径转成 Kong 精确正则（`/users/{id}` → `~/users/[^/]+$`），文档根路径转 `~/?$`，其余保持前缀匹配
+  - 路由名取「服务名 + 路径」，重名自动加 `-2`、`-3`；导入的路由 `strip_path=false`
+  - 预览返回每条路由的 `create / update / unchanged` 状态、路由配额用量与警告（`$ref` 路径、无可导入操作、与现有路由路径重叠）
+  - 导入前做配额预检，新建数超出剩余额度时整体拒绝，不留半成品；导入走与创建路由相同的链路（Kong 推送、系统插件、失败回滚），并记录 `route.import_openapi` 审计
 
 ## 8. 与 Kong 的同步策略
 

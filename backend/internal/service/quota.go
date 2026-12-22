@@ -39,7 +39,7 @@ func (s *GatewayService) applyRouteControls(ctx context.Context, rt *model.Route
 		second = tenant.QuotaQPS
 	}
 	if second > 0 {
-		if err := s.SetRouteRateLimit(ctx, rt.ID, "", second, 0); err != nil {
+		if err := s.setRouteRateLimit(ctx, rt, second, 0); err != nil {
 			return err
 		}
 	}
@@ -68,6 +68,13 @@ func (s *GatewayService) SetRouteRateLimit(ctx context.Context, routeID, callerT
 	if err := authorize(rt.TenantID, callerTenant); err != nil {
 		return err
 	}
+	return s.setRouteRateLimit(ctx, rt, second, minute)
+}
+
+// setRouteRateLimit attaches the rate-limiting plugin to a route the caller has
+// already been cleared for. Route creation and quota re-application reach routes
+// through paths of their own and must not go back through caller authorization.
+func (s *GatewayService) setRouteRateLimit(ctx context.Context, rt *model.Route, second, minute int) error {
 	if second < 0 || minute < 0 {
 		return fmt.Errorf("%w: rate limits must be zero or positive", ErrInvalid)
 	}
@@ -104,6 +111,23 @@ func (s *GatewayService) SetRouteRateLimit(ctx context.Context, routeID, callerT
 	return recordChange(ctx, s.auditor, "route.rate_limit", "route", rt.ID, rt.TenantID, nil, map[string]any{
 		"second": second, "minute": minute,
 	})
+}
+
+// RouteQuota reports a tenant's route limit and how many routes already count
+// against it. A limit of zero means the tenant is not capped.
+func (s *GatewayService) RouteQuota(ctx context.Context, tenantID string) (limit, used int, err error) {
+	if s.tenants == nil {
+		return 0, 0, nil
+	}
+	tenant, err := s.tenants.GetByID(ctx, tenantID)
+	if err != nil {
+		return 0, 0, err
+	}
+	used, err = s.routes.Count(ctx, tenantID)
+	if err != nil {
+		return 0, 0, err
+	}
+	return tenant.QuotaRoutes, used, nil
 }
 
 func (s *GatewayService) ensureRoutePlugin(ctx context.Context, rt *model.Route, pluginName, configJSON string) error {

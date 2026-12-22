@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd'
-import { EditOutlined, PlusOutlined } from '@ant-design/icons'
+import { EditOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
+import OpenAPIImportModal from '../components/OpenAPIImportModal'
 import PageHeader from '../components/PageHeader'
 import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
@@ -28,6 +29,7 @@ export default function RoutesPage() {
   const [pending, setPending] = useState(null)
   const [saving, setSaving] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
@@ -118,6 +120,7 @@ export default function RoutesPage() {
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}
+        {canWrite && <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入 OpenAPI</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索路由、服务或路径" />
       </div>
       <Table
@@ -186,6 +189,12 @@ export default function RoutesPage() {
           <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>
+      <OpenAPIImportModal
+        open={importOpen}
+        services={svcList}
+        onClose={() => setImportOpen(false)}
+        onImported={load}
+      />
       <DangerConfirm
         open={Boolean(pending)}
         title="删除路由"

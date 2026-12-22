@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -157,7 +158,8 @@ func (s *DebugService) match(ctx context.Context, tenantID, method, path string)
 	var best *model.Route
 	var bestPaths []string
 	var bestMethods []string
-	bestLen := -1
+	bestScore := -1
+	bestRegex := false
 	for i := range routes {
 		paths, err := decodeList(routes[i].Paths)
 		if err != nil {
@@ -171,15 +173,14 @@ func (s *DebugService) match(ctx context.Context, tenantID, method, path string)
 			continue
 		}
 		for _, candidate := range paths {
-			if !pathMatches(candidate, path) {
+			score, regex := pathMatchScore(candidate, path)
+			if score < 0 || (best != nil && !betterMatch(score, regex, bestScore, bestRegex)) {
 				continue
 			}
-			if len(candidate) > bestLen {
-				bestLen = len(candidate)
-				best = &routes[i]
-				bestPaths = paths
-				bestMethods = methods
-			}
+			bestScore, bestRegex = score, regex
+			best = &routes[i]
+			bestPaths = paths
+			bestMethods = methods
 		}
 	}
 	if best == nil {
@@ -223,17 +224,51 @@ func sameProxy(target, base *url.URL) bool {
 }
 
 func pathMatches(routePath, requestPath string) bool {
+	score, _ := pathMatchScore(routePath, requestPath)
+	return score >= 0
+}
+
+// pathMatchScore reports how well a route path fits a request path: -1 when it
+// does not match, otherwise the matched length and whether the path is a regex.
+// Plain paths match as prefixes; a regex is anchored at the start of the request.
+func pathMatchScore(routePath, requestPath string) (int, bool) {
 	if routePath == "" {
-		return false
+		return -1, false
+	}
+	if strings.HasPrefix(routePath, specRegexPrefix) {
+		pattern, err := regexp.Compile(`\A(?:` + strings.TrimPrefix(routePath, "~") + `)`)
+		if err != nil {
+			return -1, true
+		}
+		loc := pattern.FindStringIndex(requestPath)
+		if loc == nil {
+			return -1, true
+		}
+		return loc[1], true
 	}
 	if requestPath == routePath {
-		return true
+		return len(routePath), false
 	}
 	base := strings.TrimRight(routePath, "/")
 	if base == "" {
-		return strings.HasPrefix(requestPath, "/")
+		if strings.HasPrefix(requestPath, "/") {
+			return 1, false
+		}
+		return -1, false
 	}
-	return strings.HasPrefix(requestPath, base+"/")
+	if strings.HasPrefix(requestPath, base+"/") {
+		return len(base), false
+	}
+	return -1, false
+}
+
+// betterMatch mirrors Kong: a regex match beats a plain prefix match, and within
+// the same kind the longer match wins.
+func betterMatch(score int, regex bool, bestScore int, bestRegex bool) bool {
+	if regex != bestRegex {
+		return regex
+	}
+	return score > bestScore
 }
 
 func containsFold(items []string, want string) bool {

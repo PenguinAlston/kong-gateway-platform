@@ -227,3 +227,16 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 ---
 
 **Next action**: Architecture review items verified on `b4f4635` are addressed for tenant isolation, Kong ownership tags, shared login rate limiting, debug SSRF depth, audit-after-success, and delete retry states. Long-term control-plane work is recorded above. Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+## OpenAPI / Swagger Route Import (2026-12-20)
+
+在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
+
+- [x] **修复路由创建回归**：#8 收紧 `authorize` 后，`applyRouteControls` 以空租户调用 `SetRouteRateLimit` 被拒，设了 QPS 配额的租户（默认 100）无法创建任何路由；内部调用改走不鉴权的 `setRouteRateLimit`，并补回归测试
+- [x] 后端：解析 Swagger 2.0 / OpenAPI 3（JSON、YAML），按路径合并、路径参数转正则、路由命名与去重
+- [x] 后端：`POST /api/v1/routes/import/preview` 与 `POST /api/v1/routes/import`（`mutate` 组），复用 `applyDeck`，导入前做路由配额预检，记录审计
+- [x] 后端：在线调试的路径匹配支持 `~/` 开头的正则路径；实测 Kong 3.9.5 正则路由优先于前缀路由、方法不匹配时回落到前缀，调试匹配与之一致（正则必须 `~/` 开头，`~^` 会被 Kong 拒绝）
+- [x] 后端测试：文档解析、路径转换、命名、预览状态、配额预检、按勾选导入、路由创建回归
+- [x] 前端：路由页「导入 OpenAPI」弹窗（选择服务、粘贴或上传文档、预览勾选、导入）
+- [x] 文档：`docs/02` 导入导出、`docs/07` 路由管理（含英文版）
+- [x] 验证：Go 测试（Docker）、重新构建并联调（Swagger 2 与 OpenAPI 3、重复导入全部无变化、正则路径经 Kong 生效、限流插件自动挂载、配额超限整体拒绝，测试资源已清理）；写操作走 `mutate` 组，要求可写角色
+

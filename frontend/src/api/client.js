@@ -76,6 +76,8 @@ export const routes = {
   update: (id, data) => client.put(`/routes/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/routes/${id}`).then((r) => r.data),
   setRateLimit: (id, data) => client.put(`/routes/${id}/rate-limit`, data).then((r) => r.data),
+  importPreview: (data) => client.post('/routes/import/preview', data).then((r) => r.data),
+  importOpenapi: (data) => client.post('/routes/import', data).then((r) => r.data),
 }
 
 export const plugins = {
