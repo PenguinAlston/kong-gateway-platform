@@ -125,6 +125,7 @@ func main() {
 	configService.SetDeployments(deploymentRepo)
 	configService.SetRelease(releaseRepo)
 	mcpService.SetDeployedCatalog(configService)
+	service.SetMCPSSEEnabled(cfg.MCPSSEEnabled)
 	mcpRuntime, err := service.NewMCPRuntime(mcpService, cfg.KongProxyURL)
 	if err != nil {
 		log.Fatal("failed to configure mcp runtime: ", err)
@@ -340,7 +341,8 @@ func main() {
 	// Built-in MCP Streamable HTTP runtime. Kong injects X-MCP-Runtime-Secret so
 	// callers cannot skip gateway auth/rate-limit by posting to the backend directly.
 	r.POST("/mcp/runtime/:server_id", handler.MCPRuntimePOST(mcpRuntime, cfg.MCPRuntimeSecret))
-	r.GET("/mcp/runtime/:server_id", handler.MCPRuntimeGET())
+	r.GET("/mcp/runtime/:server_id", handler.MCPRuntimeGET(mcpRuntime, cfg.MCPRuntimeSecret))
+	r.DELETE("/mcp/runtime/:server_id", handler.MCPRuntimeDELETE(mcpRuntime, cfg.MCPRuntimeSecret))
 
 	runCtx, stopAlerts := context.WithCancel(context.Background())
 	defer stopAlerts()

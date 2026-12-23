@@ -29,6 +29,7 @@ import {
   clientConfig,
   modeCapabilities,
   modeLabel,
+  restAdapterRuntimeHelp,
   runtimeSupportsPrompts,
   runtimeSupportsResources,
   runtimeSupportsTools,
@@ -443,7 +444,7 @@ export default function McpServerDetailPage() {
           </Paragraph>
           {server.mode === 'rest_adapter' ? (
             <Paragraph type="secondary">
-              REST 转 MCP 请使用 Streamable HTTP：客户端向该地址 POST JSON-RPC。GET SSE 返回 405。initialize 声明 tools、resources 与 prompts。
+              {restAdapterRuntimeHelp(capabilities).client}
             </Paragraph>
           ) : (
             <Paragraph type="secondary">

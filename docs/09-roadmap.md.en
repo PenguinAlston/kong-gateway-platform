@@ -55,7 +55,7 @@ Refreshed against root `task.md` and the capabilities implemented on the current
 
 These items are checked in `task.md` and match the current console:
 
-- [x] MCP gateway: `proxy` and `rest_adapter`, capability matrix, onboarding wizard, detail workspace, Consumers, Tool grants, Resources / Prompts, multi-upstream aggregation
+- [x] MCP gateway: `proxy` and `rest_adapter`, capability matrix, onboarding wizard, detail workspace, Consumers, Tool grants, Resources / Prompts, multi-upstream aggregation, optional SSE (`MCP_SSE_ENABLED`, default off)
 - [x] API catalog, definition versions, OpenAPI, subscriptions, Apps (Consumer / App)
 - [x] MCP usage, request logs (7-day retention), call tracing
 - [x] Kong Upstream / Target load balancing (Certificate / SNI is still later work)
@@ -65,7 +65,7 @@ These items are checked in `task.md` and match the current console:
 
 ## Still unfinished
 
-- [ ] **PR3-11** Optional SSE / full Streamable HTTP. `rest_adapter` GET still returns 405
+- [x] **PR3-11** Optional SSE / full Streamable HTTP. `MCP_SSE_ENABLED` defaults off, and `rest_adapter` GET still returns 405; when enabled, GET streams and DELETE ends the session
 - [ ] **PR2-14** Optional outbox / async Deploy worker
 - [ ] SSO / OIDC
 - [ ] Dual-key grace period

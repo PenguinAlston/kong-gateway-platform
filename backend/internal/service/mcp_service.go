@@ -921,6 +921,7 @@ func (s *MCPService) pushMCPService(ctx context.Context, server *model.MCPServer
 
 func (s *MCPService) pushMCPRoute(ctx context.Context, server *model.MCPServer, tags []string) error {
 	strip := true
+	// Streamable HTTP uses POST for JSON-RPC, GET for the optional SSE stream, and DELETE to end a session.
 	methods := []string{"GET", "POST", "DELETE"}
 	body := kong.Route{
 		Name:      KongObjectName(server.TenantID, server.Env, "mcp-"+server.Slug+"-route"),

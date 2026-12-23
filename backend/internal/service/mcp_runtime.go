@@ -30,6 +30,7 @@ type MCPRuntime struct {
 	consumers *MCPConsumerService
 	proxy     *url.URL
 	client    *http.Client
+	sessions  *mcpSessionStore
 }
 
 type jsonRPCRequest struct {
@@ -84,7 +85,7 @@ func NewMCPRuntime(mcp *MCPService, kongProxyURL string) (*MCPRuntime, error) {
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
-	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup)}, nil
+	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup), sessions: newMCPSessionStore()}, nil
 }
 
 func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
@@ -92,30 +93,30 @@ func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
 }
 
 func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials) (int, any) {
+	status, payload, _ := r.HandleRPC(ctx, serverID, raw, creds, "")
+	return status, payload
+}
+
+// HandleRPC processes a JSON-RPC POST and, when SSE is enabled, binds a session.
+func (r *MCPRuntime) HandleRPC(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials, sessionID string) (int, any, string) {
 	ctx, _ = EnsureRequestID(ctx)
-	server, err := r.mcp.store.GetServer(ctx, serverID)
-	if err != nil {
-		return http.StatusNotFound, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32004, Message: "mcp server not found"}}
-	}
-	runtime, err := r.mcp.usesRuntime(ctx, server)
-	if err != nil {
-		return http.StatusInternalServerError, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32603, Message: "failed to resolve runtime"}}
-	}
-	if !runtime {
-		return http.StatusBadRequest, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not a rest_adapter runtime"}}
-	}
-	if server.Status != "active" {
-		return http.StatusConflict, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not active"}}
+	server, status, payload := r.lookupRuntimeServer(ctx, serverID)
+	if server == nil {
+		return status, payload, ""
 	}
 	var req jsonRPCRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32700, Message: "parse error"}}
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32700, Message: "parse error"}}, ""
 	}
 	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
-		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: &jsonRPCError{Code: -32600, Message: "invalid json-rpc version"}}
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: &jsonRPCError{Code: -32600, Message: "invalid json-rpc version"}}, ""
+	}
+	issued, sessionStatus, sessionPayload := r.bindPOSTSession(server, req.Method, sessionID)
+	if sessionStatus != 0 {
+		return sessionStatus, sessionPayload, ""
 	}
 	if req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
-		return http.StatusAccepted, nil
+		return http.StatusAccepted, nil, issued
 	}
 	result, rpcErr := r.dispatch(ctx, server, req, creds)
 	resp := jsonRPCResponse{JSONRPC: "2.0", ID: req.ID}
@@ -124,7 +125,7 @@ func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, cr
 	} else {
 		resp.Result = result
 	}
-	return http.StatusOK, resp
+	return http.StatusOK, resp, issued
 }
 
 func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, req model.MCPTestRequest, creds MCPCallCredentials) (*model.MCPTestResult, error) {

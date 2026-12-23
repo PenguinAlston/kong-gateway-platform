@@ -88,4 +88,21 @@ func TestLoadDevelopmentAppliesDefaults(t *testing.T) {
 	if cfg.JWTSecret == "" || cfg.AdminPassword == "" || cfg.APIKeyHashSecret == "" || cfg.MCPRuntimeSecret == "" {
 		t.Fatalf("defaults missing: %+v", cfg)
 	}
+	if cfg.MCPSSEEnabled {
+		t.Fatal("MCP_SSE_ENABLED should default to false")
+	}
+}
+
+func TestLoadMCPSSEEnabled(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgres://kong:kong@localhost:5432/gateway_manager?sslmode=disable")
+	t.Setenv("KONG_ADMIN_URL", "http://localhost:8001")
+	t.Setenv("MCP_SSE_ENABLED", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.MCPSSEEnabled {
+		t.Fatal("expected MCP_SSE_ENABLED=true")
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -545,13 +546,16 @@ func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc 
 		if ctxID := service.RequestIDFrom(ctx); ctxID != "" {
 			c.Header("X-Request-ID", ctxID)
 		}
-		status, payload := runtime.Handle(ctx, c.Param("server_id"), raw, service.MCPCallCredentials{
+		status, payload, sessionID := runtime.HandleRPC(ctx, c.Param("server_id"), raw, service.MCPCallCredentials{
 			APIKey:           c.GetHeader("apikey"),
 			Authorization:    c.GetHeader("Authorization"),
 			ConsumerID:       c.GetHeader("X-Consumer-ID"),
 			ConsumerUsername: c.GetHeader("X-Consumer-Username"),
 			ConsumerCustomID: c.GetHeader("X-Consumer-Custom-ID"),
-		})
+		}, mcpRuntimeSessionID(c))
+		if sessionID != "" {
+			c.Header(service.MCPSessionHeader(), sessionID)
+		}
 		if payload == nil {
 			c.Status(status)
 			return
@@ -560,17 +564,79 @@ func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc 
 	}
 }
 
-func MCPRuntimeGET() gin.HandlerFunc {
+func MCPRuntimeGET(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Allow", "POST")
-		c.JSON(http.StatusMethodNotAllowed, gin.H{
-			"jsonrpc": "2.0",
-			"error": gin.H{
-				"code":    -32000,
-				"message": "GET SSE stream is not enabled on this runtime; send JSON-RPC with POST",
-			},
-		})
+		if !service.MCPSSEEnabled() {
+			writeMCPRuntimeMethodNotAllowed(c, "POST", "GET SSE stream is not enabled on this runtime; send JSON-RPC with POST")
+			return
+		}
+		if runtime == nil || !mcpRuntimeAuthorized(c, secret) {
+			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "mcp runtime secret required")
+			return
+		}
+		server, sessionID, status, payload := runtime.PrepareGET(c.Request.Context(), c.Param("server_id"), mcpRuntimeSessionID(c), c.GetHeader("Accept"))
+		if status != http.StatusOK {
+			c.JSON(status, payload)
+			return
+		}
+		if rc := http.NewResponseController(c.Writer); rc != nil {
+			if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+				writeJSONError(c, http.StatusInternalServerError, "internal_error", "failed to open sse stream")
+				return
+			}
+		}
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header(service.MCPSessionHeader(), sessionID)
+		c.Status(http.StatusOK)
+		flusher, _ := c.Writer.(http.Flusher)
+		flush := func() {
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err := runtime.StreamGET(c.Request.Context(), c.Writer, flush, server, sessionID); err != nil {
+			return
+		}
 	}
+}
+
+func MCPRuntimeDELETE(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !service.MCPSSEEnabled() {
+			writeMCPRuntimeMethodNotAllowed(c, "POST", "DELETE session teardown is not enabled on this runtime")
+			return
+		}
+		if runtime == nil || !mcpRuntimeAuthorized(c, secret) {
+			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "mcp runtime secret required")
+			return
+		}
+		status, payload := runtime.DeleteSession(c.Request.Context(), c.Param("server_id"), mcpRuntimeSessionID(c))
+		if payload == nil {
+			c.Status(status)
+			return
+		}
+		c.JSON(status, payload)
+	}
+}
+
+func mcpRuntimeSessionID(c *gin.Context) string {
+	if id := strings.TrimSpace(c.GetHeader(service.MCPSessionHeader())); id != "" {
+		return id
+	}
+	return strings.TrimSpace(c.Query(service.MCPSessionQuery()))
+}
+
+func writeMCPRuntimeMethodNotAllowed(c *gin.Context, allow, message string) {
+	c.Header("Allow", allow)
+	c.JSON(http.StatusMethodNotAllowed, gin.H{
+		"jsonrpc": "2.0",
+		"error": gin.H{
+			"code":    -32000,
+			"message": message,
+		},
+	})
 }
 
 func mcpRuntimeAuthorized(c *gin.Context, secret string) bool {

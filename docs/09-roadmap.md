@@ -55,7 +55,7 @@
 
 这些项已在 `task.md` 勾选，便于对照当前控制台：
 
-- [x] MCP 网关：`proxy` 与 `rest_adapter`、能力矩阵、接入向导、详情工作区、Consumer、Tool 授权、Resources / Prompts、多上游聚合
+- [x] MCP 网关：`proxy` 与 `rest_adapter`、能力矩阵、接入向导、详情工作区、Consumer、Tool 授权、Resources / Prompts、多上游聚合、可选 SSE（`MCP_SSE_ENABLED`，默认关闭）
 - [x] API 目录、定义版本、OpenAPI、订阅、应用（Consumer / App）
 - [x] MCP 用量、请求日志（保留 7 天）、调用追踪
 - [x] Kong Upstream / Target 负载均衡（Certificate / SNI 仍未做）
@@ -65,7 +65,7 @@
 
 ## 仍未完成
 
-- [ ] **PR3-11** 可选 SSE / 完整 Streamable HTTP。`rest_adapter` 的 GET 仍返回 405
+- [x] **PR3-11** 可选 SSE / 完整 Streamable HTTP。`MCP_SSE_ENABLED` 默认关闭，此时 `rest_adapter` GET 仍返回 405；开启后 GET 推流、DELETE 结束会话
 - [ ] **PR2-14** 可选 Outbox / 异步 Deploy worker
 - [ ] SSO / OIDC
 - [ ] 双钥宽限期

@@ -174,7 +174,7 @@ frontend/src/
 
 列出当前环境的 Gateway Server：名称、模式、传输、网关地址、认证、限流、状态。名称链接到详情。可写角色可编辑或删除。新建跳转到 `/mcp/new`。
 
-`rest_adapter` 只提供 Streamable HTTP。若历史数据仍是 `sse`，列表显示「SSE（运行时未启用）」。`proxy` 可保留 SSE 作为客户端提示，文案写明取决于上游、平台未探测。
+`rest_adapter` 的传输选项读取能力矩阵。`MCP_SSE_ENABLED` 关闭时只提供 Streamable HTTP；若历史数据仍是 `sse`，列表显示「SSE（运行时未启用）」。开启后可选 SSE。`proxy` 可保留 SSE 作为客户端提示，文案写明取决于上游、平台未探测。
 
 ### 6.2 MCP 接入向导 `/mcp/new`
 
@@ -192,7 +192,7 @@ frontend/src/
 - 在线调试：仅当 `tools.supported=true`。覆盖 `tools/list` 与 `tools/call`。未选择租户，或 Server 环境与顶栏不一致时不能发送
 - 客户端配置：可选择 MCP Consumer，复制 Cursor / BISHENG / Claude Desktop 片段
 
-`rest_adapter` 的 Streamable HTTP 使用 POST JSON-RPC。内置运行时 `GET /mcp/runtime/:server_id` 返回 405，SSE 未启用。可选 SSE / 完整 Streamable HTTP 仍是未完成项。
+`rest_adapter` 的 Streamable HTTP 使用 POST JSON-RPC。`MCP_SSE_ENABLED` 默认关闭，此时内置运行时 `GET /mcp/runtime/:server_id` 返回 405。开启后 GET 打开 SSE 流，DELETE 结束会话，控制台按能力矩阵提供 SSE 选项。
 
 ### 6.4 MCP Consumer `/mcp/consumers`
 

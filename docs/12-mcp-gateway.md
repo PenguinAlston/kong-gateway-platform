@@ -25,15 +25,23 @@ GET /api/v1/mcp/capabilities
 
 | 能力 | 当前状态 |
 |------|----------|
-| Streamable HTTP | 支持 POST JSON-RPC。`GET /mcp/runtime/:server_id` 返回 **405**，`Allow: POST`，消息为 `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` |
-| SSE | **未支持**。不能保存 `transport=sse` |
+| Streamable HTTP | 默认支持 POST JSON-RPC。`MCP_SSE_ENABLED=false` 时 `GET /mcp/runtime/:server_id` 返回 **405**，`Allow: POST`。开启后 GET 打开 SSE 流 |
+| SSE | 默认 **未支持**，不能保存 `transport=sse`。`MCP_SSE_ENABLED=true` 时矩阵标为 supported，可保存该传输 |
 | JSON-RPC POST | 支持。Kong 注入 `X-MCP-Runtime-Secret` 后转发到运行时 |
-| initialize | 支持，capabilities 声明 `tools`、`resources`、`prompts` |
+| initialize | 支持，capabilities 声明 `tools`、`resources`、`prompts`。SSE 开启时响应带 `Mcp-Session-Id` |
 | tools | 支持 `tools/list` 与 `tools/call` |
 | resources / prompts | 支持 `resources/list`、`resources/read`、`resources/templates/list`、`prompts/list`、`prompts/get` |
-| DELETE 会话结束 | 后端未注册 `DELETE /mcp/runtime/:server_id` |
+| DELETE 会话结束 | 默认返回 405。SSE 开启后 `DELETE /mcp/runtime/:server_id` 结束会话 |
 
-Kong 路由仍允许 `GET` / `POST` / `DELETE`，但 GET 到达内置运行时后会被拒绝。客户端应使用 Streamable HTTP 的 POST JSON-RPC。
+`MCP_SSE_ENABLED` 默认 `false`，能力矩阵、保存校验和控制台选项与运行时一致。关闭时 rest_adapter GET 仍返回 405，消息为 `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST`。开启后：
+
+- Kong 路由继续允许 `GET` / `POST` / `DELETE`。
+- GET / DELETE 与 POST 一样要求 Kong 注入的 `X-MCP-Runtime-Secret`。直接访问后端会被拒绝。
+- GET 返回 `text/event-stream`，发送 heartbeat；`transport=sse` 时额外发送 `endpoint` 事件，地址为该 Server 的网关路径。
+- 会话保存在当前进程内存中，空闲 30 分钟后过期。多副本不共享会话。
+- 聚合后的 `proxy` Gateway Server 走平台运行时，因此开启 SSE 后也可 GET/DELETE；平台不把上游 SSE 再复用到这条流上。
+
+客户端默认仍可只用 Streamable HTTP 的 POST JSON-RPC。
 
 ## 3. proxy
 
@@ -50,7 +58,7 @@ Kong 路由仍允许 `GET` / `POST` / `DELETE`，但 GET 到达内置运行时�
 
 MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/capabilities`：
 
-- `rest_adapter` 只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405。
+- `rest_adapter` 的传输选项读取能力矩阵。SSE 关闭时只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405；开启后出现 SSE 选项，并说明 GET 流与 DELETE 会话。
 - `proxy` 可保留 SSE 选项，但文案写明取决于上游、平台未探测。
 - 新建走分步向导：模式 → 连接 → 认证/限流 → 保存。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。`dev` 保存仍立即同步到 Kong；`prod` 保存只写期望配置，需 Deploy 后才推 Kong。随后打开 `/mcp/:id` 的客户端配置。
 - 列表链接到详情。详情同时展示 MCP Gateway Server（路径、认证、限流、协议）和 MCP Upstream（连接地址）。仅当能力矩阵 `tools.supported=true` 时展示 Tools 与在线调试。仅当 `resources.supported=true` / `prompts.supported=true` 时展示 Resources 与 Prompts。
