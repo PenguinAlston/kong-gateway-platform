@@ -239,6 +239,38 @@ func TestClientCreateConsumerACL(t *testing.T) {
 	}
 }
 
+func TestClientCreatesUpstreamAndTarget(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/upstreams":
+			_, _ = w.Write([]byte(`{"id":"up-1","name":"orders"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/upstreams/up-1/targets":
+			_, _ = w.Write([]byte(`{"id":"tg-1","target":"10.0.0.8:8080","weight":100}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL)
+	upstream, err := client.CreateUpstream(context.Background(), Upstream{Name: "orders"})
+	if err != nil {
+		t.Fatalf("create upstream: %v", err)
+	}
+	if upstream.ID != "up-1" {
+		t.Fatalf("upstream = %+v", upstream)
+	}
+	target, err := client.CreateTarget(context.Background(), upstream.ID, Target{Target: "10.0.0.8:8080", Weight: 100})
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if target.ID != "tg-1" || target.Target != "10.0.0.8:8080" {
+		t.Fatalf("target = %+v", target)
+	}
+}
+
 func TestClientDeleteTreatsNotFoundAsSuccess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

@@ -181,6 +181,25 @@ type ACLGroup struct {
 	Group string `json:"group,omitempty"`
 }
 
+// Upstream is a Kong load-balancer Upstream.
+type Upstream struct {
+	ID        string   `json:"id,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Algorithm string   `json:"algorithm,omitempty"`
+	Slots     int      `json:"slots,omitempty"`
+	HashOn    string   `json:"hash_on,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// Target is one backend address on a Kong Upstream.
+type Target struct {
+	ID       string   `json:"id,omitempty"`
+	Target   string   `json:"target,omitempty"`
+	Weight   int      `json:"weight,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	Upstream *Ref     `json:"upstream,omitempty"`
+}
+
 type Status struct {
 	Database struct {
 		Reachable bool `json:"reachable"`
@@ -202,6 +221,14 @@ func (c *Client) ListRoutes(ctx context.Context) ([]Route, error) {
 
 func (c *Client) ListPlugins(ctx context.Context) ([]Plugin, error) {
 	return listAll[Plugin](c, ctx, "/plugins")
+}
+
+func (c *Client) ListUpstreams(ctx context.Context) ([]Upstream, error) {
+	return listAll[Upstream](c, ctx, "/upstreams")
+}
+
+func (c *Client) ListTargets(ctx context.Context, upstreamID string) ([]Target, error) {
+	return listAll[Target](c, ctx, "/upstreams/"+url.PathEscape(upstreamID)+"/targets")
 }
 
 func listAll[T any](c *Client, ctx context.Context, path string) ([]T, error) {
@@ -330,6 +357,57 @@ func (c *Client) UpdatePlugin(ctx context.Context, id string, body Plugin) (*Plu
 
 func (c *Client) DeletePlugin(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/plugins/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) GetUpstream(ctx context.Context, id string) (*Upstream, error) {
+	var out Upstream
+	if err := c.do(ctx, http.MethodGet, "/upstreams/"+url.PathEscape(id), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CreateUpstream(ctx context.Context, body Upstream) (*Upstream, error) {
+	var out Upstream
+	if err := c.do(ctx, http.MethodPost, "/upstreams", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateUpstream(ctx context.Context, id string, body Upstream) (*Upstream, error) {
+	var out Upstream
+	if err := c.do(ctx, http.MethodPatch, "/upstreams/"+url.PathEscape(id), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteUpstream(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/upstreams/"+url.PathEscape(id), nil, nil)
+}
+
+func (c *Client) GetTarget(ctx context.Context, upstreamID, targetID string) (*Target, error) {
+	var out Target
+	path := "/upstreams/" + url.PathEscape(upstreamID) + "/targets/" + url.PathEscape(targetID)
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CreateTarget(ctx context.Context, upstreamID string, body Target) (*Target, error) {
+	var out Target
+	path := "/upstreams/" + url.PathEscape(upstreamID) + "/targets"
+	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteTarget(ctx context.Context, upstreamID, targetID string) error {
+	path := "/upstreams/" + url.PathEscape(upstreamID) + "/targets/" + url.PathEscape(targetID)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
 }
 
 func (c *Client) CreateConsumer(ctx context.Context, username, customID string) (*Consumer, error) {

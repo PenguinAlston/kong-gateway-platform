@@ -37,6 +37,36 @@ type Service struct {
 	Status      string    `json:"status"`
 	KongID      string    `json:"kong_id"`
 	Environment string    `json:"environment"`
+	UpstreamID  string    `json:"upstream_id,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// GatewayUpstream is a Kong Upstream used to load-balance a Service.
+type GatewayUpstream struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	Name        string    `json:"name"`
+	Algorithm   string    `json:"algorithm"`
+	Slots       int       `json:"slots"`
+	HashOn      string    `json:"hash_on"`
+	Environment string    `json:"environment"`
+	Status      string    `json:"status"`
+	KongID      string    `json:"kong_id"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// GatewayTarget is one backend address on a GatewayUpstream.
+type GatewayTarget struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	UpstreamID  string    `json:"upstream_id"`
+	Target      string    `json:"target"`
+	Weight      int       `json:"weight"`
+	Environment string    `json:"environment"`
+	Status      string    `json:"status"`
+	KongID      string    `json:"kong_id"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -296,7 +326,7 @@ type RateLimit struct {
 var LegacySnapshotResourceKinds = []string{"services", "routes", "plugins"}
 
 // SnapshotResourceKinds are the kinds captured by a new revision.
-var SnapshotResourceKinds = []string{"services", "routes", "plugins", "mcp_upstreams", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_prompts", "mcp_server_upstreams"}
+var SnapshotResourceKinds = []string{"services", "routes", "plugins", "gateway_upstreams", "gateway_targets", "mcp_upstreams", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_prompts", "mcp_server_upstreams"}
 
 type Snapshot struct {
 	Environment        string              `json:"environment"`
@@ -305,12 +335,26 @@ type Snapshot struct {
 	Services           []Service           `json:"services"`
 	Routes             []Route             `json:"routes"`
 	Plugins            []Plugin            `json:"plugins"`
+	GatewayUpstreams   []GatewayUpstream   `json:"gateway_upstreams,omitempty"`
+	GatewayTargets     []GatewayTarget     `json:"gateway_targets,omitempty"`
 	MCPUpstreams       []MCPUpstream       `json:"mcp_upstreams,omitempty"`
 	MCPServers         []MCPServer         `json:"mcp_servers,omitempty"`
 	MCPTools           []MCPTool           `json:"mcp_tools,omitempty"`
 	MCPResources       []MCPResource       `json:"mcp_resources,omitempty"`
 	MCPPrompts         []MCPPrompt         `json:"mcp_prompts,omitempty"`
 	MCPServerUpstreams []MCPServerUpstream `json:"mcp_server_upstreams,omitempty"`
+}
+
+// SnapshotManagesGatewayUpstreams reports whether a snapshot owns Kong
+// Upstream and Target objects. Old revisions without that section return
+// false so rollback leaves live load-balancer objects unchanged.
+func SnapshotManagesGatewayUpstreams(snap Snapshot) bool {
+	for _, kind := range snap.ResourceKinds {
+		if kind == "gateway_upstreams" || kind == "gateway_targets" {
+			return true
+		}
+	}
+	return false
 }
 
 // SnapshotManagesMCP reports whether a snapshot owns MCP Gateway Servers,

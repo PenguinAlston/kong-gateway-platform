@@ -155,6 +155,9 @@ func (s *GatewayService) SyncEnvironment(ctx context.Context, tenantID, from, to
 			return model.PreviewDiff{}, err
 		}
 	}
+	if err := s.applyGatewayUpstreamSync(ctx, tenantID, from, to, serviceIDs); err != nil {
+		return model.PreviewDiff{}, err
+	}
 	if err := s.applyMCPSync(ctx, tenantID, to, plan, serviceIDs, routeIDs); err != nil {
 		return model.PreviewDiff{}, err
 	}
@@ -346,6 +349,7 @@ func buildSyncPlan(tenantID, to string, source, target model.Snapshot, overrides
 		desired.Host = host
 		desired.Port = port
 		desired.KongID = ""
+		desired.UpstreamID = ""
 		if exists {
 			desired.ID = dst.ID
 			desired.KongID = dst.KongID

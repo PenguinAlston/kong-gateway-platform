@@ -163,6 +163,13 @@ func (s *GatewayService) ObserveDrift(ctx context.Context, tenantID, env string,
 	if err != nil {
 		return report, err
 	}
+	var liveUpstreamList []kong.Upstream
+	if s.upstreams != nil {
+		liveUpstreamList, err = s.kong.ListUpstreams(ctx)
+		if err != nil {
+			return report, err
+		}
+	}
 	liveServices := map[string]kong.Service{}
 	for _, item := range services {
 		liveServices[item.ID] = item
@@ -195,7 +202,7 @@ func (s *GatewayService) ObserveDrift(ctx context.Context, tenantID, env string,
 		compareOwnedTags(&report, "service", svc.ID, svc.Name, svc.KongID, live.Tags, svc.TenantID)
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "name", KongObjectName(svc.TenantID, svc.Environment, svc.Name), live.Name)
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "protocol", svc.Protocol, live.Protocol)
-		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "host", svc.Host, live.Host)
+		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "host", s.expectedKongServiceHost(ctx, svc), live.Host)
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "port", strconv.Itoa(svc.Port), strconv.Itoa(live.Port))
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "path", svc.Path, live.Path)
 	}
@@ -251,6 +258,10 @@ func (s *GatewayService) ObserveDrift(ctx context.Context, tenantID, env string,
 		}
 		compareDriftField(&report, "plugin", plugin.ID, plugin.Name, plugin.KongID, "enabled", strconv.FormatBool(plugin.Enabled), gotEnabled)
 	}
+	keepUpstreams := map[string]bool{}
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(desired) {
+		s.observeGatewayUpstreamDrift(ctx, &report, desired, liveUpstreamList, keepUpstreams)
+	}
 	if s.mcp != nil && model.SnapshotManagesMCP(desired) {
 		s.mcp.observeMCPDrift(ctx, &report, desired, liveServices, liveRoutes, livePlugins, keepServices, keepRoutes, keepPlugins)
 	}
@@ -264,8 +275,52 @@ func (s *GatewayService) ObserveDrift(ctx context.Context, tenantID, env string,
 	for _, live := range plugins {
 		classifyObserved(&report, tenantID, env, "plugin", live.ID, live.Name, live.Tags, keepPlugins[live.ID])
 	}
+	for _, live := range liveUpstreamList {
+		classifyObserved(&report, tenantID, env, "gateway_upstream", live.ID, live.Name, live.Tags, keepUpstreams[live.ID])
+	}
 	report.InSync = len(report.Missing) == 0 && len(report.Extra) == 0 && len(report.Mismatched) == 0
 	return report, nil
+}
+
+func (s *GatewayService) observeGatewayUpstreamDrift(ctx context.Context, report *model.DriftReport, desired model.Snapshot, liveList []kong.Upstream, keep map[string]bool) {
+	live := map[string]kong.Upstream{}
+	for _, item := range liveList {
+		live[item.ID] = item
+	}
+	byID := map[string]model.GatewayUpstream{}
+	for _, upstream := range desired.GatewayUpstreams {
+		byID[upstream.ID] = upstream
+		report.Checked++
+		if strings.TrimSpace(upstream.KongID) == "" {
+			addDrift(report, model.DriftStatusMissing, "gateway_upstream", upstream.ID, upstream.Name, "", "kong_id", "set", "", "desired upstream is missing from Kong")
+			continue
+		}
+		keep[upstream.KongID] = true
+		got, ok := live[upstream.KongID]
+		if !ok {
+			addDrift(report, model.DriftStatusMissing, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "kong_id", upstream.KongID, "", "kong object not found")
+			continue
+		}
+		compareOwnedTags(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, got.Tags, upstream.TenantID)
+		compareDriftField(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "name", KongObjectName(upstream.TenantID, upstream.Environment, upstream.Name), got.Name)
+		compareDriftField(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "algorithm", upstream.Algorithm, got.Algorithm)
+	}
+	for _, target := range desired.GatewayTargets {
+		report.Checked++
+		upstream, ok := byID[target.UpstreamID]
+		if !ok || strings.TrimSpace(upstream.KongID) == "" || strings.TrimSpace(target.KongID) == "" {
+			addDrift(report, model.DriftStatusMissing, "gateway_target", target.ID, target.Target, target.KongID, "kong_id", "set", "", "desired target is missing from Kong")
+			continue
+		}
+		got, err := s.kong.GetTarget(ctx, upstream.KongID, target.KongID)
+		if err != nil {
+			addDrift(report, model.DriftStatusMissing, "gateway_target", target.ID, target.Target, target.KongID, "kong_id", target.KongID, "", kongReadMessage(err))
+			continue
+		}
+		compareOwnedTags(report, "gateway_target", target.ID, target.Target, target.KongID, got.Tags, target.TenantID)
+		compareDriftField(report, "gateway_target", target.ID, target.Target, target.KongID, "target", target.Target, got.Target)
+		compareDriftField(report, "gateway_target", target.ID, target.Target, target.KongID, "weight", strconv.Itoa(target.Weight), strconv.Itoa(got.Weight))
+	}
 }
 
 func (s *MCPService) observeMCPDrift(ctx context.Context, report *model.DriftReport, desired model.Snapshot, liveServices map[string]kong.Service, liveRoutes map[string]kong.Route, livePlugins map[string]kong.Plugin, keepServices, keepRoutes, keepPlugins map[string]bool) {

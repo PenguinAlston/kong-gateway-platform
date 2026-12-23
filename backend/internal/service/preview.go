@@ -124,7 +124,15 @@ func serviceFields(before, after *model.Service) []model.FieldChange {
 		fieldPair{"port", bPort, aPort},
 		fieldPair{"path", bPath, aPath},
 		fieldPair{"status", bStatus, aStatus},
+		fieldPair{"upstream_id", upstreamIDOf(before), upstreamIDOf(after)},
 	)
+}
+
+func upstreamIDOf(svc *model.Service) any {
+	if svc == nil {
+		return nil
+	}
+	return svc.UpstreamID
 }
 
 func routeFields(before, after *model.Route, beforeService, afterService string) ([]model.FieldChange, error) {
@@ -205,10 +213,107 @@ func DiffCatalog(before *model.Snapshot, after model.Snapshot) (model.PreviewDif
 	if err := diffPlugins(&diff, *before, after); err != nil {
 		return model.PreviewDiff{}, err
 	}
+	if model.SnapshotManagesGatewayUpstreams(after) {
+		diffGatewayUpstreams(&diff, before.GatewayUpstreams, after.GatewayUpstreams)
+		diffGatewayTargets(&diff, before.GatewayTargets, after.GatewayTargets)
+	}
 	if model.SnapshotManagesMCP(after) {
 		diffMCP(&diff, *before, after)
 	}
 	return diff, nil
+}
+
+func diffGatewayUpstreams(diff *model.PreviewDiff, before, after []model.GatewayUpstream) {
+	pairs, onlyBefore, onlyAfter := pairResources(len(before), len(after),
+		func(i int) string { return before[i].ID },
+		func(i int) string { return before[i].Name },
+		func(i int) string { return after[i].ID },
+		func(i int) string { return after[i].Name },
+	)
+	for _, idx := range onlyAfter {
+		item := after[idx]
+		bucket(diff, model.ResourceChange{Kind: "gateway_upstream", Name: item.Name, Action: "added", Fields: gatewayUpstreamFields(nil, &item)})
+	}
+	for _, idx := range onlyBefore {
+		item := before[idx]
+		bucket(diff, model.ResourceChange{Kind: "gateway_upstream", Name: item.Name, Action: "deleted", Fields: gatewayUpstreamFields(&item, nil)})
+	}
+	for _, pair := range pairs {
+		prev := before[pair.before]
+		next := after[pair.after]
+		fields := gatewayUpstreamFields(&prev, &next)
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+		}
+		bucket(diff, model.ResourceChange{Kind: "gateway_upstream", Name: next.Name, Action: action, Fields: fields})
+	}
+}
+
+func diffGatewayTargets(diff *model.PreviewDiff, before, after []model.GatewayTarget) {
+	pairs, onlyBefore, onlyAfter := pairResources(len(before), len(after),
+		func(i int) string { return before[i].ID },
+		func(i int) string { return before[i].Target },
+		func(i int) string { return after[i].ID },
+		func(i int) string { return after[i].Target },
+	)
+	for _, idx := range onlyAfter {
+		item := after[idx]
+		bucket(diff, model.ResourceChange{Kind: "gateway_target", Name: item.Target, Action: "added", Fields: gatewayTargetFields(nil, &item)})
+	}
+	for _, idx := range onlyBefore {
+		item := before[idx]
+		bucket(diff, model.ResourceChange{Kind: "gateway_target", Name: item.Target, Action: "deleted", Fields: gatewayTargetFields(&item, nil)})
+	}
+	for _, pair := range pairs {
+		prev := before[pair.before]
+		next := after[pair.after]
+		fields := gatewayTargetFields(&prev, &next)
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+		}
+		bucket(diff, model.ResourceChange{Kind: "gateway_target", Name: next.Target, Action: action, Fields: fields})
+	}
+}
+
+func gatewayUpstreamFields(before, after *model.GatewayUpstream) []model.FieldChange {
+	var bName, bAlgo, bHash, bStatus any
+	var bSlots any
+	var aName, aAlgo, aHash, aStatus any
+	var aSlots any
+	if before != nil {
+		bName, bAlgo, bSlots, bHash, bStatus = before.Name, before.Algorithm, before.Slots, before.HashOn, before.Status
+	}
+	if after != nil {
+		aName, aAlgo, aSlots, aHash, aStatus = after.Name, after.Algorithm, after.Slots, after.HashOn, after.Status
+	}
+	return fieldsOf(
+		fieldPair{"name", bName, aName},
+		fieldPair{"algorithm", bAlgo, aAlgo},
+		fieldPair{"slots", bSlots, aSlots},
+		fieldPair{"hash_on", bHash, aHash},
+		fieldPair{"status", bStatus, aStatus},
+	)
+}
+
+func gatewayTargetFields(before, after *model.GatewayTarget) []model.FieldChange {
+	var bTarget, bUpstream, bStatus any
+	var bWeight any
+	var aTarget, aUpstream, aStatus any
+	var aWeight any
+	if before != nil {
+		bTarget, bWeight, bUpstream, bStatus = before.Target, before.Weight, before.UpstreamID, before.Status
+	}
+	if after != nil {
+		aTarget, aWeight, aUpstream, aStatus = after.Target, after.Weight, after.UpstreamID, after.Status
+	}
+	return fieldsOf(
+		fieldPair{"target", bTarget, aTarget},
+		fieldPair{"weight", bWeight, aWeight},
+		fieldPair{"upstream_id", bUpstream, aUpstream},
+		fieldPair{"status", bStatus, aStatus},
+	)
 }
 
 func diffMCP(diff *model.PreviewDiff, before, after model.Snapshot) {

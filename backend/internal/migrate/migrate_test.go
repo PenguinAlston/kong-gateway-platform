@@ -46,6 +46,8 @@ func TestApplyIsIdempotent(t *testing.T) {
 		"credentials",
 		"deployments",
 		"environments",
+		"gateway_targets",
+		"gateway_upstreams",
 		"kong_clusters",
 		"mcp_consumers",
 		"mcp_prompts",

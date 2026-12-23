@@ -22,6 +22,9 @@ func (s *GatewayService) VerifyKong(ctx context.Context, snap model.Snapshot) (m
 		})
 		return result, nil
 	}
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(snap) {
+		s.verifyGatewayUpstreams(ctx, &result, snap)
+	}
 	for _, svc := range snap.Services {
 		s.verifyService(ctx, &result, svc)
 	}
@@ -57,9 +60,55 @@ func (s *GatewayService) verifyService(ctx context.Context, result *model.Verify
 	wantName := KongObjectName(svc.TenantID, svc.Environment, svc.Name)
 	compareString(result, "service", svc.ID, svc.Name, "name", wantName, live.Name)
 	compareString(result, "service", svc.ID, svc.Name, "protocol", svc.Protocol, live.Protocol)
-	compareString(result, "service", svc.ID, svc.Name, "host", svc.Host, live.Host)
+	compareString(result, "service", svc.ID, svc.Name, "host", s.expectedKongServiceHost(ctx, svc), live.Host)
 	compareString(result, "service", svc.ID, svc.Name, "port", strconv.Itoa(svc.Port), strconv.Itoa(live.Port))
 	compareString(result, "service", svc.ID, svc.Name, "path", svc.Path, live.Path)
+}
+
+func (s *GatewayService) verifyGatewayUpstreams(ctx context.Context, result *model.VerifyResult, snap model.Snapshot) {
+	for _, upstream := range snap.GatewayUpstreams {
+		result.Checked++
+		if strings.TrimSpace(upstream.KongID) == "" {
+			addMismatch(result, "gateway_upstream", upstream.ID, upstream.Name, "kong_id", "set", "", "upstream has no Kong ID after deploy")
+			continue
+		}
+		live, err := s.kong.GetUpstream(ctx, upstream.KongID)
+		if err != nil {
+			addMismatch(result, "gateway_upstream", upstream.ID, upstream.Name, "kong_id", upstream.KongID, "", kongReadMessage(err))
+			continue
+		}
+		if err := kongOwned(live.Tags, upstream.TenantID, upstream.ID); err != nil {
+			addMismatch(result, "gateway_upstream", upstream.ID, upstream.Name, "tags", "owned", strings.Join(live.Tags, ","), err.Error())
+		}
+		compareString(result, "gateway_upstream", upstream.ID, upstream.Name, "name", KongObjectName(upstream.TenantID, upstream.Environment, upstream.Name), live.Name)
+		compareString(result, "gateway_upstream", upstream.ID, upstream.Name, "algorithm", upstream.Algorithm, live.Algorithm)
+	}
+	byID := map[string]model.GatewayUpstream{}
+	for _, upstream := range snap.GatewayUpstreams {
+		byID[upstream.ID] = upstream
+	}
+	for _, target := range snap.GatewayTargets {
+		result.Checked++
+		upstream, ok := byID[target.UpstreamID]
+		if !ok || strings.TrimSpace(upstream.KongID) == "" {
+			addMismatch(result, "gateway_target", target.ID, target.Target, "upstream", target.UpstreamID, "", "target upstream is missing from Kong")
+			continue
+		}
+		if strings.TrimSpace(target.KongID) == "" {
+			addMismatch(result, "gateway_target", target.ID, target.Target, "kong_id", "set", "", "target has no Kong ID after deploy")
+			continue
+		}
+		live, err := s.kong.GetTarget(ctx, upstream.KongID, target.KongID)
+		if err != nil {
+			addMismatch(result, "gateway_target", target.ID, target.Target, "kong_id", target.KongID, "", kongReadMessage(err))
+			continue
+		}
+		if err := kongOwned(live.Tags, target.TenantID, target.ID); err != nil {
+			addMismatch(result, "gateway_target", target.ID, target.Target, "tags", "owned", strings.Join(live.Tags, ","), err.Error())
+		}
+		compareString(result, "gateway_target", target.ID, target.Target, "target", target.Target, live.Target)
+		compareString(result, "gateway_target", target.ID, target.Target, "weight", strconv.Itoa(target.Weight), strconv.Itoa(live.Weight))
+	}
 }
 
 func (s *GatewayService) verifyRoute(ctx context.Context, result *model.VerifyResult, rt model.Route) {

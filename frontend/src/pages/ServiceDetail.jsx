@@ -12,6 +12,7 @@ import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
+import ServiceUpstreamPanel from '../components/ServiceUpstreamPanel'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
@@ -254,7 +255,7 @@ export default function ServiceDetailPage() {
           <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
             <Descriptions.Item label="环境">{service?.environment || '-'}</Descriptions.Item>
             <Descriptions.Item label="上游">
-              <EllipsisText value={service ? `${service.protocol}://${service.host}:${service.port}${service.path}` : '-'} maxWidth={360} />
+              <EllipsisText value={service ? (service.upstream_id ? `Upstream ${service.upstream_id}` : `${service.protocol}://${service.host}:${service.port}${service.path}`) : '-'} maxWidth={360} />
             </Descriptions.Item>
             <Descriptions.Item label="状态">{service?.status ? <Tag color={service.status === 'active' ? 'green' : 'default'}>{service.status}</Tag> : '-'}</Descriptions.Item>
           </Descriptions>
@@ -376,6 +377,11 @@ export default function ServiceDetailPage() {
                     </div>
                   </>
                 ),
+              },
+              {
+                key: 'upstream',
+                label: '负载均衡',
+                children: <ServiceUpstreamPanel service={service} canWrite={canWrite} liveSync={liveSync} onChanged={load} />,
               },
               {
                 key: 'policies',

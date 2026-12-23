@@ -201,6 +201,12 @@ func (s *ConfigService) previewSnapshotRollback(ctx context.Context, callerTenan
 	if err != nil {
 		return model.PreviewDiff{}, err
 	}
+	if !model.SnapshotManagesGatewayUpstreams(desired) {
+		bucket(&diff, model.ResourceChange{
+			Kind: "gateway_upstream", Name: "upstreams", Action: "skipped",
+			Reason: "snapshot has no Upstream section; live Kong Upstreams and Targets are left unchanged",
+		})
+	}
 	if !model.SnapshotManagesMCP(desired) {
 		bucket(&diff, model.ResourceChange{
 			Kind: "mcp_server", Name: "mcp", Action: "skipped",
@@ -332,10 +338,18 @@ func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, u
 		return nil, err
 	}
 	apply := snap
+	if !model.SnapshotManagesGatewayUpstreams(snap) && s.gateway.ManagesGatewayUpstreams() {
+		apply.GatewayUpstreams = append([]model.GatewayUpstream(nil), current.GatewayUpstreams...)
+		apply.GatewayTargets = append([]model.GatewayTarget(nil), current.GatewayTargets...)
+		apply.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+	}
 	if !model.SnapshotManagesMCP(snap) && s.gateway.ManagesMCP() {
 		apply.MCPUpstreams = append([]model.MCPUpstream(nil), current.MCPUpstreams...)
 		apply.MCPServers = append([]model.MCPServer(nil), current.MCPServers...)
 		apply.MCPTools = append([]model.MCPTool(nil), current.MCPTools...)
+		apply.MCPResources = append([]model.MCPResource(nil), current.MCPResources...)
+		apply.MCPPrompts = append([]model.MCPPrompt(nil), current.MCPPrompts...)
+		apply.MCPServerUpstreams = append([]model.MCPServerUpstream(nil), current.MCPServerUpstreams...)
 		apply.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
 	}
 	summary := fmt.Sprintf("rollback to version %d", target.VersionNumber)

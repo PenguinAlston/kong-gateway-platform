@@ -293,6 +293,26 @@ func (s *GatewayService) DeleteOwnedExtras(ctx context.Context, tenantID, env st
 			return err
 		}
 	}
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(desired) {
+		keepUpstreams := map[string]bool{}
+		for _, item := range desired.GatewayUpstreams {
+			if item.KongID != "" {
+				keepUpstreams[item.KongID] = true
+			}
+		}
+		liveUpstreams, err := s.kong.ListUpstreams(ctx)
+		if err != nil {
+			return err
+		}
+		for _, item := range liveUpstreams {
+			if keepUpstreams[item.ID] || !ownedExtra(item.Tags, tenantID, env) {
+				continue
+			}
+			if err := s.kong.DeleteUpstream(ctx, item.ID); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
