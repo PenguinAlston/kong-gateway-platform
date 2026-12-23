@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert, Button, Card, Descriptions, Form, InputNumber, Modal, Select, Skeleton, Space, Tabs, Tag, Typography, message,
 } from 'antd'
-import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, ApiOutlined, EditOutlined } from '@ant-design/icons'
 import { errorMessage, mcp, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import CopyButton from '../components/CopyButton'
@@ -14,6 +14,8 @@ import EllipsisText from '../components/EllipsisText'
 import McpDebugPanel from '../components/McpDebugPanel'
 import McpServerFormFields from '../components/McpServerFormFields'
 import McpToolsPanel from '../components/McpToolsPanel'
+import DebugResultCard from '../components/DebugResultCard'
+import { useDebugScope } from '../components/DebugScopeBar'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { confirmDiscard } from '../utils/unsaved'
 import {
@@ -65,6 +67,8 @@ export default function McpServerDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savingPolicy, setSavingPolicy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [connectionResult, setConnectionResult] = useState(null)
   const [pending, setPending] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [form] = Form.useForm()
@@ -103,6 +107,7 @@ export default function McpServerDetailPage() {
 
   const caps = modeCapabilities(capabilities, server?.mode)
   const showTools = runtimeSupportsTools(capabilities, server?.mode)
+  const { environment: scopeEnv, blockReason, canSend } = useDebugScope(server?.tenant_id, server?.env)
   const allowed = allowedTransportOptions(capabilities, server?.mode).map((item) => item.value)
   const onboard = searchParams.get('onboard') === '1'
   const requestedTab = searchParams.get('tab')
@@ -169,6 +174,25 @@ export default function McpServerDetailPage() {
     }
   }
 
+  const onTestConnection = async () => {
+    if (!server || testing || !canSend) return
+    setTesting(true)
+    try {
+      const result = await mcp.test(id, { environment: scopeEnv })
+      setConnectionResult(result)
+      if (result.error) {
+        message.error(result.error)
+      } else {
+        message.success(`连接测试完成，HTTP ${result.status_code}，耗时 ${result.latency_ms} ms`)
+      }
+    } catch (err) {
+      setConnectionResult(null)
+      message.error(errorMessage(err, '连接测试失败'))
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const onDelete = async () => {
     setConfirming(true)
     try {
@@ -206,6 +230,8 @@ export default function McpServerDetailPage() {
             </Space>
           </Descriptions.Item>
           <Descriptions.Item label="描述" span={2}>{server.description || '-'}</Descriptions.Item>
+          <Descriptions.Item label="Gateway Server ID"><EllipsisText value={server.id} maxWidth={280} /></Descriptions.Item>
+          <Descriptions.Item label="Upstream ID"><EllipsisText value={server.upstream_id || server.upstream?.id || '-'} maxWidth={280} /></Descriptions.Item>
         </Descriptions>
       ) : null,
     },
@@ -228,17 +254,57 @@ export default function McpServerDetailPage() {
               showIcon
               style={{ marginBottom: 16 }}
               message="代理模式把请求转到上游 MCP"
-              description="平台不探测上游协议。连接测试将在后续任务提供。"
+              description="连接数据保存在 MCP Upstream。测试只访问已存储的上游地址，并复用与在线调试相同的 SSRF 防护。"
             />
           )}
-          <Descriptions size="small" column={2}>
-            <Descriptions.Item label="上游地址">
-              {server.mode === 'rest_adapter' ? '平台内置运行时' : <EllipsisText value={server.upstream_url || '-'} maxWidth={360} />}
-            </Descriptions.Item>
+          <Descriptions size="small" column={2} title="MCP Gateway Server" style={{ marginBottom: 16 }}>
+            <Descriptions.Item label="名称">{server.name}</Descriptions.Item>
+            <Descriptions.Item label="网关路径"><EllipsisText value={server.gateway_path} maxWidth={280} /></Descriptions.Item>
+            <Descriptions.Item label="传输">{transportLabel(server.transport)}</Descriptions.Item>
+            <Descriptions.Item label="认证">{server.auth_type}</Descriptions.Item>
+            <Descriptions.Item label="每分钟限流">{server.rate_limit_rpm > 0 ? `${server.rate_limit_rpm}/min` : '不限流'}</Descriptions.Item>
             <Descriptions.Item label="读超时">{server.read_timeout_ms} ms</Descriptions.Item>
             <Descriptions.Item label="写超时">{server.write_timeout_ms} ms</Descriptions.Item>
             <Descriptions.Item label="连接超时">{server.connect_timeout_ms} ms</Descriptions.Item>
           </Descriptions>
+          <Descriptions size="small" column={2} title="MCP Upstream">
+            <Descriptions.Item label="Upstream ID"><EllipsisText value={server.upstream?.id || server.upstream_id || '-'} maxWidth={280} /></Descriptions.Item>
+            <Descriptions.Item label="名称">{server.upstream?.name || server.name}</Descriptions.Item>
+            <Descriptions.Item label="模式">{modeLabel(server.upstream?.mode || server.mode)}</Descriptions.Item>
+            <Descriptions.Item label="状态">{server.upstream?.status || '-'}</Descriptions.Item>
+            <Descriptions.Item label="连接地址" span={2}>
+              {server.mode === 'rest_adapter'
+                ? '平台内置运行时'
+                : <EllipsisText value={server.upstream?.url || server.upstream_url || '-'} maxWidth={360} />}
+            </Descriptions.Item>
+          </Descriptions>
+          {server.mode === 'proxy' && (
+            <div style={{ marginTop: 16 }}>
+              {blockReason ? <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={blockReason} /> : null}
+              {canWrite ? (
+                <Button icon={<ApiOutlined />} onClick={onTestConnection} loading={testing} disabled={!canSend || testing}>
+                  测试上游连接
+                </Button>
+              ) : (
+                <Alert type="info" showIcon message="当前账号不能执行 MCP 连接测试。" />
+              )}
+              {connectionResult && (
+                <DebugResultCard
+                  title="连接测试结果"
+                  items={[
+                    { label: '上游', value: <EllipsisText value={connectionResult.url || '-'} maxWidth={360} /> },
+                    { label: '状态码', value: connectionResult.status_code || '-' },
+                    { label: '耗时', value: `${connectionResult.latency_ms ?? '-'} ms` },
+                    { label: '错误', value: connectionResult.error || '-' },
+                  ]}
+                  sections={connectionResult.body_preview ? [{
+                    title: '响应预览',
+                    content: <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{connectionResult.body_preview}</pre>,
+                  }] : []}
+                />
+              )}
+            </div>
+          )}
           {caps && (
             <Paragraph type="secondary" style={{ marginTop: 16 }}>
               Streamable HTTP：{capabilityStatusLabel(caps.streamable_http?.status)}；
@@ -330,7 +396,7 @@ export default function McpServerDetailPage() {
         <>
           <PageHeader
             title={server.name || 'MCP Server 详情'}
-            description="在此工作区查看概览、上游、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。保存后立即同步到 Kong。"
+            description="在此工作区查看 Gateway Server 与 Upstream、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。保存后立即同步到 Kong。"
             extra={canWrite ? (
               <Space>
                 <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>

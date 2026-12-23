@@ -215,6 +215,8 @@ export default function ConfigVersionsPage() {
         columns={[
           { title: '版本', dataIndex: 'version_number', width: 80, className: 'tabular-nums' },
           { title: '环境', dataIndex: 'environment', width: 100 },
+          { title: '集群', dataIndex: 'cluster_id', width: 140, render: (value) => <EllipsisText value={value || '-'} maxWidth={120} code /> },
+          { title: '资源种类', dataIndex: 'resource_kinds', render: (value) => (value || []).map((kind) => <Tag key={kind}>{kind}</Tag>) },
           { title: '状态', dataIndex: 'status', width: 160, render: (value) => <Tag color={value === 'published' ? 'green' : 'default'}>{value === 'published' ? '快照已保存' : value}</Tag> },
           { title: '说明', dataIndex: 'change_summary', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
           { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },

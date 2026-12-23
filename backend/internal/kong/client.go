@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,6 +69,7 @@ const maxKongResponseBytes = 1 << 20
 
 // Client talks to Kong only through the Admin API.
 type Client struct {
+	mu         sync.RWMutex
 	baseURL    string
 	httpClient *http.Client
 	retries    int
@@ -90,6 +92,30 @@ func NewAuthenticatedClient(baseURL string, auth Auth) *Client {
 		backoff:    100 * time.Millisecond,
 		auth:       auth,
 	}
+}
+
+// Configure replaces the Admin URL and credentials used by later requests.
+func (c *Client) Configure(baseURL string, auth Auth) {
+	if c == nil {
+		return
+	}
+	if auth.APIKeyHeader == "" {
+		auth.APIKeyHeader = "apikey"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.baseURL = strings.TrimRight(baseURL, "/")
+	c.auth = auth
+}
+
+// Endpoint returns the current Admin URL and credentials.
+func (c *Client) Endpoint() (string, Auth) {
+	if c == nil {
+		return "", Auth{}
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.baseURL, c.auth
 }
 
 type Ref struct {
@@ -375,7 +401,8 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 	if len(payload) > 0 {
 		reader = bytes.NewReader(payload)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	baseURL, auth := c.Endpoint()
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reader)
 	if err != nil {
 		return err
 	}
@@ -383,10 +410,10 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 	if len(payload) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	c.applyAuth(req)
+	applyAuth(req, auth)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("kong request failed: %s", c.redact(err.Error()))
+		return fmt.Errorf("kong request failed: %s", redactSecrets(err.Error(), auth))
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
@@ -404,7 +431,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 		if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
 			return nil
 		}
-		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Body: c.redact(string(respBody))}
+		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Body: redactSecrets(string(respBody), auth)}
 	}
 	if out == nil || len(bytes.TrimSpace(respBody)) == 0 {
 		return nil
@@ -415,27 +442,27 @@ func (c *Client) doOnce(ctx context.Context, method, path string, payload []byte
 	return nil
 }
 
-func (c *Client) applyAuth(req *http.Request) {
-	if c.auth.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.auth.Token)
-	} else if c.auth.Username != "" && c.auth.Password != "" {
-		req.SetBasicAuth(c.auth.Username, c.auth.Password)
+func applyAuth(req *http.Request, auth Auth) {
+	if auth.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+auth.Token)
+	} else if auth.Username != "" && auth.Password != "" {
+		req.SetBasicAuth(auth.Username, auth.Password)
 	}
-	if c.auth.APIKey != "" {
-		header := c.auth.APIKeyHeader
+	if auth.APIKey != "" {
+		header := auth.APIKeyHeader
 		if header == "" {
 			header = "apikey"
 		}
-		req.Header.Set(header, c.auth.APIKey)
+		req.Header.Set(header, auth.APIKey)
 	}
 }
 
-func (c *Client) redact(value string) string {
+func redactSecrets(value string, auth Auth) string {
 	if value == "" {
 		return value
 	}
 	out := value
-	for _, secret := range c.auth.secrets() {
+	for _, secret := range auth.secrets() {
 		if secret == "" {
 			continue
 		}

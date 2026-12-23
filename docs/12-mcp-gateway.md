@@ -43,7 +43,8 @@ Kong 路由仍允许 `GET` / `POST` / `DELETE`，但 GET 到达内置运行时�
 - 平台不实现 Streamable HTTP 或 SSE，也不探测上游是否支持这些协议。
 - 能力矩阵把 proxy 的各项标为 `depends_on_upstream`，`probed=false`。
 - 允许保存 `transport=streamable_http` 或 `transport=sse`，该字段只作为客户端提示，不改变 Kong 插件或转发方法。
-- 上游探测放到后续任务，不在本阶段假装已经发现协议。
+- 已认证的连接测试 `POST /api/v1/mcp/servers/:id/test` 只访问该 Gateway Server 已存储的 Upstream URL，复用与在线调试相同的 SSRF 防护（禁用环境代理、只拨号已校验解析地址、重定向不得离开该上游源）。结果返回状态码、耗时和错误。该测试不探测 Streamable HTTP / SSE 等协议能力，能力矩阵仍为 `depends_on_upstream` 且 `probed=false`。
+- `rest_adapter` 继续使用运行时 `tools/list` / `tools/call` 测试，不走上游连接测试。
 
 ## 4. 控制台
 
@@ -52,9 +53,12 @@ MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/c
 - `rest_adapter` 只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405。
 - `proxy` 可保留 SSE 选项，但文案写明取决于上游、平台未探测。
 - 新建走分步向导：模式 → 连接 → 认证/限流 → 保存。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。保存仍立即同步到 Kong，随后打开 `/mcp/:id` 的客户端配置。
-- 列表链接到详情。详情包含概览、上游、策略、客户端配置；仅当能力矩阵 `tools.supported=true` 时展示 Tools 与在线调试。
+- 列表链接到详情。详情同时展示 MCP Gateway Server（路径、认证、限流、协议）和 MCP Upstream（连接地址）。仅当能力矩阵 `tools.supported=true` 时展示 Tools 与在线调试。
+- 代理模式在 `/mcp/:id` 提供「测试上游连接」。`tenant_user` 对该写类测试返回 403。
 - MCP 在线调试留在详情页，与 API 调试共用租户/环境上下文和结果布局。未选择租户，或 Server 环境与顶栏环境不一致时不能发送。
 - 在线调试仍只覆盖平台运行时已实现的 `tools/list` 与 `tools/call`。
 - 认证和每分钟限流在详情页策略页签编辑；插件中心只做发现与高级管理。
+
+连接数据存放在 `mcp_upstreams`，Gateway Server 通过 `upstream_id` 引用。现有 `mcp_servers.upstream_url` 在一个发布周期内继续读写，创建/更新接口保持兼容。Kong 下发使用解析后的 Upstream URL。配置快照与环境同步仍只覆盖服务、路由和插件，不因这次拆分改变。
 
 租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。

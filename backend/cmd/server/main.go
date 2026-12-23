@@ -36,7 +36,7 @@ func main() {
 	if err := migrate.Apply(context.Background(), db); err != nil {
 		log.Fatal("failed to apply migrations: ", err)
 	}
-	if err := migrate.SeedCluster(context.Background(), db, cfg.KongAdminURL); err != nil {
+	if err := migrate.SeedCluster(context.Background(), db, cfg.KongAdminURL, cfg.KongProxyURL); err != nil {
 		log.Fatal("failed to seed kong cluster: ", err)
 	}
 
@@ -51,6 +51,11 @@ func main() {
 	}()
 
 	kongClient := kong.NewAuthenticatedClient(cfg.KongAdminURL, cfg.KongAdminAuth)
+	clusterRepo := repository.NewClusterRepo(db)
+	clusterService := service.NewClusterService(clusterRepo, kongClient, cfg.KongAdminURL, cfg.KongProxyURL, cfg.KongAdminAuth)
+	if err := clusterService.ApplyRuntime(context.Background()); err != nil {
+		log.Fatal("failed to apply default cluster runtime: ", err)
+	}
 	tokenRevocation := repository.NewTokenRevocation(redisClient)
 
 	userRepo := repository.NewUserRepo(db)
@@ -79,6 +84,7 @@ func main() {
 	gatewayService.SetUsageIngest(cfg.UsageIngestURL, cfg.UsageIngestToken)
 	credentialService.SetAuditor(auditService)
 	configService.SetAuditor(auditService)
+	clusterService.SetAuditor(auditService)
 	usageRepo := repository.NewUsageRepo(db)
 	alertRepo := repository.NewAlertRepo(db)
 	alertService := service.NewAlertService(alertRepo, usageRepo)
@@ -136,6 +142,12 @@ func main() {
 			protected.GET("/config/export", handler.ExportConfig(configService))
 			protected.GET("/alert-rules", handler.ListAlerts(alertService))
 
+			protected.GET("/clusters", middleware.RequireRole("platform_admin"), handler.ListClusters(clusterService))
+			protected.GET("/clusters/default/health", middleware.RequireRole("platform_admin"), handler.GetDefaultClusterHealth(clusterService))
+			protected.GET("/clusters/:id", middleware.RequireRole("platform_admin"), handler.GetCluster(clusterService))
+			protected.GET("/clusters/:id/health", middleware.RequireRole("platform_admin"), handler.GetClusterHealth(clusterService))
+			protected.PUT("/clusters/:id", middleware.RequireRole("platform_admin"), handler.UpdateCluster(clusterService))
+
 			protected.GET("/tenants", handler.ListTenants(tenantService))
 			protected.POST("/tenants", middleware.RequireRole("platform_admin"), handler.CreateTenant(tenantService, authService))
 			protected.GET("/tenants/:id", handler.GetTenant(tenantService))
@@ -159,6 +171,8 @@ func main() {
 			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
 			protected.GET("/mcp/servers/:id", handler.GetMCPServer(mcpService))
 			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))
+			protected.GET("/mcp/upstreams", handler.ListMCPUpstreams(mcpService))
+			protected.GET("/mcp/upstreams/:id", handler.GetMCPUpstream(mcpService))
 
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())
@@ -169,7 +183,7 @@ func main() {
 			mutate.POST("/mcp/servers/:id/tools", handler.CreateMCPTool(mcpService))
 			mutate.PUT("/mcp/servers/:id/tools/:tool_id", handler.UpdateMCPTool(mcpService))
 			mutate.DELETE("/mcp/servers/:id/tools/:tool_id", handler.DeleteMCPTool(mcpService))
-			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpRuntime))
+			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpService, mcpRuntime))
 			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))

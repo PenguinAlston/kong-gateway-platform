@@ -76,16 +76,70 @@ type Plugin struct {
 type ConfigVersion struct {
 	ID             string     `json:"id"`
 	TenantID       string     `json:"tenant_id"`
-	ClusterID      string     `json:"cluster_id,omitempty"`
+	ClusterID      string     `json:"cluster_id"`
 	Environment    string     `json:"environment"`
 	VersionNumber  int        `json:"version_number"`
 	Status         string     `json:"status"`
 	ConfigSnapshot string     `json:"config_snapshot"`
+	ResourceKinds  []string   `json:"resource_kinds"`
 	ChangeSummary  string     `json:"change_summary"`
 	RollbackFrom   string     `json:"rollback_from,omitempty"`
 	CreatedBy      string     `json:"created_by"`
 	PublishedAt    *time.Time `json:"published_at,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// KongCluster is the platform inventory row for a Gateway Cluster.
+// Secret fields are stored for runtime use and omitted from JSON.
+type KongCluster struct {
+	ID               string     `json:"id"`
+	TenantID         string     `json:"tenant_id,omitempty"`
+	Name             string     `json:"name"`
+	AdminURL         string     `json:"admin_url"`
+	ProxyURL         string     `json:"proxy_url,omitempty"`
+	Environment      string     `json:"environment"`
+	Status           string     `json:"status"`
+	AuthType         string     `json:"auth_type"`
+	AuthUsername     string     `json:"auth_username,omitempty"`
+	AuthAPIKeyHeader string     `json:"auth_api_key_header,omitempty"`
+	AuthConfigured   bool       `json:"auth_configured"`
+	LastHealthAt     *time.Time `json:"last_health_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	AuthToken        string     `json:"-"`
+	AuthPassword     string     `json:"-"`
+	AuthAPIKey       string     `json:"-"`
+}
+
+// ClusterUpdate is a partial write for the default Gateway Cluster.
+type ClusterUpdate struct {
+	AdminURL         *string `json:"admin_url"`
+	ProxyURL         *string `json:"proxy_url"`
+	Status           *string `json:"status"`
+	AuthType         *string `json:"auth_type"`
+	AuthToken        *string `json:"auth_token"`
+	AuthUsername     *string `json:"auth_username"`
+	AuthPassword     *string `json:"auth_password"`
+	AuthAPIKey       *string `json:"auth_api_key"`
+	AuthAPIKeyHeader *string `json:"auth_api_key_header"`
+}
+
+// PlaneHealth is one Control Plane or Data Plane probe result.
+type PlaneHealth struct {
+	Status    string `json:"status"`
+	Endpoint  string `json:"endpoint,omitempty"`
+	LatencyMs int64  `json:"latency_ms"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ClusterHealth is the default cluster's live probe plus stored last_health_at.
+type ClusterHealth struct {
+	ClusterID    string      `json:"cluster_id"`
+	Name         string      `json:"name"`
+	Status       string      `json:"status"`
+	ControlPlane PlaneHealth `json:"control_plane"`
+	DataPlane    PlaneHealth `json:"data_plane"`
+	LastHealthAt *time.Time  `json:"last_health_at,omitempty"`
 }
 
 type AuditFilter struct {
@@ -183,11 +237,17 @@ type RateLimit struct {
 	KongPluginID string `json:"kong_plugin_id"`
 }
 
+// SnapshotResourceKinds are the kinds captured by a revision today.
+// PR2-04 can append MCP kinds on new rows without rewriting old snapshots.
+var SnapshotResourceKinds = []string{"services", "routes", "plugins"}
+
 type Snapshot struct {
-	Environment string    `json:"environment"`
-	Services    []Service `json:"services"`
-	Routes      []Route   `json:"routes"`
-	Plugins     []Plugin  `json:"plugins"`
+	Environment   string    `json:"environment"`
+	ClusterID     string    `json:"cluster_id,omitempty"`
+	ResourceKinds []string  `json:"resource_kinds,omitempty"`
+	Services      []Service `json:"services"`
+	Routes        []Route   `json:"routes"`
+	Plugins       []Plugin  `json:"plugins"`
 }
 
 type Credential struct {
@@ -209,31 +269,47 @@ type Credential struct {
 	LastUsedAt       *time.Time `json:"last_used_at"`
 }
 
+// MCPUpstream holds connection data for a Gateway Server: the backend MCP URL
+// or the rest_adapter runtime address.
+type MCPUpstream struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenant_id"`
+	Env       string    `json:"env"`
+	Name      string    `json:"name"`
+	Mode      string    `json:"mode"`
+	URL       string    `json:"url"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type MCPServer struct {
-	ID                    string    `json:"id"`
-	TenantID              string    `json:"tenant_id"`
-	Env                   string    `json:"env"`
-	Name                  string    `json:"name"`
-	Slug                  string    `json:"slug"`
-	Description           string    `json:"description"`
-	Mode                  string    `json:"mode"`
-	Transport             string    `json:"transport"`
-	UpstreamURL           string    `json:"upstream_url"`
-	GatewayPath           string    `json:"gateway_path"`
-	GatewayURL            string    `json:"gateway_url,omitempty"`
-	AuthType              string    `json:"auth_type"`
-	RateLimitRPM          *int      `json:"rate_limit_rpm"`
-	ReadTimeoutMs         int       `json:"read_timeout_ms"`
-	WriteTimeoutMs        int       `json:"write_timeout_ms"`
-	ConnectTimeoutMs      int       `json:"connect_timeout_ms"`
-	KongServiceID         string    `json:"kong_service_id"`
-	KongRouteID           string    `json:"kong_route_id"`
-	KongAuthPluginID      string    `json:"kong_auth_plugin_id"`
-	KongRatePluginID      string    `json:"kong_rate_plugin_id"`
-	KongTransformPluginID string    `json:"kong_transform_plugin_id"`
-	Status                string    `json:"status"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	ID                    string       `json:"id"`
+	TenantID              string       `json:"tenant_id"`
+	Env                   string       `json:"env"`
+	Name                  string       `json:"name"`
+	Slug                  string       `json:"slug"`
+	Description           string       `json:"description"`
+	Mode                  string       `json:"mode"`
+	Transport             string       `json:"transport"`
+	UpstreamID            string       `json:"upstream_id,omitempty"`
+	UpstreamURL           string       `json:"upstream_url"`
+	Upstream              *MCPUpstream `json:"upstream,omitempty"`
+	GatewayPath           string       `json:"gateway_path"`
+	GatewayURL            string       `json:"gateway_url,omitempty"`
+	AuthType              string       `json:"auth_type"`
+	RateLimitRPM          *int         `json:"rate_limit_rpm"`
+	ReadTimeoutMs         int          `json:"read_timeout_ms"`
+	WriteTimeoutMs        int          `json:"write_timeout_ms"`
+	ConnectTimeoutMs      int          `json:"connect_timeout_ms"`
+	KongServiceID         string       `json:"kong_service_id"`
+	KongRouteID           string       `json:"kong_route_id"`
+	KongAuthPluginID      string       `json:"kong_auth_plugin_id"`
+	KongRatePluginID      string       `json:"kong_rate_plugin_id"`
+	KongTransformPluginID string       `json:"kong_transform_plugin_id"`
+	Status                string       `json:"status"`
+	CreatedAt             time.Time    `json:"created_at"`
+	UpdatedAt             time.Time    `json:"updated_at"`
 }
 
 type MCPTool struct {
@@ -266,4 +342,14 @@ type MCPTestResult struct {
 	Method    string          `json:"method"`
 	LatencyMs int64           `json:"latency_ms"`
 	Result    json.RawMessage `json:"result"`
+}
+
+// MCPConnectionTestResult is the proxy-mode reachability check against the stored upstream.
+type MCPConnectionTestResult struct {
+	URL         string `json:"url"`
+	StatusCode  int    `json:"status_code"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Error       string `json:"error,omitempty"`
+	BodyPreview string `json:"body_preview,omitempty"`
+	Truncated   bool   `json:"truncated,omitempty"`
 }

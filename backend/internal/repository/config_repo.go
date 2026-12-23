@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -29,10 +30,17 @@ func (r *ConfigRepo) Create(ctx context.Context, v *model.ConfigVersion) error {
 	if v.ConfigSnapshot == "" {
 		v.ConfigSnapshot = "{}"
 	}
-	_, err := r.db.Pool.Exec(ctx, `
-		INSERT INTO config_versions (id, tenant_id, cluster_id, environment, version_number, status, config_snapshot, change_summary, rollback_from, created_by, published_at, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)`,
-		v.ID, v.TenantID, nullable(v.ClusterID), v.Environment, v.VersionNumber, v.Status, v.ConfigSnapshot, v.ChangeSummary, nullable(v.RollbackFrom), nullable(v.CreatedBy), v.PublishedAt, v.CreatedAt)
+	if len(v.ResourceKinds) == 0 {
+		v.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+	}
+	kinds, err := json.Marshal(v.ResourceKinds)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Pool.Exec(ctx, `
+		INSERT INTO config_versions (id, tenant_id, cluster_id, environment, version_number, status, config_snapshot, resource_kinds, change_summary, rollback_from, created_by, published_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11, $12, $13)`,
+		v.ID, v.TenantID, nullable(v.ClusterID), v.Environment, v.VersionNumber, v.Status, v.ConfigSnapshot, string(kinds), v.ChangeSummary, nullable(v.RollbackFrom), nullable(v.CreatedBy), v.PublishedAt, v.CreatedAt)
 	return err
 }
 
@@ -112,14 +120,14 @@ func (r *ConfigRepo) DefaultClusterID(ctx context.Context) (string, error) {
 }
 
 const configSelect = `
-	SELECT id, tenant_id, cluster_id, environment, version_number, status, config_snapshot, change_summary, rollback_from, created_by, published_at, created_at
+	SELECT id, tenant_id, cluster_id, environment, version_number, status, config_snapshot, resource_kinds, change_summary, rollback_from, created_by, published_at, created_at
 	FROM config_versions`
 
 func scanConfig(row rowScanner) (*model.ConfigVersion, error) {
 	var v model.ConfigVersion
 	var clusterID, rollbackFrom, createdBy *string
-	var snapshot []byte
-	if err := row.Scan(&v.ID, &v.TenantID, &clusterID, &v.Environment, &v.VersionNumber, &v.Status, &snapshot, &v.ChangeSummary, &rollbackFrom, &createdBy, &v.PublishedAt, &v.CreatedAt); err != nil {
+	var snapshot, kinds []byte
+	if err := row.Scan(&v.ID, &v.TenantID, &clusterID, &v.Environment, &v.VersionNumber, &v.Status, &snapshot, &kinds, &v.ChangeSummary, &rollbackFrom, &createdBy, &v.PublishedAt, &v.CreatedAt); err != nil {
 		return nil, err
 	}
 	v.ClusterID = deref(clusterID)
@@ -130,5 +138,20 @@ func scanConfig(row rowScanner) (*model.ConfigVersion, error) {
 	} else {
 		v.ConfigSnapshot = string(snapshot)
 	}
+	v.ResourceKinds = decodeResourceKinds(kinds, v.ConfigSnapshot)
 	return &v, nil
+}
+
+func decodeResourceKinds(raw []byte, snapshot string) []string {
+	var kinds []string
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &kinds); err == nil && len(kinds) > 0 {
+			return kinds
+		}
+	}
+	var snap model.Snapshot
+	if err := json.Unmarshal([]byte(snapshot), &snap); err == nil && len(snap.ResourceKinds) > 0 {
+		return snap.ResourceKinds
+	}
+	return append([]string(nil), model.SnapshotResourceKinds...)
 }

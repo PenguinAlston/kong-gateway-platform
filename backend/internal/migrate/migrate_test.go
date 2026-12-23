@@ -26,10 +26,10 @@ func TestApplyIsIdempotent(t *testing.T) {
 	if err := Apply(ctx, db); err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
-	if err := SeedCluster(ctx, db, "http://kong:8001"); err != nil {
+	if err := SeedCluster(ctx, db, "http://kong:8001", "http://kong:8000"); err != nil {
 		t.Fatalf("seed cluster: %v", err)
 	}
-	if err := SeedCluster(ctx, db, "http://kong:8001"); err != nil {
+	if err := SeedCluster(ctx, db, "http://kong:8001", "http://kong:8000"); err != nil {
 		t.Fatalf("seed cluster again: %v", err)
 	}
 
@@ -42,6 +42,7 @@ func TestApplyIsIdempotent(t *testing.T) {
 		"kong_clusters",
 		"mcp_servers",
 		"mcp_tools",
+		"mcp_upstreams",
 		"plugins",
 		"rate_limits",
 		"routes",

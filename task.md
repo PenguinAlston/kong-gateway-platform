@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR1-01 through PR1-07 and PR1-10 through PR1-12 are implemented on the stacked product-review branches. Next product slices are PR1-09 (split MCP Upstream) and PR1-08 (proxy connection test). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-03 are implemented on the stacked product-review branches. Next product work is PR2-04 (include MCP in revisions, snapshots, and environment sync). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -309,17 +309,19 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   PR slice: MCP create wizard  
   Done: `/mcp/new` walks mode → connection → auth/limit, reads transports from `GET /api/v1/mcp/capabilities`, requires an upstream URL for proxy, skips it for rest_adapter, live-syncs on save, and lands on `/mcp/:id?tab=client`. rest_adapter can continue to Tools and debug from detail.
 
-- [ ] **PR1-08** P1 — MCP connection test for proxy mode  
+- [x] **PR1-08** P1 — MCP connection test for proxy mode  
   Outcome: operators can test upstream reachability before trusting a proxy server.  
   Acceptance: authenticated test hits only the stored upstream (SSRF controls similar to debug); result shows status/latency/error; rest_adapter continues to use runtime test; tenant_user gets 403 on mutate test if it is a write-class call.  
   Depends on: PR1-06  
-  PR slice: proxy test API + detail action
+  PR slice: proxy test API + detail action  
+  Done: `POST /api/v1/mcp/servers/:id/test` on a proxy server posts initialize to the stored Upstream URL only, with debug-style SSRF controls, and returns status/latency/error. rest_adapter still uses the runtime test. The action is on `/mcp/:id`. `tenant_user` gets 403 because the route stays on the writer group.
 
-- [ ] **PR1-09** P0 — Split MCP Upstream from MCP Gateway Server (additive schema)  
+- [x] **PR1-09** P0 — Split MCP Upstream from MCP Gateway Server (additive schema)  
   Outcome: connection data lives on Upstream; Gateway Server keeps path, auth, limit, protocol.  
   Acceptance: new `mcp_upstreams` (or equivalent) with tenant FK; existing `mcp_servers` rows backfilled; APIs remain backward compatible for one release; UI detail shows both objects; Kong push still uses the resolved upstream URL.  
   Depends on: PR1-06  
-  PR slice: migration + model/repo/service + detail fields
+  PR slice: migration + model/repo/service + detail fields  
+  Done: migration `006_mcp_upstreams.sql` adds `mcp_upstreams` with tenant FK and backfills existing `mcp_servers`. Create/update still accept `upstream_url`. Detail shows both objects. Kong push uses the resolved Upstream URL. Snapshots and env sync stay on services/routes/plugins.
 
 - [x] **PR1-10** P1 — Unify debug entry and context  
   Outcome: API debug and MCP debug share tenant/env context and a common result layout.  
@@ -346,23 +348,26 @@ Goal: users know where to start, in what order to work, and which protocol / sav
 
 Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply; prod save must stop meaning “live on Kong” once PR2-07 lands.
 
-- [ ] **PR2-01** P0 — Single-cluster inventory  
+- [x] **PR2-01** P0 — Single-cluster inventory  
   Outcome: platform admins can view and edit the default Gateway Cluster (Admin URL, auth, status) without multi-cluster scheduling.  
   Acceptance: API lists/gets/updates `kong_clusters`; runtime uses the default cluster Admin URL (config fallback remains); secrets are not returned in GET; UI under Platform; tenant users cannot manage clusters.  
   Depends on: PR1-03  
-  PR slice: cluster API + platform page
+  PR slice: cluster API + platform page  
+  Done: `GET/PUT /api/v1/clusters` manages the default `kong_clusters` row. Runtime uses the stored Admin URL and auth, with `KONG_ADMIN_URL` / env auth as fallback. GET omits secrets. `/clusters` is under 平台管理 and `platform_admin` only.
 
-- [ ] **PR2-02** P0 — Show Control Plane / Data Plane health for the default cluster  
+- [x] **PR2-02** P0 — Show Control Plane / Data Plane health for the default cluster  
   Outcome: operators see whether Admin API and proxy/health endpoints respond.  
   Acceptance: read API reuses `/readyz` Kong probe plus cluster row `last_health_at`; UI shows healthy/unhealthy; no fake multi-DP inventory.  
   Depends on: PR2-01  
-  PR slice: cluster health read + UI
+  PR slice: cluster health read + UI  
+  Done: `GET /api/v1/clusters/:id/health` reuses `kong.Client.Healthy` and probes the cluster proxy URL, then writes `last_health_at`. The clusters page shows healthy/unhealthy for Control Plane and Data Plane only.
 
-- [ ] **PR2-03** P0 — Revision model on top of `config_versions`  
+- [x] **PR2-03** P0 — Revision model on top of `config_versions`  
   Outcome: a revision is an immutable snapshot with cluster_id, tenant, env, and included resource kinds.  
   Acceptance: creating a revision never mutates an old row’s snapshot; list/get remain tenant-scoped; MCP servers/tools can be added in PR2-04 without rewriting history.  
   Depends on: PR2-01  
-  PR slice: config version immutability + cluster_id required
+  PR slice: config version immutability + cluster_id required  
+  Done: new revisions require `cluster_id` and store `resource_kinds` (`services`, `routes`, `plugins`). Snapshot rows are immutable after insert; later publishes insert a new row. List/get stay tenant-scoped. PR2-04 can append MCP kinds on new revisions only.
 
 - [ ] **PR2-04** P0 — Include MCP in revisions, snapshots, and environment sync  
   Outcome: MCP Gateway Servers and tools travel with API config.  
@@ -544,9 +549,10 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
 
 ### Documentation debt found while verifying
 
-- [ ] **PRD-01** P1 — Fix English `docs/02-config-management.md.en` so it matches live-sync + snapshot semantics in the Chinese doc  
+- [x] **PRD-01** P1 — Fix English `docs/02-config-management.md.en` so it matches live-sync + snapshot semantics in the Chinese doc  
   Depends on: none  
-  PR slice: docs only
+  PR slice: docs only  
+  Done: English `docs/02` now describes live save to Kong, version snapshots for compare/rollback, and that saving a snapshot does not publish a new config set.
 
 - [ ] **PRD-02** P2 — Align `docs/07` / `docs/07.en` with the actual JSX console (not the unused TypeScript/Zustand sketch) and add an MCP chapter  
   Depends on: PR1-01  
