@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd'
 import { EditOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
-import { errorMessage, routes, services } from '../api/client'
+import { apis, errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import OpenAPIImportModal from '../components/OpenAPIImportModal'
@@ -24,6 +24,7 @@ const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 export default function RoutesPage() {
   const [list, setList] = useState([])
   const [svcList, setSvcList] = useState([])
+  const [apiList, setApiList] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
@@ -41,11 +42,16 @@ export default function RoutesPage() {
   const load = (isCancelled = () => false) => {
     setLoading(true)
     setError('')
-    Promise.all([routes.list(environment || undefined), services.list(environment || undefined)])
-      .then(([routeRows, serviceRows]) => {
+    Promise.all([
+      routes.list(environment || undefined),
+      services.list(environment || undefined),
+      apis.list(environment || undefined).catch(() => []),
+    ])
+      .then(([routeRows, serviceRows, catalogRows]) => {
         if (isCancelled()) return
         setList(routeRows || [])
         setSvcList(serviceRows || [])
+        setApiList(catalogRows || [])
       })
       .catch((err) => {
         if (!isCancelled()) setError(errorMessage(err, '加载失败'))
@@ -194,6 +200,7 @@ export default function RoutesPage() {
       <OpenAPIImportModal
         open={importOpen}
         services={svcList}
+        catalogs={apiList}
         onClose={() => setImportOpen(false)}
         onImported={load}
       />

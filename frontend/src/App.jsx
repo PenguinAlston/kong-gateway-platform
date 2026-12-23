@@ -1,8 +1,10 @@
-import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
+import Apis from './pages/Apis'
+import ApiDetail from './pages/ApiDetail'
 import Services from './pages/Services'
 import RoutesPage from './pages/Routes'
 import Plugins from './pages/Plugins'
@@ -27,11 +29,6 @@ function PrivateRoute({ children }) {
   return isAuthenticated() ? children : <Navigate to="/login" replace />
 }
 
-function ApiDetailRedirect() {
-  const { id } = useParams()
-  return <Navigate to={`/services/${id}`} replace />
-}
-
 export default function App() {
   return (
     <ConfigProvider
@@ -50,8 +47,8 @@ export default function App() {
         <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/" element={<PrivateRoute><ConsoleProvider><Layout /></ConsoleProvider></PrivateRoute>}>
           <Route index element={<Dashboard />} />
-          <Route path="apis" element={<Services />} />
-          <Route path="apis/:id" element={<ApiDetailRedirect />} />
+          <Route path="apis" element={<Apis />} />
+          <Route path="apis/:id" element={<ApiDetail />} />
           <Route path="services" element={<Services />} />
           <Route path="services/:id" element={<ServiceDetail />} />
           <Route path="routes" element={<RoutesPage />} />

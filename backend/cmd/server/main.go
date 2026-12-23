@@ -68,6 +68,7 @@ func main() {
 	deploymentRepo := repository.NewDeploymentRepo(db)
 	releaseRepo := repository.NewReleaseRepo(db)
 	catalog := repository.NewCatalog(db)
+	apiCatalogRepo := repository.NewAPICatalogRepo(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
 	authService.SetRevoker(tokenRevocation)
@@ -114,6 +115,10 @@ func main() {
 	if err != nil {
 		log.Fatal("failed to configure mcp runtime: ", err)
 	}
+	apiCatalogService := service.NewAPICatalogService(apiCatalogRepo, serviceRepo, routeRepo)
+	apiCatalogService.SetAuditor(auditService)
+	apiCatalogService.SetRelease(configRepo, deploymentRepo)
+	apiCatalogService.SetUsage(usageRepo)
 
 	r := gin.Default()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -188,6 +193,15 @@ func main() {
 			protected.GET("/mcp/upstreams", handler.ListMCPUpstreams(mcpService))
 			protected.GET("/mcp/upstreams/:id", handler.GetMCPUpstream(mcpService))
 
+			protected.GET("/apis", handler.ListAPICatalog(apiCatalogService))
+			protected.GET("/apis/:id", handler.GetAPICatalog(apiCatalogService))
+			protected.GET("/apis/:id/definitions", handler.ListAPIDefinitions(apiCatalogService))
+			protected.GET("/apis/:id/definitions/:definition_id", handler.GetAPIDefinition(apiCatalogService))
+			protected.GET("/apis/:id/definitions/:definition_id/openapi", handler.GetAPIOpenAPI(apiCatalogService))
+			protected.GET("/apis/:id/mappings", handler.ListAPIMappings(apiCatalogService))
+			protected.GET("/apis/:id/publish-history", handler.GetAPIPublishHistory(apiCatalogService))
+			protected.GET("/apis/:id/traffic", handler.GetAPITraffic(apiCatalogService))
+
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())
 			mutate.POST("/debug/request", handler.DebugRequest(debugService))
@@ -211,7 +225,17 @@ func main() {
 			mutate.DELETE("/services/:id", handler.DeleteService(gatewayService))
 			mutate.POST("/routes", handler.CreateRoute(gatewayService))
 			mutate.POST("/routes/import/preview", handler.PreviewOpenAPIImport(configService))
-			mutate.POST("/routes/import", handler.ImportOpenAPI(configService))
+			mutate.POST("/routes/import", handler.ImportOpenAPI(configService, apiCatalogService))
+			mutate.POST("/apis", handler.CreateAPICatalog(apiCatalogService))
+			mutate.PUT("/apis/:id", handler.UpdateAPICatalog(apiCatalogService))
+			mutate.DELETE("/apis/:id", handler.DeleteAPICatalog(apiCatalogService))
+			mutate.POST("/apis/:id/definitions", handler.CreateAPIDefinition(apiCatalogService))
+			mutate.PUT("/apis/:id/definitions/:definition_id", handler.UpdateAPIDefinition(apiCatalogService))
+			mutate.DELETE("/apis/:id/definitions/:definition_id", handler.DeleteAPIDefinition(apiCatalogService))
+			mutate.PUT("/apis/:id/definitions/:definition_id/openapi", handler.PutAPIOpenAPI(apiCatalogService))
+			mutate.DELETE("/apis/:id/definitions/:definition_id/openapi", handler.DeleteAPIOpenAPI(apiCatalogService))
+			mutate.POST("/apis/:id/mappings", handler.CreateAPIMapping(apiCatalogService))
+			mutate.DELETE("/apis/:id/mappings/:mapping_id", handler.DeleteAPIMapping(apiCatalogService))
 			mutate.PUT("/routes/:id", handler.UpdateRoute(gatewayService))
 			mutate.DELETE("/routes/:id", handler.DeleteRoute(gatewayService))
 			mutate.POST("/plugins", handler.CreatePlugin(gatewayService))

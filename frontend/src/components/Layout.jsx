@@ -42,7 +42,7 @@ const environments = [
 
 const paletteItems = [
   { path: '/', label: '工作台', hint: '工作台 · 用量、告警与接入入口' },
-  { path: '/apis', label: 'API 列表', hint: 'API 管理 · 当前以服务与路由映射' },
+  { path: '/apis', label: 'API 列表', hint: 'API 管理 · 目录、定义与网关映射' },
   { path: '/guide', label: 'API 接入向导', hint: 'API 管理 · 名称、后端、路径、认证与测试' },
   { path: '/services', label: '服务（高级）', hint: 'API 管理 · Kong Service' },
   { path: '/routes', label: '全部路由（高级）', hint: 'API 管理 · Kong Route' },

@@ -527,3 +527,86 @@ type MCPConnectionTestResult struct {
 	BodyPreview string `json:"body_preview,omitempty"`
 	Truncated   bool   `json:"truncated,omitempty"`
 }
+
+// APICatalog is a business API entry. It is not a Kong Service.
+type APICatalog struct {
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenant_id"`
+	Environment    string    `json:"environment"`
+	Name           string    `json:"name"`
+	Slug           string    `json:"slug"`
+	Description    string    `json:"description"`
+	Status         string    `json:"status"`
+	CurrentVersion string    `json:"current_version,omitempty"`
+	MappingCount   int       `json:"mapping_count"`
+	HasOpenAPI     bool      `json:"has_openapi"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// APIDefinition stores one version of catalog metadata and an optional OpenAPI document.
+type APIDefinition struct {
+	ID              string    `json:"id"`
+	TenantID        string    `json:"tenant_id"`
+	CatalogID       string    `json:"catalog_id"`
+	Version         string    `json:"version"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	Status          string    `json:"status"`
+	HasOpenAPI      bool      `json:"has_openapi"`
+	OpenAPISpecType string    `json:"openapi_spec_type,omitempty"`
+	OpenAPITitle    string    `json:"openapi_title,omitempty"`
+	OpenAPIVersion  string    `json:"openapi_version,omitempty"`
+	OpenAPIDocument string    `json:"-"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// APIGatewayMapping points a catalog entry at an existing service and/or route.
+type APIGatewayMapping struct {
+	ID           string    `json:"id"`
+	TenantID     string    `json:"tenant_id"`
+	CatalogID    string    `json:"catalog_id"`
+	DefinitionID string    `json:"definition_id,omitempty"`
+	ServiceID    string    `json:"service_id,omitempty"`
+	RouteID      string    `json:"route_id,omitempty"`
+	ServiceName  string    `json:"service_name,omitempty"`
+	RouteName    string    `json:"route_name,omitempty"`
+	Environment  string    `json:"environment,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// APICatalogDetail is the catalog workspace payload.
+type APICatalogDetail struct {
+	APICatalog
+	Definitions []APIDefinition     `json:"definitions"`
+	Mappings    []APIGatewayMapping `json:"mappings"`
+}
+
+// APIOpenAPIDocument is the stored schema returned for download.
+type APIOpenAPIDocument struct {
+	DefinitionID string `json:"definition_id"`
+	CatalogID    string `json:"catalog_id"`
+	Version      string `json:"version"`
+	SpecType     string `json:"spec_type"`
+	Title        string `json:"title"`
+	SpecVersion  string `json:"spec_version"`
+	Document     string `json:"document"`
+}
+
+// APIPublishHistory is the revision and deployment list for a mapped API.
+type APIPublishHistory struct {
+	Mapped      bool            `json:"mapped"`
+	Environment string          `json:"environment"`
+	Revisions   []ConfigVersion `json:"revisions"`
+	Deployments []Deployment    `json:"deployments"`
+}
+
+// APITraffic is usage for the routes and services mapped to a catalog entry.
+type APITraffic struct {
+	Mapped       bool             `json:"mapped"`
+	RouteUsage   []UsageBreakdown `json:"route_usage"`
+	ServiceUsage []UsageBreakdown `json:"service_usage"`
+	RequestCount int64            `json:"request_count"`
+	ErrorCount   int64            `json:"error_count"`
+}

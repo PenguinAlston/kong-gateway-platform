@@ -35,6 +35,9 @@ func TestApplyIsIdempotent(t *testing.T) {
 
 	want := []string{
 		"alert_rules",
+		"api_catalog",
+		"api_definitions",
+		"api_gateway_mappings",
 		"audit_logs",
 		"config_versions",
 		"credentials",
