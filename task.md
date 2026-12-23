@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: Product review findings are verified on `4669f8e` and decomposed in `Product Review Roadmap (2026-12-23)`. Implement PR1-01 (MCP protocol honesty) first. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR1-01 and PR1-02 (MCP protocol honesty and capability matrix) are implemented on top of the planning branch. Next product slice is PR1-03 (navigation shell). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -260,17 +260,19 @@ Already true on `main` (do not reopen): multi-tenant RBAC, env switcher, live-sy
 
 Goal: users know where to start, in what order to work, and which protocol / save semantics are real. Kong Service / Route pages stay as advanced entries.
 
-- [ ] **PR1-01** P0 — Align MCP protocol claims with runtime  
+- [x] **PR1-01** P0 — Align MCP protocol claims with runtime  
   Outcome: UI, API validation, and docs advertise only transports the runtime actually supports.  
   Acceptance: rest_adapter cannot be saved as `sse` unless SSE is implemented; unsupported SSE is hidden or rejected with a clear error; Streamable HTTP copy states POST JSON-RPC and that GET SSE returns 405; capability source is server-side, reused by save and docs; tests cover reject/allow paths.  
   Depends on: none  
-  PR slice: MCP transport validation + `McpGateway.jsx` options + handler tests
+  PR slice: MCP transport validation + `McpGateway.jsx` options + handler tests  
+  Done: `rest_adapter` rejects `transport=sse`; proxy keeps SSE as an unprobed upstream hint because Kong forwards GET; docs in `README.md` and `docs/12-mcp-gateway.md`.
 
-- [ ] **PR1-02** P0 — Server-side MCP capability matrix  
+- [x] **PR1-02** P0 — Server-side MCP capability matrix  
   Outcome: one capability document drives UI, connection/debug errors, and later publish checks.  
   Acceptance: `GET` (or equivalent) returns streamable_http / sse / jsonrpc_post / tools / resources / prompts / initialize for the current runtime; rest_adapter reports GET SSE disabled, resources/prompts unsupported, tools supported; proxy mode reports “depends on upstream, not probed” until PR1-08; console reads this instead of hard-coding SSE as supported.  
   Depends on: PR1-01  
-  PR slice: capability API + console consumption
+  PR slice: capability API + console consumption  
+  Done: `GET /api/v1/mcp/capabilities` is the source of truth; `McpGateway.jsx` reads it for transport options and debug copy.
 
 - [ ] **PR1-03** P0 — Navigation shell for seven business domains  
   Outcome: primary nav matches Workbench / API / MCP / Traffic policy / Release / Observability / Platform; old URLs redirect.  

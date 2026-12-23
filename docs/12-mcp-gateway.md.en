@@ -1,0 +1,51 @@
+# MCP gateway protocol and capabilities
+
+This note records the MCP transports and methods the current runtime actually supports. The console, save validation, and docs follow the server-side capability matrix.
+
+## 1. Capability matrix
+
+Authenticated users can read:
+
+```http
+GET /api/v1/mcp/capabilities
+```
+
+The response reports `streamable_http`, `sse`, `jsonrpc_post`, `initialize`, `tools`, `resources`, and `prompts` per mode. Each item includes `status` (`supported` / `unsupported` / `depends_on_upstream`), `supported`, `probed`, and `detail`.
+
+Saving an MCP server reuses the same matrix. Combinations outside `allowed_transports` are rejected.
+
+## 2. rest_adapter
+
+The built-in runtime maps REST routes to MCP tools.
+
+| Capability | Current state |
+|------------|---------------|
+| Streamable HTTP | POST JSON-RPC is supported. `GET /mcp/runtime/:server_id` returns **405** with `Allow: POST` and `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` |
+| SSE | **Unsupported**. `transport=sse` cannot be saved |
+| JSON-RPC POST | Supported. Kong injects `X-MCP-Runtime-Secret` and forwards to the runtime |
+| initialize | Supported; capabilities advertise `tools` only |
+| tools | `tools/list` and `tools/call` are supported |
+| resources / prompts | **Unsupported**; the runtime returns method not found |
+| DELETE session teardown | `DELETE /mcp/runtime/:server_id` is not registered |
+
+The Kong route still allows `GET` / `POST` / `DELETE`, but GET is rejected by the built-in runtime. Clients should send Streamable HTTP JSON-RPC with POST.
+
+## 3. proxy
+
+Proxy mode points the Kong service at the upstream MCP URL. The platform runtime does not handle those requests.
+
+- The Kong route forwards `GET`, `POST`, and `DELETE`.
+- The platform does not implement Streamable HTTP or SSE, and it does not probe the upstream.
+- The matrix marks proxy capabilities as `depends_on_upstream` with `probed=false`.
+- `transport=streamable_http` and `transport=sse` may both be saved. The field is a client hint and does not change Kong plugins or forwarded methods.
+- Upstream probing is a later task.
+
+## 4. Console
+
+The MCP gateway page reads `/mcp/capabilities`:
+
+- `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
+- `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
+- Online debug still covers only `rest_adapter` `tools/list` and `tools/call`.
+
+Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.

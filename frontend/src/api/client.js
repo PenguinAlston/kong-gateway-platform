@@ -136,6 +136,7 @@ export const debugApi = {
 }
 
 export const mcp = {
+  capabilities: () => client.get('/mcp/capabilities').then((r) => r.data),
   list: (environment) => client.get('/mcp/servers', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/mcp/servers/${id}`).then((r) => r.data),
   create: (data) => client.post('/mcp/servers', data).then((r) => r.data),

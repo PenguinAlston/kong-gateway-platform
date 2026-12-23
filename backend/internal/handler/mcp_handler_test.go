@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,5 +69,66 @@ func TestMCPRuntimeGETReturns405(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestMCPCapabilitiesEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_user")
+		c.Set("tenant_id", "t1")
+		c.Set("user_id", "user-1")
+		c.Set("active_tenant_id", "t1")
+		c.Next()
+	})
+	router.GET("/mcp/capabilities", GetMCPCapabilities())
+	req := httptest.NewRequest(http.MethodGet, "/mcp/capabilities", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var matrix service.MCPCapabilityMatrix
+	if err := json.Unmarshal(rec.Body.Bytes(), &matrix); err != nil {
+		t.Fatal(err)
+	}
+	rest := matrix.Modes["rest_adapter"]
+	if rest.SSE.Supported || rest.Resources.Supported || rest.Prompts.Supported {
+		t.Fatalf("rest_adapter unsupported flags = %+v", rest)
+	}
+	if !rest.StreamableHTTP.Supported || !rest.JSONRPCPost.Supported || !rest.Initialize.Supported || !rest.Tools.Supported {
+		t.Fatalf("rest_adapter supported flags = %+v", rest)
+	}
+	proxy := matrix.Modes["proxy"]
+	if proxy.SSE.Status != "depends_on_upstream" || proxy.SSE.Probed {
+		t.Fatalf("proxy sse = %+v", proxy.SSE)
+	}
+}
+
+func TestCreateMCPServerRejectsRestAdapterSSE(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mcp, err := service.NewMCPService(nil, nil, nil, nil, "http://backend:8080", "http://localhost:8000", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("tenant_id", "t1")
+		c.Set("user_id", "user-1")
+		c.Set("active_tenant_id", "t1")
+		c.Next()
+	})
+	router.POST("/mcp/servers", CreateMCPServer(mcp))
+	req := httptest.NewRequest(http.MethodPost, "/mcp/servers", strings.NewReader(`{"name":"orders","mode":"rest_adapter","transport":"sse"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "sse") {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 }

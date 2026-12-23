@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message,
+  Alert, Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message,
 } from 'antd'
 import { CopyOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined, ToolOutlined } from '@ant-design/icons'
 import { errorMessage, mcp, routes, services } from '../api/client'
@@ -25,10 +25,6 @@ const MODE_OPTIONS = [
   { value: 'proxy', label: '代理外部 MCP' },
   { value: 'rest_adapter', label: 'REST 转 MCP' },
 ]
-const TRANSPORT_OPTIONS = [
-  { value: 'streamable_http', label: 'Streamable HTTP' },
-  { value: 'sse', label: 'SSE' },
-]
 const AUTH_OPTIONS = [
   { value: 'key-auth', label: 'key-auth' },
   { value: 'jwt', label: 'jwt' },
@@ -38,6 +34,37 @@ const METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((value) => 
 
 function modeLabel(mode) {
   return mode === 'rest_adapter' ? 'REST 转 MCP' : '代理外部 MCP'
+}
+
+function transportLabel(value) {
+  return value === 'sse' ? 'SSE' : 'Streamable HTTP'
+}
+
+function capabilityStatusLabel(status) {
+  if (status === 'supported') return '已支持'
+  if (status === 'depends_on_upstream') return '取决于上游，平台未探测'
+  return '未支持'
+}
+
+function modeCapabilities(matrix, mode) {
+  return matrix?.modes?.[mode] || null
+}
+
+function allowedTransportOptions(matrix, mode) {
+  const caps = modeCapabilities(matrix, mode)
+  const allowed = caps?.allowed_transports?.length ? caps.allowed_transports : ['streamable_http']
+  return allowed.map((value) => ({ value, label: transportLabel(value) }))
+}
+
+function transportHelp(matrix, mode) {
+  const caps = modeCapabilities(matrix, mode)
+  if (!caps) {
+    return '传输选项以服务端能力矩阵为准。能力接口不可用时仅允许 Streamable HTTP。'
+  }
+  if (mode === 'rest_adapter') {
+    return `Streamable HTTP：${capabilityStatusLabel(caps.streamable_http?.status)}，客户端使用 POST JSON-RPC。SSE：${capabilityStatusLabel(caps.sse?.status)}，内置运行时 GET 返回 405。`
+  }
+  return `代理模式不由平台实现协议。Streamable HTTP：${capabilityStatusLabel(caps.streamable_http?.status)}；SSE：${capabilityStatusLabel(caps.sse?.status)}。Kong 转发 GET/POST/DELETE，是否可用取决于上游。`
 }
 
 function clientConfig(server) {
@@ -65,6 +92,7 @@ function parseJSONField(value, fallback) {
 
 export default function McpGatewayPage() {
   const [list, setList] = useState([])
+  const [capabilities, setCapabilities] = useState(null)
   const [svcList, setSvcList] = useState([])
   const [routeList, setRouteList] = useState([])
   const [loading, setLoading] = useState(false)
@@ -82,19 +110,23 @@ export default function McpGatewayPage() {
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
   const mode = Form.useWatch('mode', form)
+  const transport = Form.useWatch('transport', form)
   const debouncedQuery = useDebouncedValue(query)
+  const transportOptions = allowedTransportOptions(capabilities, mode || 'proxy')
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
     setError('')
     Promise.all([
       mcp.list(environment || undefined),
+      mcp.capabilities(),
       services.list(environment || undefined),
       routes.list(environment || undefined),
     ])
-      .then(([rows, serviceRows, routeRows]) => {
+      .then(([rows, capabilityDoc, serviceRows, routeRows]) => {
         if (isCancelled()) return
         setList(rows || [])
+        setCapabilities(capabilityDoc || null)
         setSvcList(serviceRows || [])
         setRouteList(routeRows || [])
       })
@@ -139,9 +171,11 @@ export default function McpGatewayPage() {
 
   const openEdit = (row) => {
     setEditing(row)
+    const allowed = allowedTransportOptions(capabilities, row.mode).map((item) => item.value)
     form.setFieldsValue({
       ...row,
       env: row.env,
+      transport: allowed.includes(row.transport) ? row.transport : 'streamable_http',
       rate_limit_rpm: row.rate_limit_rpm || undefined,
     })
     setOpen(true)
@@ -219,7 +253,18 @@ export default function McpGatewayPage() {
         columns={[
           { title: '名称', dataIndex: 'name', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
           { title: '模式', dataIndex: 'mode', width: 130, render: (value) => <Tag color={value === 'rest_adapter' ? 'purple' : 'blue'}>{modeLabel(value)}</Tag> },
-          { title: '传输', dataIndex: 'transport', width: 140, render: (value) => value === 'sse' ? 'SSE' : 'Streamable HTTP' },
+          {
+            title: '传输',
+            dataIndex: 'transport',
+            width: 180,
+            render: (value, row) => {
+              const allowed = allowedTransportOptions(capabilities, row.mode).map((item) => item.value)
+              if (value === 'sse' && !allowed.includes('sse')) {
+                return <Tag color="orange">SSE（运行时未启用）</Tag>
+              }
+              return transportLabel(value)
+            },
+          },
           {
             title: '网关地址',
             dataIndex: 'gateway_url',
@@ -268,8 +313,46 @@ export default function McpGatewayPage() {
           <Form.Item name="slug" label="Slug" extra="留空则根据名称生成，同一租户和环境内唯一"><Input autoComplete="off" /></Form.Item>
           <Form.Item name="description" label="描述"><Input.TextArea rows={2} /></Form.Item>
           <Form.Item name="env" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
-          <Form.Item name="mode" label="模式" rules={[{ required: true }]}><Select options={MODE_OPTIONS} disabled={Boolean(editing)} /></Form.Item>
-          <Form.Item name="transport" label="传输协议"><Select options={TRANSPORT_OPTIONS} /></Form.Item>
+          <Form.Item name="mode" label="模式" rules={[{ required: true }]}>
+            <Select
+              options={MODE_OPTIONS}
+              disabled={Boolean(editing)}
+              onChange={(nextMode) => {
+                const allowed = allowedTransportOptions(capabilities, nextMode).map((item) => item.value)
+                if (!allowed.includes(form.getFieldValue('transport'))) {
+                  form.setFieldsValue({ transport: allowed[0] || 'streamable_http' })
+                }
+              }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="transport"
+            label="传输协议"
+            extra={transportHelp(capabilities, mode || 'proxy')}
+          >
+            <Select options={transportOptions} />
+          </Form.Item>
+          {mode === 'rest_adapter' && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="REST 转 MCP 仅支持 Streamable HTTP 的 POST JSON-RPC"
+              description="内置运行时的 GET 返回 405，SSE 未启用。Resources 与 Prompts 当前未实现。"
+            />
+          )}
+          {mode !== 'rest_adapter' && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="代理模式的协议能力取决于上游 MCP"
+              description="Kong 会把 GET、POST、DELETE 转发到上游。平台不实现 SSE，也不探测上游是否支持 Streamable HTTP 或 SSE。选择 SSE 只保存客户端提示。"
+            />
+          )}
+          {transport === 'sse' && mode === 'rest_adapter' && (
+            <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="当前运行时不能保存 rest_adapter + SSE" />
+          )}
           {mode !== 'rest_adapter' && (
             <Form.Item name="upstream_url" label="上游 MCP 地址" rules={[{ required: true, message: '请输入上游 MCP Server URL' }]}>
               <Input placeholder="http://mcp.internal:8081/mcp" autoComplete="off" />
@@ -303,6 +386,15 @@ export default function McpGatewayPage() {
             <Paragraph>
               <Text code>{configServer.gateway_url}</Text>
             </Paragraph>
+            {configServer.mode === 'rest_adapter' ? (
+              <Paragraph type="secondary">
+                REST 转 MCP 请使用 Streamable HTTP：客户端向该地址 POST JSON-RPC。GET SSE 返回 405。initialize 仅声明 tools；Resources 与 Prompts 未实现。
+              </Paragraph>
+            ) : (
+              <Paragraph type="secondary">
+                代理模式把请求转到上游 MCP。Streamable HTTP 与 SSE 是否可用取决于上游，平台当前不探测。
+              </Paragraph>
+            )}
             <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{clientConfig(configServer)}</pre>
             <CopyButton text={clientConfig(configServer)}>复制 mcpServers 配置</CopyButton>
           </>
@@ -316,7 +408,7 @@ export default function McpGatewayPage() {
         routes={routeList}
         onClose={() => setToolsServer(null)}
       />
-      <DebugDrawer server={debugServer} onClose={() => setDebugServer(null)} />
+      <DebugDrawer server={debugServer} capabilities={capabilities} onClose={() => setDebugServer(null)} />
 
       <DangerConfirm
         open={Boolean(pending)}
@@ -570,7 +662,7 @@ function ToolsDrawer({ server, canWrite, services: svcList, routes: routeList, o
   )
 }
 
-function DebugDrawer({ server, onClose }) {
+function DebugDrawer({ server, capabilities, onClose }) {
   const [tools, setTools] = useState([])
   const [listed, setListed] = useState(null)
   const [result, setResult] = useState(null)
@@ -619,6 +711,15 @@ function DebugDrawer({ server, onClose }) {
 
   return (
     <Drawer title={server ? `${server.name} · 在线调试` : '在线调试'} open={Boolean(server)} onClose={onClose} width={720} destroyOnClose>
+      {modeCapabilities(capabilities, 'rest_adapter') && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="在线调试只覆盖 rest_adapter 的 tools/list 与 tools/call"
+          description={`initialize：${capabilityStatusLabel(modeCapabilities(capabilities, 'rest_adapter').initialize?.status)}；resources：${capabilityStatusLabel(modeCapabilities(capabilities, 'rest_adapter').resources?.status)}；prompts：${capabilityStatusLabel(modeCapabilities(capabilities, 'rest_adapter').prompts?.status)}。GET SSE：${capabilityStatusLabel(modeCapabilities(capabilities, 'rest_adapter').sse?.status)}。`}
+        />
+      )}
       <Tabs
         items={[
           {

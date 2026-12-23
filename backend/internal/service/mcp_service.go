@@ -295,10 +295,10 @@ func (s *MCPService) prepareServer(ctx context.Context, server *model.MCPServer,
 		return fmt.Errorf("%w: mode must be proxy or rest_adapter", ErrInvalid)
 	}
 	if server.Transport == "" {
-		server.Transport = "streamable_http"
+		server.Transport = mcpTransportStreamableHTTP
 	}
-	if server.Transport != "streamable_http" && server.Transport != "sse" {
-		return fmt.Errorf("%w: transport must be streamable_http or sse", ErrInvalid)
+	if err := ValidateMCPTransport(server.Mode, server.Transport); err != nil {
+		return err
 	}
 	if server.AuthType == "" {
 		server.AuthType = "key-auth"
