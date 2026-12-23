@@ -105,6 +105,46 @@ func (s *ConfigService) ListAll(ctx context.Context, env string) ([]model.Config
 	return s.configs.ListAll(ctx, env)
 }
 
+func (s *ConfigService) Validate(ctx context.Context, callerTenant, tenantID, env, versionID string) (model.ValidateResult, error) {
+	if strings.TrimSpace(versionID) != "" {
+		target, err := s.configs.Get(ctx, versionID)
+		if err != nil {
+			return model.ValidateResult{}, err
+		}
+		if err := authorizeRead(ctx, target.TenantID, callerTenant); err != nil {
+			return model.ValidateResult{}, err
+		}
+		var snap model.Snapshot
+		if err := json.Unmarshal([]byte(target.ConfigSnapshot), &snap); err != nil {
+			return model.ValidateResult{}, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
+		}
+		snap = normalizeSnapshot(snap, *target)
+		result := ValidateSnapshot(snap)
+		result.VersionID = target.ID
+		result.Environment = target.Environment
+		return result, nil
+	}
+	if tenantID == "" {
+		return model.ValidateResult{}, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(env)
+	if err != nil {
+		return model.ValidateResult{}, err
+	}
+	current, err := s.gateway.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return model.ValidateResult{}, err
+	}
+	return ValidateSnapshot(current), nil
+}
+
+func (s *ConfigService) Diff(ctx context.Context, callerTenant, tenantID, env, versionID string) (model.PreviewDiff, error) {
+	if strings.TrimSpace(versionID) != "" {
+		return s.PreviewRollback(ctx, callerTenant, versionID)
+	}
+	return s.PreviewPublish(ctx, tenantID, env)
+}
+
 func (s *ConfigService) PreviewPublish(ctx context.Context, tenantID, env string) (model.PreviewDiff, error) {
 	if tenantID == "" {
 		return model.PreviewDiff{}, fmt.Errorf("%w: tenant_id is required", ErrInvalid)

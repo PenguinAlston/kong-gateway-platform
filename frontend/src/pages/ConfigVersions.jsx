@@ -19,6 +19,34 @@ function formatTime(value) {
   return String(value).replace('T', ' ').replace('Z', '')
 }
 
+function ValidateErrors({ result }) {
+  if (!result) return null
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <Alert
+        type={result.valid ? 'success' : 'error'}
+        showIcon
+        style={{ marginBottom: 12 }}
+        message={result.valid ? '校验通过：引用、路由冲突、插件目标和 MCP 协议能力均可用' : '校验未通过，请先处理字段错误'}
+      />
+      {(result.errors || []).length > 0 ? (
+        <Table
+          size="small"
+          pagination={false}
+          rowKey={(row, index) => `${row.kind}-${row.name}-${row.field}-${index}`}
+          dataSource={result.errors}
+          columns={[
+            { title: '类型', dataIndex: 'kind', width: 120 },
+            { title: '名称', dataIndex: 'name', width: 160 },
+            { title: '字段', dataIndex: 'field', width: 140 },
+            { title: '错误', dataIndex: 'message' },
+          ]}
+        />
+      ) : null}
+    </div>
+  )
+}
+
 export default function ConfigVersionsPage() {
   const location = useLocation()
   const [list, setList] = useState([])
@@ -32,6 +60,9 @@ export default function ConfigVersionsPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [importPlan, setImportPlan] = useState(null)
   const [publishDiff, setPublishDiff] = useState(null)
+  const [publishCheck, setPublishCheck] = useState(null)
+  const [validateResult, setValidateResult] = useState(null)
+  const [revisionDiff, setRevisionDiff] = useState(null)
   const [rollback, setRollback] = useState(null)
   const [syncDiff, setSyncDiff] = useState(null)
   const [syncBody, setSyncBody] = useState(null)
@@ -75,10 +106,38 @@ export default function ConfigVersionsPage() {
   const onPreviewPublish = async () => {
     setPreviewing('publish')
     try {
-      const diff = await configVersions.previewPublish({ environment })
+      const [check, diff] = await Promise.all([
+        configVersions.validate({ environment }),
+        configVersions.previewPublish({ environment }),
+      ])
+      setPublishCheck(check)
       setPublishDiff(diff)
     } catch (err) {
       message.error(errorMessage(err, '预览失败'))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
+  const onValidate = async (versionID) => {
+    setPreviewing(versionID ? `validate-${versionID}` : 'validate')
+    try {
+      const result = await configVersions.validate(versionID ? { version_id: versionID } : { environment })
+      setValidateResult(result)
+    } catch (err) {
+      message.error(errorMessage(err, '校验失败'))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
+  const onDiffRevision = async (row) => {
+    setPreviewing(`diff-${row.id}`)
+    try {
+      const diff = await configVersions.diff({ version_id: row.id })
+      setRevisionDiff({ row, diff })
+    } catch (err) {
+      message.error(errorMessage(err, 'Diff 失败'))
     } finally {
       setPreviewing('')
     }
@@ -90,6 +149,7 @@ export default function ConfigVersionsPage() {
       await configVersions.publish({ environment, summary: 'console snapshot' })
       message.success('已保存版本快照')
       setPublishDiff(null)
+      setPublishCheck(null)
       load()
     } catch (err) {
       message.error(errorMessage(err, '保存快照失败'))
@@ -207,6 +267,7 @@ export default function ConfigVersionsPage() {
       <Space id="deck" style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
         {canWrite && <Button type="primary" loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
+        <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
         <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
         {canWrite && <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button>}
       </Space>
@@ -224,9 +285,13 @@ export default function ConfigVersionsPage() {
           { title: '状态', dataIndex: 'status', width: 160, render: (value) => <Tag color={value === 'published' ? 'green' : 'default'}>{value === 'published' ? '快照已保存' : value}</Tag> },
           { title: '说明', dataIndex: 'change_summary', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
           { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 120, render: (_, row) => canWrite ? (
-            <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button>
-          ) : null },
+          { title: '操作', width: 220, render: (_, row) => (
+            <Space size={0}>
+              <Button type="link" loading={previewing === `validate-${row.id}`} onClick={() => onValidate(row.id)}>校验</Button>
+              <Button type="link" loading={previewing === `diff-${row.id}`} onClick={() => onDiffRevision(row)}>Diff</Button>
+              {canWrite ? <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button> : null}
+            </Space>
+          ) },
         ]}
       />
       <PageHeader title="Deployment 任务" description="回滚会生成带状态、日志和失败原因的任务。保存版本快照目前只创建修订。" />
@@ -332,8 +397,29 @@ export default function ConfigVersionsPage() {
         <Table size="small" pagination={false} rowKey={(row, index) => `u-${index}`} dataSource={importPlan?.plan?.updates || []} columns={[{ title: '更新', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
         <Table size="small" pagination={false} rowKey={(row, index) => `x-${index}`} dataSource={importPlan?.plan?.conflicts || []} columns={[{ title: '冲突', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }, { title: '原因', dataIndex: 'reason' }]} />
       </Modal>
-      <Modal title={`保存 ${environment} 版本快照`} open={Boolean(publishDiff)} onCancel={() => setPublishDiff(null)} onOk={onPublish} confirmLoading={busy} width={860} okText="确认保存">
+      <Modal title={`保存 ${environment} 版本快照`} open={Boolean(publishDiff)} onCancel={() => { setPublishDiff(null); setPublishCheck(null) }} onOk={onPublish} confirmLoading={busy} width={860} okText="确认保存">
+        <ValidateErrors result={publishCheck} />
         <DiffView diff={publishDiff} />
+      </Modal>
+      <Modal
+        title={validateResult?.version_id ? '修订校验' : `校验 ${environment} 当前配置`}
+        open={Boolean(validateResult)}
+        onCancel={() => setValidateResult(null)}
+        onOk={() => setValidateResult(null)}
+        width={860}
+        footer={[<Button key="close" type="primary" onClick={() => setValidateResult(null)}>关闭</Button>]}
+      >
+        <ValidateErrors result={validateResult} />
+      </Modal>
+      <Modal
+        title={revisionDiff ? `对照 v${revisionDiff.row.version_number} 的 Diff` : '修订 Diff'}
+        open={Boolean(revisionDiff)}
+        onCancel={() => setRevisionDiff(null)}
+        onOk={() => setRevisionDiff(null)}
+        width={860}
+        footer={[<Button key="close" type="primary" onClick={() => setRevisionDiff(null)}>关闭</Button>]}
+      >
+        <DiffView diff={revisionDiff?.diff} />
       </Modal>
       <DangerConfirm
         open={Boolean(rollback)}

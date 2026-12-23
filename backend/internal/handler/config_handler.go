@@ -83,6 +83,80 @@ func GetDeployment(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func ValidateConfig(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Environment string `json:"environment"`
+			VersionID   string `json:"version_id"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		if req.Environment == "" {
+			req.Environment = c.Query("environment")
+		}
+		if req.VersionID == "" {
+			req.VersionID = c.Query("version_id")
+		}
+		if req.VersionID == "" {
+			tenantID, err = scopedTenant(c, "")
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
+		result, err := s.Validate(requestContext(c), tenantID, tenantID, req.Environment, req.VersionID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+func DiffConfig(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Environment string `json:"environment"`
+			VersionID   string `json:"version_id"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		if req.Environment == "" {
+			req.Environment = c.Query("environment")
+		}
+		if req.VersionID == "" {
+			req.VersionID = c.Query("version_id")
+		}
+		if req.VersionID == "" {
+			tenantID, err = scopedTenant(c, "")
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
+		diff, err := s.Diff(requestContext(c), tenantID, tenantID, req.Environment, req.VersionID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, diff)
+	}
+}
+
 func PreviewPublish(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, err := scopedTenant(c, "")
