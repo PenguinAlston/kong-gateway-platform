@@ -155,6 +155,7 @@ func main() {
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 
+			protected.GET("/mcp/capabilities", handler.GetMCPCapabilities())
 			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
 			protected.GET("/mcp/servers/:id", handler.GetMCPServer(mcpService))
 			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))

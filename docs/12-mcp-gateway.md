@@ -1,0 +1,56 @@
+# MCP 网关协议与能力
+
+本文描述当前运行时真实支持的 MCP 传输与方法。控制台、保存校验和文档都以服务端能力矩阵为准，不把未实现的选项写成已支持。
+
+## 1. 能力矩阵
+
+已登录用户可读取：
+
+```http
+GET /api/v1/mcp/capabilities
+```
+
+响应按模式给出 `streamable_http`、`sse`、`jsonrpc_post`、`initialize`、`tools`、`resources`、`prompts`。每项包含：
+
+- `status`：`supported` / `unsupported` / `depends_on_upstream`
+- `supported`：仅当平台运行时自己实现该能力时为 `true`
+- `probed`：平台是否探测过上游
+- `detail`：英文说明，供 API 调用方使用
+
+保存 MCP Server 时复用同一矩阵：`allowed_transports` 之外的组合会被拒绝。
+
+## 2. rest_adapter
+
+平台内置运行时把 REST 路由映射为 MCP Tools。
+
+| 能力 | 当前状态 |
+|------|----------|
+| Streamable HTTP | 支持 POST JSON-RPC。`GET /mcp/runtime/:server_id` 返回 **405**，`Allow: POST`，消息为 `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` |
+| SSE | **未支持**。不能保存 `transport=sse` |
+| JSON-RPC POST | 支持。Kong 注入 `X-MCP-Runtime-Secret` 后转发到运行时 |
+| initialize | 支持，capabilities 仅声明 `tools` |
+| tools | 支持 `tools/list` 与 `tools/call` |
+| resources / prompts | **未支持**，返回 method not found |
+| DELETE 会话结束 | 后端未注册 `DELETE /mcp/runtime/:server_id` |
+
+Kong 路由仍允许 `GET` / `POST` / `DELETE`，但 GET 到达内置运行时后会被拒绝。客户端应使用 Streamable HTTP 的 POST JSON-RPC。
+
+## 3. proxy
+
+`proxy` 模式把 Kong Service 指向上游 MCP URL。平台运行时不处理这些请求。
+
+- Kong 路由转发 `GET`、`POST`、`DELETE`。
+- 平台不实现 Streamable HTTP 或 SSE，也不探测上游是否支持这些协议。
+- 能力矩阵把 proxy 的各项标为 `depends_on_upstream`，`probed=false`。
+- 允许保存 `transport=streamable_http` 或 `transport=sse`，该字段只作为客户端提示，不改变 Kong 插件或转发方法。
+- 上游探测放到后续任务，不在本阶段假装已经发现协议。
+
+## 4. 控制台
+
+MCP 网关页读取 `/mcp/capabilities`：
+
+- `rest_adapter` 只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405。
+- `proxy` 可保留 SSE 选项，但文案写明取决于上游、平台未探测。
+- 在线调试仍只覆盖 `rest_adapter` 的 `tools/list` 与 `tools/call`。
+
+租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。

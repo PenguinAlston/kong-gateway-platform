@@ -19,6 +19,16 @@ const (
 	mcpRuntimeHeader    = "X-MCP-Runtime-Secret"
 )
 
+func GetMCPCapabilities() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, _, err := caller(c); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, service.MCPCapabilities())
+	}
+}
+
 func ListMCPServers(s *service.MCPService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)

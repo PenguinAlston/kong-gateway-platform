@@ -65,6 +65,25 @@ func TestMCPRuntimeInitializeListAndCall(t *testing.T) {
 	if result["protocolVersion"] != "2024-11-05" {
 		t.Fatalf("protocol = %v", result["protocolVersion"])
 	}
+	caps, _ := result["capabilities"].(map[string]any)
+	if _, ok := caps["tools"]; !ok {
+		t.Fatalf("initialize capabilities = %v", result["capabilities"])
+	}
+	if _, ok := caps["resources"]; ok {
+		t.Fatalf("initialize should not advertise resources: %v", caps)
+	}
+	if _, ok := caps["prompts"]; ok {
+		t.Fatalf("initialize should not advertise prompts: %v", caps)
+	}
+
+	status, payload = runtime.Handle(context.Background(), server.ID, []byte(`{"jsonrpc":"2.0","id":11,"method":"resources/list"}`), MCPCallCredentials{})
+	if status != http.StatusOK || payload.(jsonRPCResponse).Error == nil || payload.(jsonRPCResponse).Error.Code != -32601 {
+		t.Fatalf("resources/list = %+v", payload)
+	}
+	status, payload = runtime.Handle(context.Background(), server.ID, []byte(`{"jsonrpc":"2.0","id":12,"method":"prompts/list"}`), MCPCallCredentials{})
+	if status != http.StatusOK || payload.(jsonRPCResponse).Error == nil || payload.(jsonRPCResponse).Error.Code != -32601 {
+		t.Fatalf("prompts/list = %+v", payload)
+	}
 
 	status, payload = runtime.Handle(context.Background(), server.ID, []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), MCPCallCredentials{})
 	if status != http.StatusAccepted || payload != nil {
