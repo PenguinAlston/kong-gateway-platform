@@ -7,7 +7,7 @@ type FieldChange struct {
 	After  any    `json:"after"`
 }
 
-// ResourceChange describes one service, route, plugin, or upstream in a preview.
+// ResourceChange describes one service, route, plugin, MCP resource, or upstream in a preview.
 type ResourceChange struct {
 	Kind   string        `json:"kind"`
 	Name   string        `json:"name"`

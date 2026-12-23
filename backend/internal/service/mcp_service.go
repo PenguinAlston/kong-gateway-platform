@@ -51,8 +51,10 @@ type MCPStore interface {
 	DeleteTool(ctx context.Context, id string) error
 	GetTool(ctx context.Context, id string) (*model.MCPTool, error)
 	ListTools(ctx context.Context, tenantID, serverID string) ([]model.MCPTool, error)
+	ListToolsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPTool, error)
 	ListEnabledTools(ctx context.Context, serverID string) ([]model.MCPTool, error)
 	GetToolByName(ctx context.Context, serverID, name string) (*model.MCPTool, error)
+	ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) error
 }
 
 type MCPService struct {
@@ -1060,4 +1062,114 @@ func slugify(value string) string {
 		return out[:63]
 	}
 	return out
+}
+
+// Snapshot captures MCP upstreams, gateway servers, and tools for one tenant environment.
+func (s *MCPService) Snapshot(ctx context.Context, tenantID, env string) ([]model.MCPUpstream, []model.MCPServer, []model.MCPTool, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, nil, nil, err
+	}
+	upstreams, err := s.store.ListUpstreams(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	servers, err := s.store.ListServers(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := s.decorateServers(ctx, servers); err != nil {
+		return nil, nil, nil, err
+	}
+	for i := range servers {
+		servers[i].GatewayURL = ""
+		servers[i].Upstream = nil
+	}
+	tools, err := s.store.ListToolsByTenantEnv(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if upstreams == nil {
+		upstreams = []model.MCPUpstream{}
+	}
+	if servers == nil {
+		servers = []model.MCPServer{}
+	}
+	if tools == nil {
+		tools = []model.MCPTool{}
+	}
+	return upstreams, servers, tools, nil
+}
+
+// RestoreToolLinks puts service_id and route_id back on tools after an unmanaged
+// MCP rollback replaced services and routes. Catalog deletes SET NULL those FKs.
+func (s *MCPService) RestoreToolLinks(ctx context.Context, tools []model.MCPTool) error {
+	for i := range tools {
+		want := tools[i]
+		current, err := s.store.GetTool(ctx, want.ID)
+		if err != nil {
+			if err == repository.ErrNotFound {
+				continue
+			}
+			return err
+		}
+		current.ServiceID = want.ServiceID
+		current.RouteID = want.RouteID
+		if err := s.store.UpdateTool(ctx, current); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReplaceEnvironment rewrites MCP rows for one tenant environment from a snapshot.
+func (s *MCPService) ReplaceEnvironment(ctx context.Context, tenantID, env string, snap model.Snapshot) error {
+	upstreams := append([]model.MCPUpstream(nil), snap.MCPUpstreams...)
+	servers := append([]model.MCPServer(nil), snap.MCPServers...)
+	tools := append([]model.MCPTool(nil), snap.MCPTools...)
+	for i := range servers {
+		servers[i].TenantID = tenantID
+		servers[i].Env = env
+		servers[i].GatewayURL = ""
+		servers[i].Upstream = nil
+	}
+	for i := range upstreams {
+		upstreams[i].TenantID = tenantID
+		upstreams[i].Env = env
+	}
+	for i := range tools {
+		tools[i].TenantID = tenantID
+	}
+	return s.store.ReplaceEnvironment(ctx, tenantID, env, upstreams, servers, tools)
+}
+
+// Reconcile pushes snapshot MCP servers to Kong and retags owned objects.
+func (s *MCPService) Reconcile(ctx context.Context, snap model.Snapshot) error {
+	for i := range snap.MCPServers {
+		server := snap.MCPServers[i]
+		if server.Mode == mcpModeRestAdapter {
+			server.UpstreamURL = s.runtimeUpstream(server.ID)
+		}
+		if err := s.pushServer(ctx, &server); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteExtras removes Kong objects for MCP servers that are not in the desired snapshot.
+func (s *MCPService) DeleteExtras(ctx context.Context, previous, desired model.Snapshot) error {
+	keep := map[string]bool{}
+	for _, server := range desired.MCPServers {
+		keep[server.ID] = true
+	}
+	for i := range previous.MCPServers {
+		server := previous.MCPServers[i]
+		if keep[server.ID] {
+			continue
+		}
+		if err := s.deleteServerFromKong(ctx, &server); err != nil {
+			return err
+		}
+	}
+	return nil
 }

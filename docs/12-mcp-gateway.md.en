@@ -54,6 +54,6 @@ The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detai
 - Online debug still covers only platform-runtime `tools/list` and `tools/call`.
 - Auth and per-minute rate limit are edited on the detail policy tab. The plugin center is for discovery and advanced management.
 
-Connection data lives on `mcp_upstreams`. The Gateway Server references it with `upstream_id`. Existing `mcp_servers.upstream_url` remains readable and writable for one release, so create/update APIs stay compatible. Kong push uses the resolved Upstream URL. Config snapshots and environment sync still cover services, routes, and plugins only.
+Connection data lives on `mcp_upstreams`. The Gateway Server references it with `upstream_id`. Existing `mcp_servers.upstream_url` remains readable and writable for one release, so create/update APIs stay compatible. Kong push uses the resolved Upstream URL. New config snapshots, diffs, rollback, and environment sync cover MCP Gateway Servers, Upstreams, and Tools. Rolling back an old snapshot without an MCP section leaves live MCP resources unchanged.
 
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.

@@ -242,6 +242,59 @@ func (m *memMCP) ListTools(ctx context.Context, tenantID, serverID string) ([]mo
 	}
 	return out, nil
 }
+func (m *memMCP) ListToolsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPTool, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	serverEnv := map[string]string{}
+	for _, server := range m.servers {
+		serverEnv[server.ID] = server.Env
+	}
+	out := make([]model.MCPTool, 0)
+	for _, tool := range m.tools {
+		if tool.TenantID != tenantID {
+			continue
+		}
+		if env != "" && serverEnv[tool.ServerID] != env {
+			continue
+		}
+		out = append(out, tool)
+	}
+	return out, nil
+}
+func (m *memMCP) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	dropServers := map[string]bool{}
+	keptServers := make([]model.MCPServer, 0, len(m.servers))
+	for _, server := range m.servers {
+		if server.TenantID == tenantID && server.Env == env {
+			dropServers[server.ID] = true
+			continue
+		}
+		keptServers = append(keptServers, server)
+	}
+	keptTools := make([]model.MCPTool, 0, len(m.tools))
+	for _, tool := range m.tools {
+		if dropServers[tool.ServerID] {
+			continue
+		}
+		keptTools = append(keptTools, tool)
+	}
+	keptUpstreams := make([]model.MCPUpstream, 0, len(m.upstreams))
+	for _, upstream := range m.upstreams {
+		if upstream.TenantID == tenantID && upstream.Env == env {
+			continue
+		}
+		keptUpstreams = append(keptUpstreams, upstream)
+	}
+	m.servers = append(keptServers, servers...)
+	m.upstreams = append(keptUpstreams, upstreams...)
+	m.tools = append(keptTools, tools...)
+	return nil
+}
 func (m *memMCP) ListEnabledTools(ctx context.Context, serverID string) ([]model.MCPTool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

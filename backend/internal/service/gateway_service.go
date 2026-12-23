@@ -69,6 +69,7 @@ type GatewayService struct {
 	plugins     PluginStore
 	catalog     EnvironmentReplacer
 	kong        KongGateway
+	mcp         *MCPService
 	lookup      CredentialLookup
 	tenants     TenantReader
 	auditor     Auditor
@@ -99,6 +100,14 @@ func (s *GatewayService) SetAuditor(auditor Auditor) {
 func (s *GatewayService) SetUsageIngest(endpoint, token string) {
 	s.usageIngest = endpoint
 	s.usageToken = token
+}
+
+func (s *GatewayService) SetMCP(mcp *MCPService) {
+	s.mcp = mcp
+}
+
+func (s *GatewayService) ManagesMCP() bool {
+	return s.mcp != nil
 }
 
 func (s *GatewayService) ListServices(ctx context.Context, tenantID, env string) ([]model.Service, error) {
@@ -428,11 +437,46 @@ func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (mo
 	if err != nil {
 		return model.Snapshot{}, err
 	}
-	return model.Snapshot{Environment: env, Services: services, Routes: routes, Plugins: plugins}, nil
+	snap := model.Snapshot{
+		Environment:   env,
+		ResourceKinds: append([]string(nil), model.LegacySnapshotResourceKinds...),
+		Services:      services,
+		Routes:        routes,
+		Plugins:       plugins,
+	}
+	if s.mcp == nil {
+		return snap, nil
+	}
+	upstreams, servers, tools, err := s.mcp.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	snap.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+	snap.MCPUpstreams = upstreams
+	snap.MCPServers = servers
+	snap.MCPTools = tools
+	return snap, nil
 }
 
 func (s *GatewayService) Replace(ctx context.Context, tenantID, env string, snap model.Snapshot) error {
-	return s.catalog.Replace(ctx, tenantID, env, snap.Services, snap.Routes, snap.Plugins)
+	var preservedTools []model.MCPTool
+	if s.mcp != nil && !model.SnapshotManagesMCP(snap) {
+		_, _, tools, err := s.mcp.Snapshot(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		preservedTools = tools
+	}
+	if err := s.catalog.Replace(ctx, tenantID, env, snap.Services, snap.Routes, snap.Plugins); err != nil {
+		return err
+	}
+	if s.mcp == nil {
+		return nil
+	}
+	if !model.SnapshotManagesMCP(snap) {
+		return s.mcp.RestoreToolLinks(ctx, preservedTools)
+	}
+	return s.mcp.ReplaceEnvironment(ctx, tenantID, env, snap)
 }
 
 func (s *GatewayService) Reconcile(ctx context.Context, snap model.Snapshot) error {
@@ -451,7 +495,10 @@ func (s *GatewayService) Reconcile(ctx context.Context, snap model.Snapshot) err
 			return err
 		}
 	}
-	return nil
+	if s.mcp == nil || !model.SnapshotManagesMCP(snap) {
+		return nil
+	}
+	return s.mcp.Reconcile(ctx, snap)
 }
 
 func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired model.Snapshot) error {
@@ -488,7 +535,10 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 			}
 		}
 	}
-	return nil
+	if s.mcp == nil || !model.SnapshotManagesMCP(desired) {
+		return nil
+	}
+	return s.mcp.DeleteExtras(ctx, previous, desired)
 }
 
 func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) error {

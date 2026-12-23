@@ -31,7 +31,7 @@ func (r *ConfigRepo) Create(ctx context.Context, v *model.ConfigVersion) error {
 		v.ConfigSnapshot = "{}"
 	}
 	if len(v.ResourceKinds) == 0 {
-		v.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+		v.ResourceKinds = append([]string(nil), model.LegacySnapshotResourceKinds...)
 	}
 	kinds, err := json.Marshal(v.ResourceKinds)
 	if err != nil {
@@ -153,5 +153,5 @@ func decodeResourceKinds(raw []byte, snapshot string) []string {
 	if err := json.Unmarshal([]byte(snapshot), &snap); err == nil && len(snap.ResourceKinds) > 0 {
 		return snap.ResourceKinds
 	}
-	return append([]string(nil), model.SnapshotResourceKinds...)
+	return append([]string(nil), model.LegacySnapshotResourceKinds...)
 }

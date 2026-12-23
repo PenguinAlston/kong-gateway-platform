@@ -205,7 +205,181 @@ func DiffCatalog(before *model.Snapshot, after model.Snapshot) (model.PreviewDif
 	if err := diffPlugins(&diff, *before, after); err != nil {
 		return model.PreviewDiff{}, err
 	}
+	if model.SnapshotManagesMCP(after) {
+		diffMCP(&diff, *before, after)
+	}
 	return diff, nil
+}
+
+func diffMCP(diff *model.PreviewDiff, before, after model.Snapshot) {
+	diffMCPUpstreams(diff, before.MCPUpstreams, after.MCPUpstreams)
+	diffMCPServers(diff, before.MCPServers, after.MCPServers)
+	diffMCPTools(diff, before, after)
+}
+
+func diffMCPUpstreams(diff *model.PreviewDiff, before, after []model.MCPUpstream) {
+	pairs, onlyBefore, onlyAfter := pairResources(len(before), len(after),
+		func(i int) string { return before[i].ID },
+		func(i int) string { return before[i].Name },
+		func(i int) string { return after[i].ID },
+		func(i int) string { return after[i].Name },
+	)
+	for _, idx := range onlyAfter {
+		item := after[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_upstream", Name: item.Name, Action: "added", Fields: mcpUpstreamFields(nil, &item)})
+	}
+	for _, idx := range onlyBefore {
+		item := before[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_upstream", Name: item.Name, Action: "deleted", Fields: mcpUpstreamFields(&item, nil)})
+	}
+	for _, pair := range pairs {
+		prev := before[pair.before]
+		next := after[pair.after]
+		fields := mcpUpstreamFields(&prev, &next)
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+		}
+		bucket(diff, model.ResourceChange{Kind: "mcp_upstream", Name: next.Name, Action: action, Fields: fields})
+	}
+}
+
+func diffMCPServers(diff *model.PreviewDiff, before, after []model.MCPServer) {
+	pairs, onlyBefore, onlyAfter := pairResources(len(before), len(after),
+		func(i int) string { return before[i].ID },
+		func(i int) string { return before[i].Slug },
+		func(i int) string { return after[i].ID },
+		func(i int) string { return after[i].Slug },
+	)
+	for _, idx := range onlyAfter {
+		item := after[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_server", Name: item.Slug, Action: "added", Fields: mcpServerFields(nil, &item)})
+	}
+	for _, idx := range onlyBefore {
+		item := before[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_server", Name: item.Slug, Action: "deleted", Fields: mcpServerFields(&item, nil)})
+	}
+	for _, pair := range pairs {
+		prev := before[pair.before]
+		next := after[pair.after]
+		fields := mcpServerFields(&prev, &next)
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+		}
+		bucket(diff, model.ResourceChange{Kind: "mcp_server", Name: next.Slug, Action: action, Fields: fields})
+	}
+}
+
+func diffMCPTools(diff *model.PreviewDiff, beforeSnap, afterSnap model.Snapshot) {
+	beforeServers := mcpServerSlugs(beforeSnap)
+	afterServers := mcpServerSlugs(afterSnap)
+	before, after := beforeSnap.MCPTools, afterSnap.MCPTools
+	pairs, onlyBefore, onlyAfter := pairResources(len(before), len(after),
+		func(i int) string { return before[i].ID },
+		func(i int) string { return mcpToolIdentity(before[i], beforeServers) },
+		func(i int) string { return after[i].ID },
+		func(i int) string { return mcpToolIdentity(after[i], afterServers) },
+	)
+	label := func(tool model.MCPTool, servers map[string]string) string {
+		slug := servers[tool.ServerID]
+		if slug == "" {
+			return tool.Name
+		}
+		return slug + "/" + tool.Name
+	}
+	for _, idx := range onlyAfter {
+		item := after[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_tool", Name: label(item, afterServers), Action: "added", Fields: mcpToolFields(nil, &item)})
+	}
+	for _, idx := range onlyBefore {
+		item := before[idx]
+		bucket(diff, model.ResourceChange{Kind: "mcp_tool", Name: label(item, beforeServers), Action: "deleted", Fields: mcpToolFields(&item, nil)})
+	}
+	for _, pair := range pairs {
+		prev := before[pair.before]
+		next := after[pair.after]
+		fields := mcpToolFields(&prev, &next)
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+		}
+		bucket(diff, model.ResourceChange{Kind: "mcp_tool", Name: label(next, afterServers), Action: action, Fields: fields})
+	}
+}
+
+func mcpServerSlugs(snap model.Snapshot) map[string]string {
+	out := make(map[string]string, len(snap.MCPServers))
+	for _, server := range snap.MCPServers {
+		out[server.ID] = server.Slug
+	}
+	return out
+}
+
+func mcpToolIdentity(tool model.MCPTool, servers map[string]string) string {
+	return servers[tool.ServerID] + "|" + tool.Name
+}
+
+func mcpUpstreamFields(before, after *model.MCPUpstream) []model.FieldChange {
+	var bName, bMode, bURL, bStatus any
+	var aName, aMode, aURL, aStatus any
+	if before != nil {
+		bName, bMode, bURL, bStatus = before.Name, before.Mode, before.URL, before.Status
+	}
+	if after != nil {
+		aName, aMode, aURL, aStatus = after.Name, after.Mode, after.URL, after.Status
+	}
+	return fieldsOf(
+		fieldPair{"name", bName, aName},
+		fieldPair{"mode", bMode, aMode},
+		fieldPair{"url", bURL, aURL},
+		fieldPair{"status", bStatus, aStatus},
+	)
+}
+
+func mcpServerFields(before, after *model.MCPServer) []model.FieldChange {
+	var bName, bSlug, bDesc, bMode, bTransport, bURL, bPath, bAuth, bStatus any
+	var aName, aSlug, aDesc, aMode, aTransport, aURL, aPath, aAuth, aStatus any
+	var bRPM, aRPM any
+	if before != nil {
+		bName, bSlug, bDesc, bMode, bTransport, bURL, bPath, bAuth, bStatus = before.Name, before.Slug, before.Description, before.Mode, before.Transport, before.UpstreamURL, before.GatewayPath, before.AuthType, before.Status
+		bRPM = before.RateLimitRPM
+	}
+	if after != nil {
+		aName, aSlug, aDesc, aMode, aTransport, aURL, aPath, aAuth, aStatus = after.Name, after.Slug, after.Description, after.Mode, after.Transport, after.UpstreamURL, after.GatewayPath, after.AuthType, after.Status
+		aRPM = after.RateLimitRPM
+	}
+	return fieldsOf(
+		fieldPair{"name", bName, aName},
+		fieldPair{"slug", bSlug, aSlug},
+		fieldPair{"description", bDesc, aDesc},
+		fieldPair{"mode", bMode, aMode},
+		fieldPair{"transport", bTransport, aTransport},
+		fieldPair{"upstream_url", bURL, aURL},
+		fieldPair{"gateway_path", bPath, aPath},
+		fieldPair{"auth_type", bAuth, aAuth},
+		fieldPair{"rate_limit_rpm", bRPM, aRPM},
+		fieldPair{"status", bStatus, aStatus},
+	)
+}
+
+func mcpToolFields(before, after *model.MCPTool) []model.FieldChange {
+	var bName, bDesc, bMethod, bPath, bEnabled, bTimeout any
+	var aName, aDesc, aMethod, aPath, aEnabled, aTimeout any
+	if before != nil {
+		bName, bDesc, bMethod, bPath, bEnabled, bTimeout = before.Name, before.Description, before.HTTPMethod, before.PathTemplate, before.Enabled, before.TimeoutMs
+	}
+	if after != nil {
+		aName, aDesc, aMethod, aPath, aEnabled, aTimeout = after.Name, after.Description, after.HTTPMethod, after.PathTemplate, after.Enabled, after.TimeoutMs
+	}
+	return fieldsOf(
+		fieldPair{"name", bName, aName},
+		fieldPair{"description", bDesc, aDesc},
+		fieldPair{"http_method", bMethod, aMethod},
+		fieldPair{"path_template", bPath, aPath},
+		fieldPair{"enabled", bEnabled, aEnabled},
+		fieldPair{"timeout_ms", bTimeout, aTimeout},
+	)
 }
 
 func diffServices(diff *model.PreviewDiff, before, after []model.Service) error {

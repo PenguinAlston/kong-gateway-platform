@@ -237,17 +237,62 @@ type RateLimit struct {
 	KongPluginID string `json:"kong_plugin_id"`
 }
 
-// SnapshotResourceKinds are the kinds captured by a revision today.
-// PR2-04 can append MCP kinds on new rows without rewriting old snapshots.
-var SnapshotResourceKinds = []string{"services", "routes", "plugins"}
+// LegacySnapshotResourceKinds are the kinds stored on revisions created before MCP
+// was included. Missing MCP sections on those rows are not managed.
+var LegacySnapshotResourceKinds = []string{"services", "routes", "plugins"}
+
+// SnapshotResourceKinds are the kinds captured by a new revision.
+var SnapshotResourceKinds = []string{"services", "routes", "plugins", "mcp_upstreams", "mcp_servers", "mcp_tools"}
 
 type Snapshot struct {
-	Environment   string    `json:"environment"`
-	ClusterID     string    `json:"cluster_id,omitempty"`
-	ResourceKinds []string  `json:"resource_kinds,omitempty"`
-	Services      []Service `json:"services"`
-	Routes        []Route   `json:"routes"`
-	Plugins       []Plugin  `json:"plugins"`
+	Environment   string        `json:"environment"`
+	ClusterID     string        `json:"cluster_id,omitempty"`
+	ResourceKinds []string      `json:"resource_kinds,omitempty"`
+	Services      []Service     `json:"services"`
+	Routes        []Route       `json:"routes"`
+	Plugins       []Plugin      `json:"plugins"`
+	MCPUpstreams  []MCPUpstream `json:"mcp_upstreams,omitempty"`
+	MCPServers    []MCPServer   `json:"mcp_servers,omitempty"`
+	MCPTools      []MCPTool     `json:"mcp_tools,omitempty"`
+}
+
+// SnapshotManagesMCP reports whether a snapshot owns MCP Gateway Servers,
+// upstreams, and tools. Old revisions without an MCP section return false so
+// rollback leaves live MCP resources unchanged.
+func SnapshotManagesMCP(snap Snapshot) bool {
+	for _, kind := range snap.ResourceKinds {
+		switch kind {
+		case "mcp_upstreams", "mcp_servers", "mcp_tools":
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	DeploymentStatusPending   = "pending"
+	DeploymentStatusRunning   = "running"
+	DeploymentStatusSucceeded = "succeeded"
+	DeploymentStatusFailed    = "failed"
+	DeploymentActionPublish   = "publish"
+	DeploymentActionRollback  = "rollback"
+)
+
+// Deployment is one publish or rollback job against a cluster environment.
+type Deployment struct {
+	ID            string     `json:"id"`
+	TenantID      string     `json:"tenant_id"`
+	ClusterID     string     `json:"cluster_id"`
+	Environment   string     `json:"environment"`
+	RevisionID    string     `json:"revision_id,omitempty"`
+	Action        string     `json:"action"`
+	Status        string     `json:"status"`
+	Logs          string     `json:"logs"`
+	FailureReason string     `json:"failure_reason,omitempty"`
+	CreatedBy     string     `json:"created_by,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
 type Credential struct {

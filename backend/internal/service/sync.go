@@ -21,14 +21,29 @@ type syncPluginOp struct {
 	plugin      model.Plugin
 }
 
+type syncMCPServerOp struct {
+	server model.MCPServer
+}
+
+type syncMCPToolOp struct {
+	serverSlug  string
+	serviceName string
+	routeName   string
+	tool        model.MCPTool
+}
+
 type syncPlan struct {
-	view           model.PreviewDiff
-	createServices []model.Service
-	updateServices []model.Service
-	createRoutes   []syncRouteOp
-	updateRoutes   []syncRouteOp
-	createPlugins  []syncPluginOp
-	updatePlugins  []syncPluginOp
+	view             model.PreviewDiff
+	createServices   []model.Service
+	updateServices   []model.Service
+	createRoutes     []syncRouteOp
+	updateRoutes     []syncRouteOp
+	createPlugins    []syncPluginOp
+	updatePlugins    []syncPluginOp
+	createMCPServers []syncMCPServerOp
+	updateMCPServers []syncMCPServerOp
+	createMCPTools   []syncMCPToolOp
+	updateMCPTools   []syncMCPToolOp
 }
 
 func (s *GatewayService) PreviewSync(ctx context.Context, tenantID, from, to string, overrides []model.UpstreamOverride) (model.PreviewDiff, error) {
@@ -140,10 +155,87 @@ func (s *GatewayService) SyncEnvironment(ctx context.Context, tenantID, from, to
 			return model.PreviewDiff{}, err
 		}
 	}
+	if err := s.applyMCPSync(ctx, tenantID, to, plan, serviceIDs, routeIDs); err != nil {
+		return model.PreviewDiff{}, err
+	}
 	if err := recordChange(ctx, s.auditor, "environment.sync", "environment", to, tenantID, map[string]string{"from": from}, plan.view); err != nil {
 		return model.PreviewDiff{}, err
 	}
 	return plan.view, nil
+}
+
+func (s *GatewayService) applyMCPSync(ctx context.Context, tenantID, to string, plan syncPlan, serviceIDs, routeIDs map[string]string) error {
+	if s.mcp == nil {
+		return nil
+	}
+	serverIDs := map[string]string{}
+	targetServers, err := s.mcp.store.ListServers(ctx, tenantID, to)
+	if err != nil {
+		return err
+	}
+	for _, server := range targetServers {
+		serverIDs[server.Slug] = server.ID
+	}
+	for _, op := range plan.createMCPServers {
+		created := op.server
+		created.ID = ""
+		created.KongServiceID = ""
+		created.KongRouteID = ""
+		created.KongAuthPluginID = ""
+		created.KongRatePluginID = ""
+		created.KongTransformPluginID = ""
+		created.UpstreamID = ""
+		created.TenantID = tenantID
+		created.Env = to
+		if err := s.mcp.CreateServer(ctx, &created); err != nil {
+			return err
+		}
+		serverIDs[created.Slug] = created.ID
+	}
+	for _, op := range plan.updateMCPServers {
+		incoming := op.server
+		incoming.TenantID = tenantID
+		incoming.Env = to
+		if err := s.mcp.UpdateServer(ctx, &incoming, tenantID); err != nil {
+			return err
+		}
+		serverIDs[incoming.Slug] = incoming.ID
+	}
+	for _, op := range plan.createMCPTools {
+		serverID := serverIDs[op.serverSlug]
+		if serverID == "" {
+			return fmt.Errorf("%w: target MCP server %s is missing", ErrInvalid, op.serverSlug)
+		}
+		tool := op.tool
+		tool.ID = ""
+		tool.TenantID = tenantID
+		tool.ServerID = serverID
+		tool.ServiceID = ""
+		tool.RouteID = ""
+		if op.serviceName != "" {
+			tool.ServiceID = serviceIDs[op.serviceName]
+		}
+		if op.routeName != "" {
+			tool.RouteID = routeIDs[op.routeName]
+		}
+		if err := s.mcp.CreateTool(ctx, &tool, tenantID); err != nil {
+			return err
+		}
+	}
+	for _, op := range plan.updateMCPTools {
+		tool := op.tool
+		tool.TenantID = tenantID
+		if op.serviceName != "" {
+			tool.ServiceID = serviceIDs[op.serviceName]
+		}
+		if op.routeName != "" {
+			tool.RouteID = routeIDs[op.routeName]
+		}
+		if err := s.mcp.UpdateTool(ctx, &tool, tenantID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *GatewayService) planSync(ctx context.Context, tenantID, from, to string, overrides []model.UpstreamOverride) (syncPlan, error) {
@@ -405,7 +497,162 @@ func buildSyncPlan(tenantID, to string, source, target model.Snapshot, overrides
 			Kind: "plugin", Name: dst.PluginName, Action: "skipped", Reason: "only in target; left unchanged",
 		})
 	}
+	appendMCPSyncPlan(&plan, tenantID, to, source, target)
 	return plan, nil
+}
+
+func appendMCPSyncPlan(plan *syncPlan, tenantID, to string, source, target model.Snapshot) {
+	if !model.SnapshotManagesMCP(source) {
+		return
+	}
+	sourceServersByID := map[string]model.MCPServer{}
+	for _, server := range source.MCPServers {
+		sourceServersByID[server.ID] = server
+	}
+	targetServers := map[string]model.MCPServer{}
+	for _, server := range target.MCPServers {
+		targetServers[server.Slug] = server
+	}
+	seenServers := map[string]bool{}
+	for _, src := range source.MCPServers {
+		seenServers[src.Slug] = true
+		dst, exists := targetServers[src.Slug]
+		desired := src
+		desired.TenantID = tenantID
+		desired.Env = to
+		desired.KongServiceID = ""
+		desired.KongRouteID = ""
+		desired.KongAuthPluginID = ""
+		desired.KongRatePluginID = ""
+		desired.KongTransformPluginID = ""
+		desired.UpstreamID = ""
+		desired.GatewayURL = ""
+		desired.Upstream = nil
+		var prev *model.MCPServer
+		if exists {
+			prev = &dst
+			desired.ID = dst.ID
+			desired.KongServiceID = dst.KongServiceID
+			desired.KongRouteID = dst.KongRouteID
+			desired.KongAuthPluginID = dst.KongAuthPluginID
+			desired.KongRatePluginID = dst.KongRatePluginID
+			desired.KongTransformPluginID = dst.KongTransformPluginID
+			desired.UpstreamID = dst.UpstreamID
+			desired.UpstreamURL = dst.UpstreamURL
+		} else {
+			desired.ID = ""
+		}
+		fields := mcpServerFields(prev, &desired)
+		if !exists {
+			plan.createMCPServers = append(plan.createMCPServers, syncMCPServerOp{server: desired})
+			bucket(&plan.view, model.ResourceChange{Kind: "mcp_server", Name: src.Slug, Action: "added", Fields: mcpServerFields(nil, &src)})
+			bucket(&plan.view, model.ResourceChange{Kind: "mcp_upstream", Name: src.Name, Action: "added", Fields: mcpUpstreamFields(nil, upstreamPreview(src))})
+			continue
+		}
+		action := "skipped"
+		reason := ""
+		if dst.UpstreamURL != src.UpstreamURL {
+			reason = "kept target MCP upstream URL; source URL was not copied"
+		}
+		if len(fields) > 0 {
+			action = "updated"
+			plan.updateMCPServers = append(plan.updateMCPServers, syncMCPServerOp{server: desired})
+		}
+		bucket(&plan.view, model.ResourceChange{Kind: "mcp_server", Name: src.Slug, Action: action, Fields: fields, Reason: reason})
+	}
+	for _, dst := range target.MCPServers {
+		if seenServers[dst.Slug] {
+			continue
+		}
+		bucket(&plan.view, model.ResourceChange{Kind: "mcp_server", Name: dst.Slug, Action: "skipped", Reason: "only in target; left unchanged"})
+	}
+
+	targetTools := map[string]model.MCPTool{}
+	targetServerSlugs := mcpServerSlugs(target)
+	for _, tool := range target.MCPTools {
+		targetTools[mcpToolIdentity(tool, targetServerSlugs)] = tool
+	}
+	sourceServerSlugs := mcpServerSlugs(source)
+	sourceServiceNames := serviceNames(source)
+	sourceRouteNames := routeNames(source)
+	seenTools := map[string]bool{}
+	for _, src := range source.MCPTools {
+		parent, ok := sourceServersByID[src.ServerID]
+		if !ok {
+			bucket(&plan.view, model.ResourceChange{Kind: "mcp_tool", Name: src.Name, Action: "skipped", Reason: "source MCP server missing"})
+			continue
+		}
+		key := mcpToolIdentity(src, sourceServerSlugs)
+		seenTools[key] = true
+		dst, exists := targetTools[parent.Slug+"|"+src.Name]
+		desired := src
+		desired.TenantID = tenantID
+		serviceName := sourceServiceNames[src.ServiceID]
+		routeName := ""
+		if src.RouteID != "" {
+			routeName = sourceRouteNames[src.RouteID]
+		}
+		var prev *model.MCPTool
+		if exists {
+			prev = &dst
+			desired.ID = dst.ID
+			desired.ServerID = dst.ServerID
+		} else {
+			desired.ID = ""
+			desired.ServerID = ""
+		}
+		fields := mcpToolFields(prev, &desired)
+		op := syncMCPToolOp{serverSlug: parent.Slug, serviceName: serviceName, routeName: routeName, tool: desired}
+		label := parent.Slug + "/" + src.Name
+		if !exists {
+			plan.createMCPTools = append(plan.createMCPTools, op)
+			bucket(&plan.view, model.ResourceChange{Kind: "mcp_tool", Name: label, Action: "added", Fields: fields})
+			continue
+		}
+		action := "skipped"
+		if len(fields) > 0 {
+			action = "updated"
+			plan.updateMCPTools = append(plan.updateMCPTools, op)
+		}
+		bucket(&plan.view, model.ResourceChange{Kind: "mcp_tool", Name: label, Action: action, Fields: fields})
+	}
+	for _, dst := range target.MCPTools {
+		key := mcpToolIdentity(dst, targetServerSlugs)
+		if seenTools[key] {
+			continue
+		}
+		bucket(&plan.view, model.ResourceChange{Kind: "mcp_tool", Name: dst.Name, Action: "skipped", Reason: "only in target; left unchanged"})
+	}
+
+	targetUpstreams := map[string]model.MCPUpstream{}
+	for _, upstream := range target.MCPUpstreams {
+		targetUpstreams[upstream.Name] = upstream
+	}
+	seenUpstreams := map[string]bool{}
+	for _, src := range source.MCPUpstreams {
+		seenUpstreams[src.Name] = true
+		dst, exists := targetUpstreams[src.Name]
+		if !exists {
+			continue
+		}
+		if dst.URL != src.URL {
+			bucket(&plan.view, model.ResourceChange{
+				Kind: "mcp_upstream", Name: src.Name, Action: "skipped",
+				Reason: "kept target MCP upstream URL; source URL was not copied",
+				Fields: []model.FieldChange{{Field: "url", Before: src.URL, After: dst.URL}},
+			})
+		}
+	}
+	for _, dst := range target.MCPUpstreams {
+		if seenUpstreams[dst.Name] {
+			continue
+		}
+		bucket(&plan.view, model.ResourceChange{Kind: "mcp_upstream", Name: dst.Name, Action: "skipped", Reason: "only in target; left unchanged"})
+	}
+}
+
+func upstreamPreview(server model.MCPServer) *model.MCPUpstream {
+	return &model.MCPUpstream{Name: server.Name, Mode: server.Mode, URL: server.UpstreamURL, Status: server.Status}
 }
 
 func targetServicesByID(snap model.Snapshot) map[string]model.Service {
