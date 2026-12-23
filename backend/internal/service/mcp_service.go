@@ -70,6 +70,7 @@ type MCPService struct {
 	deployed       DeployedCatalog
 	usageIngest    string
 	usageToken     string
+	plugins        PluginStore
 }
 
 func NewMCPService(store MCPStore, services ServiceStore, routes RouteStore, kongClient KongGateway, platformInternalURL, publicProxyURL, runtimeSecret string) (*MCPService, error) {
@@ -97,6 +98,10 @@ func (s *MCPService) SetDeployedCatalog(catalog DeployedCatalog) {
 func (s *MCPService) SetUsageIngest(endpoint, token string) {
 	s.usageIngest = endpoint
 	s.usageToken = token
+}
+
+func (s *MCPService) SetPlugins(plugins PluginStore) {
+	s.plugins = plugins
 }
 
 func (s *MCPService) RuntimeSecret() string { return s.runtimeSecret }

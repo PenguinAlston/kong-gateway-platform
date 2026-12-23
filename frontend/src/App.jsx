@@ -5,6 +5,8 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Apis from './pages/Apis'
 import ApiDetail from './pages/ApiDetail'
+import Portal from './pages/Portal'
+import PortalDetail from './pages/PortalDetail'
 import Services from './pages/Services'
 import RoutesPage from './pages/Routes'
 import Plugins from './pages/Plugins'
@@ -52,6 +54,8 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="apis" element={<Apis />} />
           <Route path="apis/:id" element={<ApiDetail />} />
+          <Route path="portal" element={<Portal />} />
+          <Route path="portal/:id" element={<PortalDetail />} />
           <Route path="services" element={<Services />} />
           <Route path="services/:id" element={<ServiceDetail />} />
           <Route path="routes" element={<RoutesPage />} />

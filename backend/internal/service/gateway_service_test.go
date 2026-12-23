@@ -288,7 +288,8 @@ func (a pluginAdapter) listPlugins(tenantID, env string, allTenants bool) ([]mod
 	defer a.mu.Unlock()
 	out := make([]model.Plugin, 0)
 	for _, plugin := range a.plugins {
-		if (allTenants || plugin.TenantID == tenantID) && (env == "" || plugin.Environment == env) {
+		global := plugin.ServiceID == "" && plugin.RouteID == "" && plugin.ConsumerID == ""
+		if (allTenants || plugin.TenantID == tenantID || global) && (env == "" || plugin.Environment == env) {
 			out = append(out, plugin)
 		}
 	}

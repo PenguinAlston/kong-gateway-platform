@@ -117,10 +117,7 @@ func ValidateSnapshot(snap model.Snapshot) model.ValidateResult {
 		if strings.TrimSpace(plugin.PluginName) == "" {
 			addFieldError(&result, "plugin", label, "plugin_name", "plugin_name is required")
 		}
-		if plugin.ServiceID == "" && plugin.RouteID == "" {
-			addFieldError(&result, "plugin", label, "target", "plugin must target a service or route")
-			continue
-		}
+		// Empty service, route, and consumer is a Kong global plugin.
 		if plugin.ServiceID != "" {
 			if _, ok := services[plugin.ServiceID]; !ok {
 				addFieldError(&result, "plugin", label, "service_id", "service "+plugin.ServiceID+" is missing")

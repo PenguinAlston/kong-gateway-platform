@@ -79,9 +79,9 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 			p.Config = "{}"
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, config, enabled, source, kong_id, environment, status, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13)`,
-			p.ID, tenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), p.Config, p.Enabled, p.Source, p.KongID, env, p.Status, p.CreatedAt); err != nil {
+			INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, consumer_id, config, enabled, source, kong_id, environment, status, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)`,
+			p.ID, tenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), nullable(p.ConsumerID), p.Config, p.Enabled, p.Source, p.KongID, env, p.Status, p.CreatedAt); err != nil {
 			return err
 		}
 	}

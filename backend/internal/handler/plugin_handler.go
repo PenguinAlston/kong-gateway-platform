@@ -108,6 +108,7 @@ type pluginRequest struct {
 	PluginName  string          `json:"plugin_name"`
 	ServiceID   string          `json:"service_id"`
 	RouteID     string          `json:"route_id"`
+	ConsumerID  string          `json:"consumer_id"`
 	Config      json.RawMessage `json:"config"`
 	Enabled     *bool           `json:"enabled"`
 	Environment string          `json:"environment"`
@@ -128,6 +129,7 @@ func (r pluginRequest) model(tenantID string) (*model.Plugin, error) {
 		PluginName:  r.PluginName,
 		ServiceID:   r.ServiceID,
 		RouteID:     r.RouteID,
+		ConsumerID:  r.ConsumerID,
 		Config:      config,
 		Enabled:     enabled,
 		Environment: r.Environment,

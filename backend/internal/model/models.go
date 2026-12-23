@@ -63,6 +63,7 @@ type Plugin struct {
 	PluginName  string    `json:"plugin_name"`
 	ServiceID   string    `json:"service_id,omitempty"`
 	RouteID     string    `json:"route_id,omitempty"`
+	ConsumerID  string    `json:"consumer_id,omitempty"`
 	Config      string    `json:"config"`
 	Enabled     bool      `json:"enabled"`
 	Source      string    `json:"source"`
@@ -750,6 +751,18 @@ type APIPublishHistory struct {
 	Environment string          `json:"environment"`
 	Revisions   []ConfigVersion `json:"revisions"`
 	Deployments []Deployment    `json:"deployments"`
+}
+
+// UsageExportRow is one persisted usage_stats or mcp_usage_stats billing line.
+type UsageExportRow struct {
+	Kind           string
+	TenantID       string
+	Date           string
+	ResourceID     string
+	ResourceName   string
+	RequestCount   int64
+	ErrorCount     int64
+	TotalLatencyMs int64
 }
 
 // APITraffic is usage for the routes and services mapped to a catalog entry.

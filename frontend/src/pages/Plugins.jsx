@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Alert, Button, Form, Modal, Radio, Select, Table, Tag, Tooltip, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
-import { errorMessage, plugins, routes, services } from '../api/client'
+import { apps, errorMessage, plugins, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
@@ -22,6 +22,7 @@ export default function PluginsPage() {
   const [list, setList] = useState([])
   const [svcList, setSvcList] = useState([])
   const [routeList, setRouteList] = useState([])
+  const [appList, setAppList] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
@@ -32,7 +33,7 @@ export default function PluginsPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { environment, canWrite, liveSync } = useConsole()
+  const { environment, canWrite, liveSync, role } = useConsole()
   const target = Form.useWatch('target', form)
   const debouncedQuery = useDebouncedValue(query)
 
@@ -43,12 +44,14 @@ export default function PluginsPage() {
       plugins.list(environment || undefined),
       services.list(environment || undefined),
       routes.list(environment || undefined),
+      apps.list().catch(() => []),
     ])
-      .then(([pluginRows, serviceRows, routeRows]) => {
+      .then(([pluginRows, serviceRows, routeRows, appsRows]) => {
         if (isCancelled()) return
         setList(pluginRows || [])
         setSvcList(serviceRows || [])
         setRouteList(routeRows || [])
+        setAppList(appsRows || [])
       })
       .catch((err) => {
         if (!isCancelled()) setError(errorMessage(err, '加载失败'))
@@ -65,9 +68,10 @@ export default function PluginsPage() {
       row.plugin_name,
       serviceName(svcList, row.service_id),
       row.route_id ? routeName(routeList, row.route_id) : '',
+      row.consumer_id,
       row.id,
     ], debouncedQuery)),
-    [list, svcList, routeList, debouncedQuery],
+    [list, svcList, routeList, appList, debouncedQuery],
   )
 
   const onSave = async (values) => {
@@ -86,6 +90,18 @@ export default function PluginsPage() {
         const route = routeList.find((item) => item.id === values.route_id)
         body.route_id = values.route_id
         body.service_id = route?.service_id || ''
+      } else if (values.target === 'consumer') {
+        body.consumer_id = values.consumer_id
+        if (values.service_id) body.service_id = values.service_id
+        if (values.route_id) {
+          const route = routeList.find((item) => item.id === values.route_id)
+          body.route_id = values.route_id
+          body.service_id = route?.service_id || values.service_id || ''
+        }
+      } else if (values.target === 'global') {
+        body.service_id = ''
+        body.route_id = ''
+        body.consumer_id = ''
       } else {
         body.service_id = values.service_id
       }
@@ -122,14 +138,14 @@ export default function PluginsPage() {
 
   return (
     <div>
-      <PageHeader title="插件中心" description={`用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。当前后端只允许把插件挂到服务或路由，不支持 Global 或 Consumer。${saveHint(environment, liveSync)}`} />
+      <PageHeader title="插件中心" description={`用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。插件可挂到服务、路由、Consumer 或 Global。Kong OSS 全局插件作用于整个集群。${saveHint(environment, liveSync)}`} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
         message="插件中心负责发现与跨服务运维"
-        description="日常认证、限流和转换请在对应服务详情的插件页签编辑。MCP Gateway Server 的认证和每分钟限流保存在该 Server 上，请到 MCP 详情的策略页签修改。本阶段没有 Effective Policies 汇总视图。"
+        description="日常认证、限流和转换请在对应服务详情的插件页签编辑。MCP Gateway Server 的认证和每分钟限流保存在该 Server 上，请到 MCP 详情的策略页签修改。Global 插件仅平台管理员可创建，并作用于整个 Kong 集群（含其他租户和环境）。Consumer 插件绑定应用对应的 Kong Consumer。"
       />
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}
@@ -160,7 +176,13 @@ export default function PluginsPage() {
             </span>
           ) },
           { title: '插件', dataIndex: 'plugin_name', render: (value) => <Tag>{value}</Tag> },
-          { title: '服务', dataIndex: 'service_id', render: (value) => <EllipsisText value={serviceName(svcList, value)} maxWidth={150} /> },
+          { title: '作用域', render: (_, row) => {
+            if (row.consumer_id) return <Tag>Consumer</Tag>
+            if (row.route_id) return <Tag>路由</Tag>
+            if (row.service_id) return <Tag>服务</Tag>
+            return <Tag color="purple">Global</Tag>
+          } },
+          { title: '服务', dataIndex: 'service_id', render: (value) => value ? <EllipsisText value={serviceName(svcList, value)} maxWidth={150} /> : '-' },
           { title: '路由', dataIndex: 'route_id', render: (value) => value ? <EllipsisText value={routeName(routeList, value)} maxWidth={150} /> : '-' },
           { title: '环境', dataIndex: 'environment', width: 100 },
           { title: '启用', dataIndex: 'enabled', width: 80, render: (value) => <Tag color={value ? 'green' : 'default'}>{value ? '是' : '否'}</Tag> },
@@ -196,18 +218,31 @@ export default function PluginsPage() {
           <PluginFields />
           {!editing && (
             <Form.Item name="target" label="挂载到">
-              <Radio.Group options={[{ value: 'service', label: '服务' }, { value: 'route', label: '路由' }]} />
+              <Radio.Group options={[
+                { value: 'service', label: '服务' },
+                { value: 'route', label: '路由' },
+                { value: 'consumer', label: 'Consumer' },
+                ...(role === 'platform_admin' ? [{ value: 'global', label: 'Global' }] : []),
+              ]} />
             </Form.Item>
           )}
-          {(!editing && target !== 'route') || (editing && !editing.route_id) ? (
-            <Form.Item name="service_id" label="服务" rules={[{ required: !editing || !editing.route_id, message: '请选择服务' }]}>
-              <Select showSearch optionFilterProp="label" options={svcList.map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))} />
+          {((!editing && (target === 'service' || target === 'consumer')) || (editing && editing.service_id && !editing.route_id && !editing.consumer_id) || (editing && editing.consumer_id)) ? (
+            <Form.Item name="service_id" label="服务" rules={[{ required: (!editing && target === 'service') || (editing && !editing.route_id && !editing.consumer_id && Boolean(editing.service_id)), message: '请选择服务' }]}>
+              <Select allowClear={target === 'consumer' || Boolean(editing?.consumer_id)} showSearch optionFilterProp="label" options={svcList.map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))} />
             </Form.Item>
           ) : null}
           {(!editing && target === 'route') || (editing && editing.route_id) ? (
             <Form.Item name="route_id" label="路由" rules={[{ required: true, message: '请选择路由' }]}>
               <Select showSearch optionFilterProp="label" options={routeList.map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))} />
             </Form.Item>
+          ) : null}
+          {(!editing && target === 'consumer') || (editing && editing.consumer_id) ? (
+            <Form.Item name="consumer_id" label="应用 / Consumer" rules={[{ required: true, message: '请选择应用' }]}>
+              <Select showSearch optionFilterProp="label" options={appList.map((item) => ({ value: item.id, label: item.name }))} />
+            </Form.Item>
+          ) : null}
+          {(!editing && target === 'global') || (editing && !editing.service_id && !editing.route_id && !editing.consumer_id) ? (
+            <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Global 插件由 Kong 应用到整个集群，不限于当前租户或环境。" />
           ) : null}
         </Form>
       </Modal>

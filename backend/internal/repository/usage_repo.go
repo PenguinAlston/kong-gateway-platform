@@ -305,7 +305,72 @@ func (r *UsageRepo) mcpBreakdown(ctx context.Context, tenantID string, allTenant
 	return out, nil
 }
 
-// RollupServices sums route usage rows into one row per service.
+// ExportREST returns daily REST usage rows for a date range.
+func (r *UsageRepo) ExportREST(ctx context.Context, tenantID string, allTenants bool, from, to time.Time) ([]model.UsageExportRow, error) {
+	if !allTenants {
+		if err := requireTenant(tenantID); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT u.tenant_id, u.stat_date, COALESCE(u.route_id, ''), COALESCE(rt.name, ''),
+			COALESCE(SUM(u.request_count), 0), COALESCE(SUM(u.error_count), 0), COALESCE(SUM(u.total_latency_ms), 0)
+		FROM usage_stats u
+		LEFT JOIN routes rt ON rt.id = u.route_id
+		WHERE ($4 OR u.tenant_id = $1) AND u.stat_date >= $2 AND u.stat_date <= $3
+		GROUP BY u.tenant_id, u.stat_date, u.route_id, rt.name
+		ORDER BY u.stat_date, u.tenant_id, rt.name`, tenantID, from, to, allTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.UsageExportRow, 0)
+	for rows.Next() {
+		var row model.UsageExportRow
+		var day time.Time
+		if err := rows.Scan(&row.TenantID, &day, &row.ResourceID, &row.ResourceName, &row.RequestCount, &row.ErrorCount, &row.TotalLatencyMs); err != nil {
+			return nil, err
+		}
+		row.Kind = "rest"
+		row.Date = day.Format("2006-01-02")
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ExportMCP returns daily MCP usage rows for a date range.
+func (r *UsageRepo) ExportMCP(ctx context.Context, tenantID string, allTenants bool, from, to time.Time) ([]model.UsageExportRow, error) {
+	if !allTenants {
+		if err := requireTenant(tenantID); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT u.tenant_id, u.stat_date, COALESCE(u.mcp_server_id, ''), COALESCE(s.name, ''),
+			COALESCE(SUM(u.request_count), 0), COALESCE(SUM(u.error_count), 0), COALESCE(SUM(u.total_latency_ms), 0)
+		FROM mcp_usage_stats u
+		LEFT JOIN mcp_servers s ON s.id = u.mcp_server_id
+		WHERE ($4 OR u.tenant_id = $1) AND u.stat_date >= $2 AND u.stat_date <= $3
+		GROUP BY u.tenant_id, u.stat_date, u.mcp_server_id, s.name
+		ORDER BY u.stat_date, u.tenant_id, s.name`, tenantID, from, to, allTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.UsageExportRow, 0)
+	for rows.Next() {
+		var row model.UsageExportRow
+		var day time.Time
+		if err := rows.Scan(&row.TenantID, &day, &row.ResourceID, &row.ResourceName, &row.RequestCount, &row.ErrorCount, &row.TotalLatencyMs); err != nil {
+			return nil, err
+		}
+		row.Kind = "mcp"
+		row.Date = day.Format("2006-01-02")
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
 func RollupServices(routes []model.UsageBreakdown) []model.UsageBreakdown {
 	type acc struct {
 		row     model.UsageBreakdown

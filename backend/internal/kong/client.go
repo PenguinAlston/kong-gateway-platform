@@ -146,13 +146,14 @@ type Route struct {
 }
 
 type Plugin struct {
-	ID      string         `json:"id,omitempty"`
-	Name    string         `json:"name"`
-	Config  map[string]any `json:"config,omitempty"`
-	Enabled *bool          `json:"enabled,omitempty"`
-	Service *Ref           `json:"service,omitempty"`
-	Route   *Ref           `json:"route,omitempty"`
-	Tags    []string       `json:"tags,omitempty"`
+	ID       string         `json:"id,omitempty"`
+	Name     string         `json:"name"`
+	Config   map[string]any `json:"config,omitempty"`
+	Enabled  *bool          `json:"enabled,omitempty"`
+	Service  *Ref           `json:"service,omitempty"`
+	Route    *Ref           `json:"route,omitempty"`
+	Consumer *Ref           `json:"consumer,omitempty"`
+	Tags     []string       `json:"tags,omitempty"`
 }
 
 type Consumer struct {
