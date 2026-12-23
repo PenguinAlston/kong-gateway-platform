@@ -311,8 +311,11 @@ func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc 
 			return
 		}
 		status, payload := runtime.Handle(c.Request.Context(), c.Param("server_id"), raw, service.MCPCallCredentials{
-			APIKey:        c.GetHeader("apikey"),
-			Authorization: c.GetHeader("Authorization"),
+			APIKey:           c.GetHeader("apikey"),
+			Authorization:    c.GetHeader("Authorization"),
+			ConsumerID:       c.GetHeader("X-Consumer-ID"),
+			ConsumerUsername: c.GetHeader("X-Consumer-Username"),
+			ConsumerCustomID: c.GetHeader("X-Consumer-Custom-ID"),
 		})
 		if payload == nil {
 			c.Status(status)
@@ -359,6 +362,7 @@ type mcpServerRequest struct {
 	UpstreamURL      string `json:"upstream_url"`
 	GatewayPath      string `json:"gateway_path"`
 	AuthType         string `json:"auth_type"`
+	ToolAuthMode     string `json:"tool_auth_mode"`
 	RateLimitRPM     *int   `json:"rate_limit_rpm"`
 	ReadTimeoutMs    int    `json:"read_timeout_ms"`
 	WriteTimeoutMs   int    `json:"write_timeout_ms"`
@@ -374,7 +378,7 @@ func (r mcpServerRequest) model(tenantID string) *model.MCPServer {
 	return &model.MCPServer{
 		TenantID: tenantID, Env: env, Name: r.Name, Slug: r.Slug, Description: r.Description,
 		Mode: r.Mode, Transport: r.Transport, UpstreamURL: r.UpstreamURL, GatewayPath: r.GatewayPath,
-		AuthType: r.AuthType, RateLimitRPM: r.RateLimitRPM, ReadTimeoutMs: r.ReadTimeoutMs,
+		AuthType: r.AuthType, ToolAuthMode: r.ToolAuthMode, RateLimitRPM: r.RateLimitRPM, ReadTimeoutMs: r.ReadTimeoutMs,
 		WriteTimeoutMs: r.WriteTimeoutMs, ConnectTimeoutMs: r.ConnectTimeoutMs, Status: r.Status,
 	}
 }

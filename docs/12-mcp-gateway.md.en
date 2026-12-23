@@ -56,4 +56,20 @@ The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detai
 
 Connection data lives on `mcp_upstreams`. The Gateway Server references it with `upstream_id`. Existing `mcp_servers.upstream_url` remains readable and writable for one release, so create/update APIs stay compatible. Kong push uses the resolved Upstream URL. New config snapshots, diffs, rollback, and environment sync cover MCP Gateway Servers, Upstreams, and Tools. Rolling back an old snapshot without an MCP section leaves live MCP resources unchanged.
 
+## 5. MCP Consumers and tool grants
+
+MCP clients are named identities in `mcp_consumers`. Each consumer binds a `consumer_apps` row. If `app_id` is omitted, the platform creates an `mcp-{slug}` App. API key and JWT issuance stays on the existing App path, including `POST /api/v1/mcp/consumers/:id/credentials`.
+
+- `GET/POST /api/v1/mcp/consumers`, `GET/PUT/DELETE /api/v1/mcp/consumers/:id`
+- `GET /api/v1/mcp/servers/:id/client-config?consumer_id=` returns client config that references the consumer
+- `GET/PUT /api/v1/mcp/servers/:id/tool-auth` reads and writes `tool_auth_mode`
+- `GET/PUT /api/v1/mcp/consumers/:id/grants` reads and writes tool grants
+
+The default `tool_auth_mode` is **`allow`**, and the API returns both `mode` and `default`:
+
+- `allow`: unidentified callers, and consumers with no grants, see every enabled tool. Once a consumer has grants, only that subset is allowed.
+- `deny`: default deny. Unidentified callers see no tools. A consumer can call only granted tools.
+
+The `rest_adapter` runtime enforces grants on `tools/list` and `tools/call`. Denied `tools/call` writes an `mcp.tool.denied` audit record. Console online debug is a management action and does not filter by consumer grants. `proxy` mode forwards to the upstream and does not filter tools. Grants and `tool_auth_mode` apply immediately and are not stored in config snapshots. Rolling back MCP servers restores grants that still match.
+
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.

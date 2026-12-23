@@ -110,6 +110,31 @@ func (r *CredentialRepo) ListByTenant(ctx context.Context, tenantID string) ([]m
 	return r.List(ctx, tenantID)
 }
 
+func (r *CredentialRepo) ListActiveAPIKeys(ctx context.Context, tenantID string) ([]model.Credential, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.Pool.Query(ctx, credentialSelect+`
+		WHERE c.tenant_id = $1 AND c.status = 'active' AND c.type = 'api_key'
+		ORDER BY c.created_at DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make([]model.Credential, 0)
+	for rows.Next() {
+		c, err := scanCredential(rows, true)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 func (r *CredentialRepo) CountActiveByApp(ctx context.Context, appID string) (int, error) {
 	var n int
 	err := r.db.Pool.QueryRow(ctx, `

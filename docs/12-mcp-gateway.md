@@ -61,4 +61,20 @@ MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/c
 
 连接数据存放在 `mcp_upstreams`，Gateway Server 通过 `upstream_id` 引用。现有 `mcp_servers.upstream_url` 在一个发布周期内继续读写，创建/更新接口保持兼容。Kong 下发使用解析后的 Upstream URL。新配置快照、Diff、回滚和环境同步覆盖 MCP Gateway Server、Upstream 和 Tool。没有 MCP 段的旧快照回滚时不改动当前 MCP 资源。
 
+## 5. MCP Consumer 与 Tool 授权
+
+MCP 客户端是具名身份，记录在 `mcp_consumers`。每个 Consumer 绑定一个 `consumer_apps` 应用；未指定 `app_id` 时自动创建 `mcp-{slug}` 应用。API key / JWT 仍走现有签发接口，也可 `POST /api/v1/mcp/consumers/:id/credentials`。
+
+- `GET/POST /api/v1/mcp/consumers`、`GET/PUT/DELETE /api/v1/mcp/consumers/:id`
+- `GET /api/v1/mcp/servers/:id/client-config?consumer_id=` 返回引用该 Consumer 的客户端配置
+- `GET/PUT /api/v1/mcp/servers/:id/tool-auth` 读写 `tool_auth_mode`
+- `GET/PUT /api/v1/mcp/consumers/:id/grants` 读写 Tool 授权
+
+`tool_auth_mode` 的默认值是 **`allow`**，并在 API 中明确返回 `mode` 与 `default`：
+
+- `allow`：未识别调用方、以及尚未配置授权的 Consumer，可以看到全部已启用 Tools。某个 Consumer 一旦有授权记录，就只能使用该子集。
+- `deny`：默认拒绝。未识别调用方看不到 Tools；Consumer 只能调用已授权 Tools。
+
+`rest_adapter` 运行时的 `tools/list` 与 `tools/call` 执行上述授权。被拒绝的 `tools/call` 写入审计 `mcp.tool.denied`。控制台在线调试是管理操作，不按 Consumer 授权过滤。`proxy` 模式把请求转到上游，平台运行时不过滤 Tools。授权与 `tool_auth_mode` 立即生效，不进入配置快照。回滚 MCP Server 时会保留仍能匹配的授权记录。
+
 租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。

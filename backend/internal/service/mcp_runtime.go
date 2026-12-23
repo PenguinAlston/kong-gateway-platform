@@ -26,9 +26,10 @@ const (
 var pathParamPattern = regexp.MustCompile(`\{([a-zA-Z0-9_.-]+)\}`)
 
 type MCPRuntime struct {
-	mcp    *MCPService
-	proxy  *url.URL
-	client *http.Client
+	mcp       *MCPService
+	consumers *MCPConsumerService
+	proxy     *url.URL
+	client    *http.Client
 }
 
 type jsonRPCRequest struct {
@@ -84,6 +85,10 @@ func NewMCPRuntime(mcp *MCPService, kongProxyURL string) (*MCPRuntime, error) {
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup)}, nil
+}
+
+func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
+	r.consumers = consumers
 }
 
 func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials) (int, any) {
@@ -146,7 +151,8 @@ func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, re
 	var rpcErr *jsonRPCError
 	switch method {
 	case "tools/list":
-		result, rpcErr = r.listTools(ctx, server.ID)
+		creds.BypassToolAuth = true
+		result, rpcErr = r.listTools(ctx, server, creds)
 	case "tools/call":
 		params, err := json.Marshal(mcpCallParams{Name: req.Name, Arguments: decodeArguments(req.Arguments)})
 		if err != nil {
@@ -155,6 +161,7 @@ func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, re
 		if creds.APIKey == "" {
 			creds.APIKey = req.APIKey
 		}
+		creds.BypassToolAuth = true
 		result, rpcErr = r.callTool(ctx, server, params, creds)
 	default:
 		return nil, fmt.Errorf("%w: method must be tools/list or tools/call", ErrInvalid)
@@ -170,8 +177,12 @@ func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, re
 }
 
 type MCPCallCredentials struct {
-	APIKey        string
-	Authorization string
+	APIKey           string
+	Authorization    string
+	ConsumerID       string
+	ConsumerUsername string
+	ConsumerCustomID string
+	BypassToolAuth   bool
 }
 
 func (r *MCPRuntime) dispatch(ctx context.Context, server *model.MCPServer, req jsonRPCRequest, creds MCPCallCredentials) (any, *jsonRPCError) {
@@ -181,7 +192,7 @@ func (r *MCPRuntime) dispatch(ctx context.Context, server *model.MCPServer, req 
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return r.listTools(ctx, server.ID)
+		return r.listTools(ctx, server, creds)
 	case "tools/call":
 		return r.callTool(ctx, server, req.Params, creds)
 	default:
@@ -207,12 +218,15 @@ func (r *MCPRuntime) initialize(server *model.MCPServer, params json.RawMessage)
 	}
 }
 
-func (r *MCPRuntime) listTools(ctx context.Context, serverID string) (any, *jsonRPCError) {
-	server, err := r.mcp.store.GetServer(ctx, serverID)
-	if err != nil {
+func (r *MCPRuntime) listTools(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials) (any, *jsonRPCError) {
+	if server == nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
 	}
 	tools, err := r.mcp.runtimeTools(ctx, server)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
+	}
+	tools, err = r.filterTools(ctx, server, creds, tools)
 	if err != nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
 	}
@@ -250,6 +264,10 @@ func (r *MCPRuntime) callTool(ctx context.Context, server *model.MCPServer, para
 	}
 	if !tool.Enabled {
 		return toolError("tool is disabled"), nil
+	}
+	if err := r.authorizeToolCall(ctx, server, creds, *tool); err != nil {
+		r.recordDenied(ctx, server, creds, tool.Name, err.Error())
+		return toolError("tool call denied"), nil
 	}
 	if body.Arguments == nil {
 		body.Arguments = map[string]any{}
@@ -443,6 +461,42 @@ func applyMappedValue(out *mappedRequest, target paramTarget, value any) error {
 		return fmt.Errorf("%w: param mapping must use path, query, header, or body", ErrInvalid)
 	}
 	return nil
+}
+
+func (r *MCPRuntime) filterTools(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials, tools []model.MCPTool) ([]model.MCPTool, error) {
+	if r.consumers == nil || creds.BypassToolAuth {
+		return tools, nil
+	}
+	consumer, err := r.consumers.ResolveCaller(ctx, server, creds)
+	if err != nil {
+		if err == ErrForbidden {
+			return []model.MCPTool{}, nil
+		}
+		return nil, err
+	}
+	return r.consumers.AllowedTools(ctx, server, consumer, tools)
+}
+
+func (r *MCPRuntime) authorizeToolCall(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials, tool model.MCPTool) error {
+	if r.consumers == nil || creds.BypassToolAuth {
+		return nil
+	}
+	consumer, err := r.consumers.ResolveCaller(ctx, server, creds)
+	if err != nil {
+		return err
+	}
+	return r.consumers.AuthorizeTool(ctx, server, consumer, tool)
+}
+
+func (r *MCPRuntime) recordDenied(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials, toolName, reason string) {
+	if r.consumers == nil {
+		return
+	}
+	consumer, err := r.consumers.ResolveCaller(ctx, server, creds)
+	if err != nil {
+		consumer = nil
+	}
+	r.consumers.RecordDeniedCall(ctx, server, consumer, toolName, reason)
 }
 
 func toolError(message string) mcpToolCallResult {

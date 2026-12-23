@@ -525,9 +525,59 @@ type MCPServer struct {
 	KongAuthPluginID      string       `json:"kong_auth_plugin_id"`
 	KongRatePluginID      string       `json:"kong_rate_plugin_id"`
 	KongTransformPluginID string       `json:"kong_transform_plugin_id"`
+	ToolAuthMode          string       `json:"tool_auth_mode"`
 	Status                string       `json:"status"`
 	CreatedAt             time.Time    `json:"created_at"`
 	UpdatedAt             time.Time    `json:"updated_at"`
+}
+
+// MCPConsumer is a named MCP client identity backed by a Consumer App.
+type MCPConsumer struct {
+	ID           string    `json:"id"`
+	TenantID     string    `json:"tenant_id"`
+	AppID        string    `json:"app_id"`
+	AppName      string    `json:"app_name,omitempty"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	Description  string    `json:"description"`
+	Status       string    `json:"status"`
+	KongUsername string    `json:"kong_username,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// MCPToolGrant allows one MCP consumer to call one tool.
+type MCPToolGrant struct {
+	ID           string    `json:"id"`
+	TenantID     string    `json:"tenant_id"`
+	ConsumerID   string    `json:"consumer_id"`
+	ConsumerName string    `json:"consumer_name,omitempty"`
+	ServerID     string    `json:"server_id"`
+	ToolID       string    `json:"tool_id"`
+	ToolName     string    `json:"tool_name,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// MCPToolAuth describes the server default and how grants apply.
+type MCPToolAuth struct {
+	ServerID    string `json:"server_id"`
+	Mode        string `json:"mode"`
+	Default     string `json:"default"`
+	GrantEffect string `json:"grant_effect"`
+	Enforcement string `json:"enforcement"`
+	AppliesTo   string `json:"applies_to"`
+}
+
+// MCPClientConfig is the copy-paste MCP client snippet for one consumer.
+type MCPClientConfig struct {
+	ServerID     string         `json:"server_id"`
+	ConsumerID   string         `json:"consumer_id,omitempty"`
+	ConsumerName string         `json:"consumer_name,omitempty"`
+	ConsumerSlug string         `json:"consumer_slug,omitempty"`
+	AppID        string         `json:"app_id,omitempty"`
+	GatewayURL   string         `json:"gateway_url"`
+	AuthType     string         `json:"auth_type"`
+	MCPServers   map[string]any `json:"mcpServers"`
 }
 
 type MCPTool struct {

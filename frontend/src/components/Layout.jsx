@@ -11,6 +11,7 @@ import {
   DashboardOutlined,
   HistoryOutlined,
   KeyOutlined,
+  IdcardOutlined,
   LogoutOutlined,
   NodeIndexOutlined,
   RocketOutlined,
@@ -50,6 +51,7 @@ const paletteItems = [
   { path: '/debug', label: '在线调试（高级）', hint: 'API 管理 · 独立调试入口' },
   { path: '/mcp', label: 'MCP 网关', hint: 'MCP 管理' },
   { path: '/mcp/new', label: 'MCP 接入向导', hint: 'MCP 管理 · 模式、连接、认证与客户端配置' },
+  { path: '/mcp/consumers', label: 'MCP Consumer', hint: 'MCP 管理 · 客户端身份、凭证与 Tool 授权' },
   { path: '/apps', label: '应用', hint: '流量治理 · 调用方身份与 Consumer' },
   { path: '/credentials', label: '凭证管理', hint: '流量治理 · 按应用签发密钥' },
   { path: '/quotas', label: '配额与限流', hint: '流量治理' },
@@ -91,6 +93,7 @@ function menuFor(role) {
       children: [
         { key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' },
         { key: '/mcp/new', icon: <RocketOutlined />, label: 'MCP 接入向导' },
+        { key: '/mcp/consumers', icon: <IdcardOutlined />, label: 'MCP Consumer' },
       ],
     },
     {
@@ -144,6 +147,7 @@ function selectedMenuKey(pathname, hash) {
   if (pathname === '/apps' || pathname.startsWith('/apps/')) return '/apps'
   if (pathname.startsWith('/services')) return '/services'
   if (pathname === '/mcp/new') return '/mcp/new'
+  if (pathname === '/mcp/consumers') return '/mcp/consumers'
   if (pathname.startsWith('/mcp')) return '/mcp'
   if (pathname === '/versions' && hash) return `/versions${hash}`
   return pathname

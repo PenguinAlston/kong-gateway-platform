@@ -429,6 +429,10 @@ func (s *MCPService) prepareServer(ctx context.Context, server *model.MCPServer,
 	if server.Status == "" {
 		server.Status = "active"
 	}
+	if server.ToolAuthMode != "" && server.ToolAuthMode != mcpToolAuthAllow && server.ToolAuthMode != mcpToolAuthDeny {
+		return fmt.Errorf("%w: tool_auth_mode must be allow or deny", ErrInvalid)
+	}
+	server.ToolAuthMode = toolAuthMode(server.ToolAuthMode)
 	if server.Status != "active" && server.Status != "disabled" && !creating {
 		if server.Status != statusDeleting && server.Status != statusKongDeleted {
 			return fmt.Errorf("%w: status must be active or disabled", ErrInvalid)
@@ -550,11 +554,16 @@ func (s *MCPService) decorateServers(ctx context.Context, list []model.MCPServer
 	return nil
 }
 
+func (s *MCPService) DecorateServer(ctx context.Context, server *model.MCPServer) error {
+	return s.decorateServer(ctx, server)
+}
+
 func (s *MCPService) decorateServer(ctx context.Context, server *model.MCPServer) error {
 	if server == nil {
 		return nil
 	}
 	server.GatewayURL = s.publicProxyURL + server.GatewayPath
+	server.ToolAuthMode = toolAuthMode(server.ToolAuthMode)
 	return s.attachUpstream(ctx, server)
 }
 
@@ -952,6 +961,9 @@ func mergeMCPServer(prev, incoming *model.MCPServer) *model.MCPServer {
 	}
 	if incoming.Status != "" {
 		next.Status = incoming.Status
+	}
+	if incoming.ToolAuthMode != "" {
+		next.ToolAuthMode = incoming.ToolAuthMode
 	}
 	if incoming.Env != "" {
 		next.Env = incoming.Env
