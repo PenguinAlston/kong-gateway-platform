@@ -40,56 +40,64 @@ const environments = [
 ]
 
 const paletteItems = [
-  { path: '/', label: '仪表盘', hint: '概览 · 用量与告警' },
-  { path: '/guide', label: '接入向导', hint: '服务、路由、认证与限流' },
-  { path: '/services', label: '服务与路由', hint: '接入管理' },
-  { path: '/routes', label: '全部路由', hint: '接入管理' },
-  { path: '/plugins', label: '插件', hint: '接入管理' },
-  { path: '/debug', label: '在线调试', hint: '接入管理' },
-  { path: '/mcp', label: 'MCP 网关', hint: '接入管理' },
-  { path: '/credentials', label: '凭证管理', hint: '访问控制' },
-  { path: '/quotas', label: '配额与限流', hint: '访问控制' },
-  { path: '/versions', label: '配置版本与回滚', hint: '发布与变更' },
-  { path: '/versions#sync', label: '环境同步', hint: '发布与变更' },
-  { path: '/versions#deck', label: 'decK 导入导出', hint: '发布与变更' },
-  { path: '/alerts', label: '告警与历史', hint: '可观测与审计' },
-  { path: '/audit', label: '审计日志', hint: '可观测与审计' },
-  { path: '/tenants', label: '租户与用户', hint: '组织与权限' },
+  { path: '/', label: '工作台', hint: '工作台 · 用量、告警与接入入口' },
+  { path: '/apis', label: 'API 列表', hint: 'API 管理 · 当前以服务与路由映射' },
+  { path: '/guide', label: 'API 接入向导', hint: 'API 管理 · 名称、后端、路径、认证与测试' },
+  { path: '/services', label: '服务（高级）', hint: 'API 管理 · Kong Service' },
+  { path: '/routes', label: '全部路由（高级）', hint: 'API 管理 · Kong Route' },
+  { path: '/debug', label: '在线调试（高级）', hint: 'API 管理 · 独立调试入口' },
+  { path: '/mcp', label: 'MCP 网关', hint: 'MCP 管理' },
+  { path: '/credentials', label: '凭证管理', hint: '流量治理' },
+  { path: '/quotas', label: '配额与限流', hint: '流量治理' },
+  { path: '/plugins', label: '插件', hint: '流量治理' },
+  { path: '/versions', label: '配置版本与回滚', hint: '发布中心' },
+  { path: '/versions#sync', label: '环境同步', hint: '发布中心' },
+  { path: '/versions#deck', label: 'decK 导入导出', hint: '发布中心' },
+  { path: '/alerts', label: '告警与历史', hint: '可观测性' },
+  { path: '/audit', label: '审计日志', hint: '可观测性' },
+  { path: '/tenants', label: '租户与用户', hint: '平台管理' },
 ]
 
 function menuFor(role) {
   const items = [
     {
-      key: 'overview',
+      key: 'workbench',
       icon: <DashboardOutlined />,
-      label: '概览',
-      children: [{ key: '/', icon: <DashboardOutlined />, label: '仪表盘' }],
+      label: '工作台',
+      children: [{ key: '/', icon: <DashboardOutlined />, label: '工作台' }],
     },
     {
-      key: 'ingress',
+      key: 'api',
       icon: <ApiOutlined />,
-      label: '接入管理',
+      label: 'API 管理',
       children: [
-        { key: '/services', icon: <ApiOutlined />, label: '服务与路由' },
-        { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由' },
-        { key: '/plugins', icon: <AppstoreOutlined />, label: '插件' },
-        { key: '/debug', icon: <BugOutlined />, label: '在线调试' },
-        { key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' },
+        { key: '/apis', icon: <ApiOutlined />, label: 'API 列表' },
+        { key: '/guide', icon: <RocketOutlined />, label: 'API 接入向导' },
+        { key: '/services', icon: <ApiOutlined />, label: '服务（高级）' },
+        { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由（高级）' },
+        { key: '/debug', icon: <BugOutlined />, label: '在线调试（高级）' },
       ],
     },
     {
-      key: 'access',
+      key: 'mcp',
+      icon: <ToolOutlined />,
+      label: 'MCP 管理',
+      children: [{ key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' }],
+    },
+    {
+      key: 'traffic',
       icon: <SafetyOutlined />,
-      label: '访问控制',
+      label: '流量治理',
       children: [
         { key: '/credentials', icon: <KeyOutlined />, label: '凭证管理' },
         { key: '/quotas', icon: <ThunderboltOutlined />, label: '配额与限流' },
+        { key: '/plugins', icon: <AppstoreOutlined />, label: '插件' },
       ],
     },
     {
       key: 'release',
       icon: <CloudSyncOutlined />,
-      label: '发布与变更',
+      label: '发布中心',
       children: [
         { key: '/versions', icon: <HistoryOutlined />, label: '配置版本与回滚' },
         { key: '/versions#sync', icon: <CloudSyncOutlined />, label: '环境同步' },
@@ -99,26 +107,27 @@ function menuFor(role) {
     {
       key: 'observe',
       icon: <AlertOutlined />,
-      label: '可观测与审计',
+      label: '可观测性',
       children: [
         { key: '/alerts', icon: <AlertOutlined />, label: '告警与历史' },
         { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
       ],
     },
     {
-      key: 'org',
+      key: 'platform',
       icon: <TeamOutlined />,
-      label: '组织与权限',
+      label: '平台管理',
       children: [{ key: '/tenants', icon: <TeamOutlined />, label: '租户与用户' }],
     },
   ]
   if (role === 'tenant_user') {
-    return items.filter((item) => item.key !== 'org')
+    return items.filter((item) => item.key !== 'platform')
   }
   return items
 }
 
 function selectedMenuKey(pathname, hash) {
+  if (pathname === '/apis' || pathname.startsWith('/apis/')) return '/apis'
   if (pathname.startsWith('/services')) return '/services'
   if (pathname === '/versions' && hash) return `/versions${hash}`
   return pathname
@@ -179,7 +188,7 @@ export default function Layout() {
           theme="dark"
           mode="inline"
           selectedKeys={[selectedMenuKey(location.pathname, location.hash)]}
-          defaultOpenKeys={['overview', 'ingress', 'access', 'release', 'observe', 'org']}
+          defaultOpenKeys={['workbench', 'api', 'mcp', 'traffic', 'release', 'observe', 'platform']}
           items={menuFor(role)}
           onClick={onMenu}
         />

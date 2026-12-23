@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card, Col, Row, Skeleton, Statistic, Table, Tag } from 'antd'
-import { dashboard, errorMessage } from '../api/client'
+import { Alert, Button, Card, Col, Row, Skeleton, Space, Statistic, Table, Tag } from 'antd'
+import { dashboard, environments, errorMessage } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
@@ -13,8 +14,17 @@ function formatTime(value) {
   return String(value).replace('T', ' ').replace('Z', '')
 }
 
+function liveSyncCopy(environment, liveSync) {
+  if (liveSync === false) {
+    return `当前环境 ${environment} 的保存不会立即同步到 Kong。请以发布中心的实际状态为准。`
+  }
+  return `当前环境 ${environment}：保存即同步到 Kong。版本快照用于对比和回滚，不会单独发布一套新配置。`
+}
+
 export default function Dashboard() {
+  const { environment } = useConsole()
   const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [], trend: [], service_usage: [], route_usage: [], recent_alerts: [] })
+  const [envRows, setEnvRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -22,12 +32,17 @@ export default function Dashboard() {
   useConsoleLoad((isCancelled) => {
     setLoading(true)
     setError('')
-    dashboard.get()
-      .then((payload) => {
-        if (!isCancelled()) setData(payload || {})
+    Promise.all([
+      dashboard.get(),
+      environments.list().catch(() => []),
+    ])
+      .then(([payload, rows]) => {
+        if (isCancelled()) return
+        setData(payload || {})
+        setEnvRows(rows || [])
       })
       .catch((err) => {
-        if (!isCancelled()) setError(errorMessage(err, '加载仪表盘失败'))
+        if (!isCancelled()) setError(errorMessage(err, '加载工作台失败'))
       })
       .finally(() => {
         if (!isCancelled()) setLoading(false)
@@ -37,11 +52,36 @@ export default function Dashboard() {
   const series = data.trend?.length ? data.trend : (data.usage_series || [])
   const max = Math.max(1, ...series.map((point) => Number(point.request_count || 0)))
   const total = series.reduce((sum, point) => sum + Number(point.request_count || 0), 0)
+  const currentEnv = envRows.find((row) => row.name === environment)
+  const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : true
+  const isEmpty = !loading && !error && Number(data.service_count || 0) === 0 && Number(data.route_count || 0) === 0
 
   return (
     <div>
-      <PageHeader title="仪表盘" description="查看当前租户与环境范围内的用量、延迟和最近告警。" />
+      <PageHeader title="工作台" description="从这里接入 API 或 MCP Server，并查看当前环境的用量、告警和保存状态。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <Alert
+        type={liveSync ? 'info' : 'warning'}
+        showIcon
+        style={{ marginBottom: 16 }}
+        message={liveSync ? '保存即同步' : '保存未立即同步'}
+        description={liveSyncCopy(environment, liveSync)}
+      />
+      <Card title="开始接入" style={{ marginBottom: 24 }}>
+        {isEmpty ? (
+          <EmptyState
+            description="当前环境还没有 API。先创建 API（服务与路由映射）并测试，或接入一个 MCP Server。"
+          />
+        ) : (
+          <p className="muted-text" style={{ marginTop: 0 }}>继续接入新的 API 或 MCP Server，或查看已有映射。</p>
+        )}
+        <Space wrap>
+          <Link to="/guide"><Button type="primary">接入 API</Button></Link>
+          <Link to="/apis"><Button>查看 API 列表</Button></Link>
+          <Link to="/services"><Button>服务（高级）</Button></Link>
+          <Link to="/mcp"><Button>接入 MCP Server</Button></Link>
+        </Space>
+      </Card>
       <Row gutter={16} style={{ marginBottom: 24 }}>
         {[
           ['租户', data.tenant_count],
