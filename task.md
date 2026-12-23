@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR1-01 and PR1-02 (MCP protocol honesty and capability matrix) are implemented on top of the planning branch. Next product slice is PR1-03 (navigation shell). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR1-01 through PR1-04 and PR1-12 (protocol honesty, navigation shell, API onboarding, workbench entry points) are implemented on top of the planning and MCP capability branches. Next product slices are PR1-05 (service detail workspace) and PR1-06 (MCP detail workspace). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -274,17 +274,19 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   PR slice: capability API + console consumption  
   Done: `GET /api/v1/mcp/capabilities` is the source of truth; `McpGateway.jsx` reads it for transport options and debug copy.
 
-- [ ] **PR1-03** P0 — Navigation shell for seven business domains  
+- [x] **PR1-03** P0 — Navigation shell for seven business domains  
   Outcome: primary nav matches Workbench / API / MCP / Traffic policy / Release / Observability / Platform; old URLs redirect.  
   Acceptance: `Layout.jsx` groups match `docs/11` §6; `/services`, `/routes`, `/plugins`, `/debug`, `/guide`, `/mcp`, `/versions` remain reachable; tenant_user still cannot see org/platform admin items; command palette labels follow the new groups.  
   Depends on: none (docs/11 decisions)  
-  PR slice: `Layout.jsx`, `App.jsx` redirects, palette copy
+  PR slice: `Layout.jsx`, `App.jsx` redirects, palette copy  
+  Done: sidebar is 工作台 / API 管理 / MCP 管理 / 流量治理 / 发布中心 / 可观测性 / 平台管理; `/apis` lists current Service mappings; old URLs stay routed; `/apis/:id` redirects to `/services/:id`; tenant_user still cannot see 平台管理.
 
-- [ ] **PR1-04** P0 — API onboarding starts from a business task, not Kong object names  
+- [x] **PR1-04** P0 — API onboarding starts from a business task, not Kong object names  
   Outcome: the guide and empty states tell the user to create an API (service+route mapping) and then test.  
   Acceptance: `/guide` copy and steps describe API name, backend, path, auth, test; still creates Service + Route under the hood; success state links to service detail and debug; no Catalog tables required yet.  
   Depends on: PR1-03  
-  PR slice: `Guide.jsx` + related empty-state copy
+  PR slice: `Guide.jsx` + related empty-state copy  
+  Done: `/guide` steps are API 名称 → 后端 → 对外路径 → 认证 → 测试; save still creates Service + Route; success links to service detail and `/debug`; API / 服务 / 路由 empty states point at the same task.
 
 - [ ] **PR1-05** P1 — Service detail becomes the API workspace (current mapping)  
   Outcome: high-frequency route, plugin, quota, and debug work happens on `/services/:id`.  
@@ -328,11 +330,12 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   Depends on: PR1-05, PR1-06  
   PR slice: Plugins page copy + MCP policy section
 
-- [ ] **PR1-12** P1 — Workbench entry points  
+- [x] **PR1-12** P1 — Workbench entry points  
   Outcome: dashboard tells the user how to onboard an API or MCP server and shows current env live-sync status.  
   Acceptance: empty and non-empty dashboard link to guide, services, MCP; prod banner remains until Phase 2 changes save semantics.  
   Depends on: PR1-03  
-  PR slice: `Dashboard.jsx`
+  PR slice: `Dashboard.jsx`  
+  Done: 工作台 shows live-sync status from `GET /environments`, and both empty and non-empty states link to `/guide`, `/services`, and `/mcp`. Prod banner in `Layout.jsx` is unchanged.
 
 ### Phase 2 — Enterprise control plane and config release lifecycle
 

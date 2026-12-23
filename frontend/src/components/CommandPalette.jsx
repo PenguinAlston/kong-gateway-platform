@@ -42,7 +42,7 @@ export default function CommandPalette({ open, items, onClose, onSelect }) {
         autoFocus
         allowClear
         prefix={<SearchOutlined />}
-        placeholder="搜索页面，例如服务、审计、告警"
+        placeholder="搜索页面，例如 API、MCP、审计、告警"
         aria-label="搜索页面"
         value={query}
         onChange={(event) => setQuery(event.target.value)}

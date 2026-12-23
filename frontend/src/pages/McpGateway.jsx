@@ -246,7 +246,7 @@ export default function McpGatewayPage() {
               onReset={() => setQuery('')}
               onCreate={canWrite ? openCreate : undefined}
               createLabel="新建 MCP Server"
-              description={debouncedQuery ? undefined : '还没有 MCP Server，创建后即可通过网关接入客户端'}
+              description={debouncedQuery ? undefined : '还没有 MCP Server。创建后即可配置认证、限流，并通过网关接入客户端。'}
             />
           ),
         }}

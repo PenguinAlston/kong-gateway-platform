@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd'
 import { EditOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, routes, services } from '../api/client'
@@ -116,7 +117,7 @@ export default function RoutesPage() {
 
   return (
     <div>
-      <PageHeader title="全部路由" description="按路径和方法把流量转到对应服务。保存后立即同步到 Kong。" />
+      <PageHeader title="全部路由" description="高级入口：按路径和方法把流量转到对应服务。接入一个 API 时，请先创建服务与路由映射，再测试。保存后立即同步到 Kong。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}
@@ -136,7 +137,7 @@ export default function RoutesPage() {
               onReset={() => setQuery('')}
               onCreate={canWrite ? openCreate : undefined}
               createLabel="新建路由"
-              description={debouncedQuery ? undefined : '还没有路由'}
+              description={debouncedQuery ? undefined : <>还没有路由。先创建 API（服务与路由映射），再测试调用。也可以走 <Link to="/guide">API 接入向导</Link>。</>}
             />
           ),
         }}

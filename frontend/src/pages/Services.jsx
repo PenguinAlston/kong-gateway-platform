@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
@@ -30,6 +30,8 @@ export default function ServicesPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
+  const location = useLocation()
+  const isApiList = location.pathname === '/apis' || location.pathname.startsWith('/apis/')
   const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
@@ -108,12 +110,17 @@ export default function ServicesPage() {
 
   return (
     <div>
-      <PageHeader title="服务" description="管理上游服务。保存后会立即同步到 Kong。" />
+      <PageHeader
+        title={isApiList ? 'API 列表' : '服务'}
+        description={isApiList
+          ? '当前用服务与路由映射表示 API。先创建 API，配置对外路径，再测试调用。Catalog 将在后续提供。保存后会立即同步到 Kong。'
+          : '高级入口：管理 Kong Service。日常接入请从 API 列表或接入向导开始。保存后会立即同步到 Kong。'}
+      />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && (
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新建服务
+            {isApiList ? '新建 API 映射' : '新建服务'}
           </Button>
         )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索服务名称、主机或路径" />
@@ -130,8 +137,12 @@ export default function ServicesPage() {
               filtered={Boolean(debouncedQuery)}
               onReset={() => setQuery('')}
               onCreate={canWrite ? openCreate : undefined}
-              createLabel="新建服务"
-              description={debouncedQuery ? undefined : '还没有服务，创建后即可配置路由和插件'}
+              createLabel={isApiList ? '新建 API 映射' : '新建服务'}
+              description={debouncedQuery ? undefined : (
+                isApiList
+                  ? <>还没有 API。先创建 API（服务与路由映射），再测试调用。也可以走 <Link to="/guide">API 接入向导</Link>。</>
+                  : <>还没有服务。创建后即可配置路由和插件，或从 <Link to="/guide">API 接入向导</Link> 按业务任务接入。</>
+              )}
             />
           ),
         }}
