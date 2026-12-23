@@ -33,12 +33,12 @@ func (r *MCPRepo) CreateServer(ctx context.Context, s *model.MCPServer) error {
 			id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 			auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 			kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-			status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+			tool_auth_mode, status, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 		s.ID, s.TenantID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
-		s.Status, s.CreatedAt)
+		mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt)
 	return err
 }
 
@@ -48,11 +48,12 @@ func (r *MCPRepo) UpdateServer(ctx context.Context, s *model.MCPServer) error {
 			env=$2, name=$3, slug=$4, description=$5, mode=$6, transport=$7, upstream_id=$8, upstream_url=$9, gateway_path=$10,
 			auth_type=$11, rate_limit_rpm=$12, read_timeout_ms=$13, write_timeout_ms=$14, connect_timeout_ms=$15,
 			kong_service_id=$16, kong_route_id=$17, kong_auth_plugin_id=$18, kong_rate_plugin_id=$19,
-			kong_transform_plugin_id=$20, status=$21
+			kong_transform_plugin_id=$20, tool_auth_mode=$21, status=$22
 		WHERE id=$1`,
 		s.ID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
-		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID, s.Status)
+		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
+		mcpToolAuthMode(s.ToolAuthMode), s.Status)
 	if err != nil {
 		return err
 	}
@@ -314,6 +315,10 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 		}
 	}()
 
+	savedGrants, err := listEnvToolGrants(ctx, tx, tenantID, env)
+	if err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `
 		DELETE FROM mcp_tools
 		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
@@ -355,12 +360,12 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 				id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 				auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 				kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-				status, created_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+				tool_auth_mode, status, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 			s.ID, tenantID, env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 			s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 			s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
-			s.Status, s.CreatedAt); err != nil {
+			mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -379,6 +384,9 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 			jsonOrEmpty(t.ParamMapping, `{}`), t.TimeoutMs, t.Enabled, t.CreatedAt); err != nil {
 			return err
 		}
+	}
+	if err = restoreEnvToolGrants(ctx, tx, tenantID, savedGrants); err != nil {
+		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return err
@@ -414,7 +422,7 @@ const mcpServerSelect = `
 	SELECT id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 		auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 		kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-		status, created_at, updated_at
+		tool_auth_mode, status, created_at, updated_at
 	FROM mcp_servers`
 
 const mcpUpstreamSelect = `
@@ -433,12 +441,20 @@ func scanMCPServer(row rowScanner) (*model.MCPServer, error) {
 		&s.ID, &s.TenantID, &s.Env, &s.Name, &s.Slug, &s.Description, &s.Mode, &s.Transport, &upstreamID, &s.UpstreamURL, &s.GatewayPath,
 		&s.AuthType, &s.RateLimitRPM, &s.ReadTimeoutMs, &s.WriteTimeoutMs, &s.ConnectTimeoutMs,
 		&s.KongServiceID, &s.KongRouteID, &s.KongAuthPluginID, &s.KongRatePluginID, &s.KongTransformPluginID,
-		&s.Status, &s.CreatedAt, &s.UpdatedAt,
+		&s.ToolAuthMode, &s.Status, &s.CreatedAt, &s.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
 	s.UpstreamID = deref(upstreamID)
+	s.ToolAuthMode = mcpToolAuthMode(s.ToolAuthMode)
 	return &s, nil
+}
+
+func mcpToolAuthMode(mode string) string {
+	if mode == "deny" {
+		return "deny"
+	}
+	return "allow"
 }
 
 func scanMCPUpstream(row rowScanner) (*model.MCPUpstream, error) {
@@ -488,4 +504,41 @@ func jsonOrEmpty(raw json.RawMessage, fallback string) []byte {
 		return []byte(fallback)
 	}
 	return raw
+}
+
+func listEnvToolGrants(ctx context.Context, tx pgx.Tx, tenantID, env string) ([]model.MCPToolGrant, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT g.id, g.tenant_id, g.consumer_id, g.server_id, g.tool_id, g.created_at
+		FROM mcp_tool_grants g
+		JOIN mcp_servers s ON s.id = g.server_id
+		WHERE g.tenant_id = $1 AND s.env = $2`, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make([]model.MCPToolGrant, 0)
+	for rows.Next() {
+		var item model.MCPToolGrant
+		if err := rows.Scan(&item.ID, &item.TenantID, &item.ConsumerID, &item.ServerID, &item.ToolID, &item.CreatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, rows.Err()
+}
+
+func restoreEnvToolGrants(ctx context.Context, tx pgx.Tx, tenantID string, grants []model.MCPToolGrant) error {
+	for _, grant := range grants {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO mcp_tool_grants (id, tenant_id, consumer_id, server_id, tool_id, created_at)
+			SELECT $1, $2, $3, $4, $5, $6
+			WHERE EXISTS (SELECT 1 FROM mcp_consumers WHERE id = $3 AND tenant_id = $2)
+			  AND EXISTS (SELECT 1 FROM mcp_servers WHERE id = $4 AND tenant_id = $2)
+			  AND EXISTS (SELECT 1 FROM mcp_tools WHERE id = $5 AND tenant_id = $2)
+			ON CONFLICT (consumer_id, tool_id) DO NOTHING`,
+			grant.ID, tenantID, grant.ConsumerID, grant.ServerID, grant.ToolID, grant.CreatedAt); err != nil {
+			return err
+		}
+	}
+	return nil
 }

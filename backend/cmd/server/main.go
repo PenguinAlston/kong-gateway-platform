@@ -106,6 +106,7 @@ func main() {
 		log.Fatal("failed to configure debug proxy: ", err)
 	}
 	mcpRepo := repository.NewMCPRepo(db)
+	mcpConsumerRepo := repository.NewMCPConsumerRepo(db)
 	mcpService, err := service.NewMCPService(mcpRepo, serviceRepo, routeRepo, kongClient, cfg.PlatformInternalURL, cfg.KongProxyPublicURL, cfg.MCPRuntimeSecret)
 	if err != nil {
 		log.Fatal("failed to configure mcp gateway: ", err)
@@ -120,6 +121,10 @@ func main() {
 	if err != nil {
 		log.Fatal("failed to configure mcp runtime: ", err)
 	}
+	mcpConsumerService := service.NewMCPConsumerService(mcpConsumerRepo, appService, appRepo, mcpRepo, credentialRepo, cfg.APIKeyHashSecret)
+	mcpConsumerService.SetAuditor(auditService)
+	mcpConsumerService.SetServerDecorator(mcpService.DecorateServer)
+	mcpRuntime.SetConsumers(mcpConsumerService)
 	apiCatalogService := service.NewAPICatalogService(apiCatalogRepo, serviceRepo, routeRepo)
 	apiCatalogService.SetAuditor(auditService)
 	apiCatalogService.SetRelease(configRepo, deploymentRepo)
@@ -207,6 +212,11 @@ func main() {
 			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))
 			protected.GET("/mcp/upstreams", handler.ListMCPUpstreams(mcpService))
 			protected.GET("/mcp/upstreams/:id", handler.GetMCPUpstream(mcpService))
+			protected.GET("/mcp/consumers", handler.ListMCPConsumers(mcpConsumerService))
+			protected.GET("/mcp/consumers/:id", handler.GetMCPConsumer(mcpConsumerService))
+			protected.GET("/mcp/consumers/:id/grants", handler.ListMCPConsumerGrants(mcpConsumerService))
+			protected.GET("/mcp/servers/:id/client-config", handler.GetMCPClientConfig(mcpConsumerService))
+			protected.GET("/mcp/servers/:id/tool-auth", handler.GetMCPToolAuth(mcpConsumerService))
 
 			protected.GET("/apis", handler.ListAPICatalog(apiCatalogService))
 			protected.GET("/apis/:id", handler.GetAPICatalog(apiCatalogService))
@@ -227,6 +237,12 @@ func main() {
 			mutate.PUT("/mcp/servers/:id/tools/:tool_id", handler.UpdateMCPTool(mcpService))
 			mutate.DELETE("/mcp/servers/:id/tools/:tool_id", handler.DeleteMCPTool(mcpService))
 			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpService, mcpRuntime))
+			mutate.POST("/mcp/consumers", handler.CreateMCPConsumer(mcpConsumerService))
+			mutate.PUT("/mcp/consumers/:id", handler.UpdateMCPConsumer(mcpConsumerService))
+			mutate.DELETE("/mcp/consumers/:id", handler.DeleteMCPConsumer(mcpConsumerService))
+			mutate.POST("/mcp/consumers/:id/credentials", handler.IssueMCPConsumerCredential(mcpConsumerService, credentialService))
+			mutate.PUT("/mcp/consumers/:id/grants", handler.ReplaceMCPConsumerGrants(mcpConsumerService))
+			mutate.PUT("/mcp/servers/:id/tool-auth", handler.UpdateMCPToolAuth(mcpConsumerService))
 			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))

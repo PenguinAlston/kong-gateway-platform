@@ -50,18 +50,24 @@ export function runtimeSupportsTools(matrix, mode) {
   return Boolean(modeCapabilities(matrix, mode)?.tools?.supported)
 }
 
-export function clientConfig(server) {
+export function clientConfig(server, consumer) {
   const headers = server.auth_type === 'jwt'
     ? { Authorization: 'Bearer <JWT>' }
     : server.auth_type === 'none'
       ? {}
       : { apikey: '<API_KEY>' }
+  const entry = {
+    url: server.gateway_url || server.gateway_path,
+    headers,
+  }
+  if (consumer?.slug) {
+    entry.consumer = consumer.slug
+    entry.consumer_id = consumer.id
+    entry.app_id = consumer.app_id
+  }
   return JSON.stringify({
     mcpServers: {
-      [server.slug || server.name]: {
-        url: server.gateway_url || server.gateway_path,
-        headers,
-      },
+      [server.slug || server.name]: entry,
     },
   }, null, 2)
 }

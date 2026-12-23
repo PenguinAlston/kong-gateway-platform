@@ -222,6 +222,20 @@ export const mcp = {
   updateTool: (id, toolId, data) => client.put(`/mcp/servers/${id}/tools/${toolId}`, data).then((r) => r.data),
   removeTool: (id, toolId) => client.delete(`/mcp/servers/${id}/tools/${toolId}`).then((r) => r.data),
   test: (id, data) => client.post(`/mcp/servers/${id}/test`, data, { timeout: 60000 }).then((r) => r.data),
+  clientConfig: (id, consumerId) => client.get(`/mcp/servers/${id}/client-config`, { params: consumerId ? { consumer_id: consumerId } : {} }).then((r) => r.data),
+  toolAuth: (id) => client.get(`/mcp/servers/${id}/tool-auth`).then((r) => r.data),
+  updateToolAuth: (id, data) => client.put(`/mcp/servers/${id}/tool-auth`, data).then((r) => r.data),
+}
+
+export const mcpConsumers = {
+  list: () => client.get('/mcp/consumers').then((r) => r.data),
+  get: (id) => client.get(`/mcp/consumers/${id}`).then((r) => r.data),
+  create: (data) => client.post('/mcp/consumers', data).then((r) => r.data),
+  update: (id, data) => client.put(`/mcp/consumers/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/mcp/consumers/${id}`).then((r) => r.data),
+  issueCredential: (id, data) => client.post(`/mcp/consumers/${id}/credentials`, data).then((r) => r.data),
+  grants: (id, serverId) => client.get(`/mcp/consumers/${id}/grants`, { params: serverId ? { server_id: serverId } : {} }).then((r) => r.data),
+  replaceGrants: (id, data) => client.put(`/mcp/consumers/${id}/grants`, data).then((r) => r.data),
 }
 
 export const errorMessage = (err, fallback) => err?.response?.data?.error || fallback

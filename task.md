@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-05 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-05, PR3-07, and PR3-08 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -490,17 +490,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   Depends on: PR3-02, PR3-04  
   PR slice: portal pages
 
-- [ ] **PR3-07** P1 — MCP Consumer  
+- [x] **PR3-07** P1 — MCP Consumer  
   Outcome: MCP clients are named identities with credentials.  
   Acceptance: CRUD; client config references the consumer; reuses API key/JWT issuance.  
   Depends on: PR1-06, PR3-04  
   PR slice: MCP consumers
+  Done: migration `013_mcp_consumers.sql` adds `mcp_consumers` bound to `consumer_apps`. `/mcp/consumers` provides CRUD. Creating a consumer binds an App or auto-creates `mcp-{slug}`. Client config references the consumer. Credential issue reuses App API key/JWT issuance.
 
-- [ ] **PR3-08** P1 — MCP Tool-level authorization  
+- [x] **PR3-08** P1 — MCP Tool-level authorization  
   Outcome: a consumer can be limited to a subset of tools.  
   Acceptance: runtime `tools/list` and `tools/call` enforce grants; default deny or default allow is explicit in the API; audit records denied calls.  
   Depends on: PR3-07  
   PR slice: grants table + runtime checks
+  Done: `mcp_tool_grants` limits a consumer to a tool subset. `GET /mcp/servers/:id/tool-auth` returns `mode` and `default`. Default is **allow**. `deny` is explicit. rest_adapter `tools/list` and `tools/call` enforce grants. Denied calls write `mcp.tool.denied` audit records. Tenant isolation is unchanged.
 
 - [ ] **PR3-09** P2 — MCP Resources and Prompts  
   Outcome: rest_adapter can expose resources/prompts only after runtime methods exist.  

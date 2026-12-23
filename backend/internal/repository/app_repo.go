@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,6 +69,38 @@ func (r *AppRepo) Delete(ctx context.Context, id string) error {
 
 func (r *AppRepo) GetByID(ctx context.Context, id string) (*model.ConsumerApp, error) {
 	row := r.db.Pool.QueryRow(ctx, appSelect+` WHERE id = $1`, id)
+	item, err := scanApp(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+func (r *AppRepo) GetByKongUsername(ctx context.Context, username string) (*model.ConsumerApp, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, ErrNotFound
+	}
+	row := r.db.Pool.QueryRow(ctx, appSelect+` WHERE kong_username = $1`, username)
+	item, err := scanApp(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+func (r *AppRepo) GetByKongConsumerID(ctx context.Context, consumerID string) (*model.ConsumerApp, error) {
+	consumerID = strings.TrimSpace(consumerID)
+	if consumerID == "" {
+		return nil, ErrNotFound
+	}
+	row := r.db.Pool.QueryRow(ctx, appSelect+` WHERE kong_consumer_id = $1`, consumerID)
 	item, err := scanApp(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

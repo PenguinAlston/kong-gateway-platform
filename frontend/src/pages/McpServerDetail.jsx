@@ -4,7 +4,7 @@ import {
   Alert, Button, Card, Descriptions, Form, InputNumber, Modal, Select, Skeleton, Space, Tabs, Tag, Typography, message,
 } from 'antd'
 import { ArrowLeftOutlined, ApiOutlined, EditOutlined } from '@ant-design/icons'
-import { errorMessage, mcp, routes, services } from '../api/client'
+import { errorMessage, mcp, mcpConsumers, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import CopyButton from '../components/CopyButton'
 import DangerConfirm from '../components/DangerConfirm'
@@ -62,6 +62,10 @@ export default function McpServerDetailPage() {
   const [capabilities, setCapabilities] = useState(null)
   const [svcList, setSvcList] = useState([])
   const [routeList, setRouteList] = useState([])
+  const [consumers, setConsumers] = useState([])
+  const [toolAuth, setToolAuth] = useState(null)
+  const [clientConsumerId, setClientConsumerId] = useState('')
+  const [clientSnippet, setClientSnippet] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -83,16 +87,21 @@ export default function McpServerDetailPage() {
       mcp.capabilities(),
       services.list(environment || undefined),
       routes.list(environment || undefined),
+      mcpConsumers.list(),
+      mcp.toolAuth(id),
     ])
-      .then(([row, capabilityDoc, serviceRows, routeRows]) => {
+      .then(([row, capabilityDoc, serviceRows, routeRows, consumerRows, authDoc]) => {
         if (isCancelled()) return
         setServer(row)
         setCapabilities(capabilityDoc || null)
         setSvcList(serviceRows || [])
         setRouteList(routeRows || [])
+        setConsumers(consumerRows || [])
+        setToolAuth(authDoc || null)
         policyForm.setFieldsValue({
           auth_type: row.auth_type,
           rate_limit_rpm: row.rate_limit_rpm || 0,
+          tool_auth_mode: authDoc?.mode || row.tool_auth_mode || 'allow',
         })
       })
       .catch((err) => {
@@ -166,7 +175,10 @@ export default function McpServerDetailPage() {
         auth_type: values.auth_type,
         rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
       }, environment))
-      message.success('策略已更新，并同步到 Kong')
+      if (values.tool_auth_mode) {
+        await mcp.updateToolAuth(id, { mode: values.tool_auth_mode })
+      }
+      message.success('策略已更新')
       load()
     } catch (err) {
       message.error(errorMessage(err, '保存策略失败'))
@@ -335,6 +347,8 @@ export default function McpServerDetailPage() {
           <Descriptions size="small" column={2} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="认证"><Tag>{server.auth_type}</Tag></Descriptions.Item>
             <Descriptions.Item label="每分钟限流">{server.rate_limit_rpm > 0 ? `${server.rate_limit_rpm}/min` : '不限流'}</Descriptions.Item>
+            <Descriptions.Item label="Tool 授权默认">{toolAuth?.mode || server.tool_auth_mode || 'allow'}</Descriptions.Item>
+            <Descriptions.Item label="授权说明" span={2}>{toolAuth?.grant_effect || '默认允许：未配置授权的 Consumer 可调用全部 Tools。'}</Descriptions.Item>
           </Descriptions>
           {canWrite && (
             <Form form={policyForm} layout="vertical" validateTrigger="onBlur" onFinish={onSavePolicy} style={{ maxWidth: 420 }}>
@@ -343,6 +357,13 @@ export default function McpServerDetailPage() {
               </Form.Item>
               <Form.Item name="rate_limit_rpm" label="每分钟限流">
                 <InputNumber min={0} style={{ width: '100%' }} placeholder="0 表示不限流" />
+              </Form.Item>
+              <Form.Item
+                name="tool_auth_mode"
+                label="Tool 授权默认"
+                extra="allow：默认允许，Consumer 一旦配置授权则只允许该子集。deny：默认拒绝，只能调用已授权 Tools。该策略立即作用于 rest_adapter 运行时。"
+              >
+                <Select options={[{ value: 'allow', label: 'allow（默认允许）' }, { value: 'deny', label: 'deny（默认拒绝）' }]} />
               </Form.Item>
               <Button type="primary" htmlType="submit" loading={savingPolicy}>保存策略</Button>
             </Form>
@@ -362,7 +383,27 @@ export default function McpServerDetailPage() {
       label: '客户端配置',
       children: server ? (
         <Card>
-          <Paragraph>将以下片段复制到 Cursor、BISHENG 或 Claude Desktop 的 MCP 配置中，并把占位符替换为平台签发的凭证。</Paragraph>
+          <Paragraph>将以下片段复制到 Cursor、BISHENG 或 Claude Desktop 的 MCP 配置中，并把占位符替换为该 MCP Consumer 签发的凭证。</Paragraph>
+          <Select
+            allowClear
+            style={{ width: 360, marginBottom: 12 }}
+            placeholder="选择 MCP Consumer"
+            value={clientConsumerId || undefined}
+            options={consumers.map((item) => ({ value: item.id, label: `${item.name} (${item.slug})` }))}
+            onChange={async (value) => {
+              setClientConsumerId(value || '')
+              if (!value) {
+                setClientSnippet('')
+                return
+              }
+              try {
+                const cfg = await mcp.clientConfig(id, value)
+                setClientSnippet(JSON.stringify({ mcpServers: cfg.mcpServers }, null, 2))
+              } catch (err) {
+                message.error(errorMessage(err, '加载客户端配置失败'))
+              }
+            }}
+          />
           <Paragraph>
             <Text code>{server.gateway_url || server.gateway_path}</Text>
           </Paragraph>
@@ -380,8 +421,8 @@ export default function McpServerDetailPage() {
               能力矩阵：tools {capabilityStatusLabel(caps.tools?.status)}；resources {capabilityStatusLabel(caps.resources?.status)}；prompts {capabilityStatusLabel(caps.prompts?.status)}。
             </Paragraph>
           )}
-          <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{clientConfig(server)}</pre>
-          <CopyButton text={clientConfig(server)}>复制 mcpServers 配置</CopyButton>
+          <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{clientSnippet || clientConfig(server, consumers.find((item) => item.id === clientConsumerId))}</pre>
+          <CopyButton text={clientSnippet || clientConfig(server, consumers.find((item) => item.id === clientConsumerId))}>复制 mcpServers 配置</CopyButton>
         </Card>
       ) : null,
     },
