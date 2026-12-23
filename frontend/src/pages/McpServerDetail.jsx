@@ -1,0 +1,360 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import {
+  Alert, Button, Card, Descriptions, Form, InputNumber, Modal, Select, Skeleton, Space, Tabs, Tag, Typography, message,
+} from 'antd'
+import { ArrowLeftOutlined, EditOutlined } from '@ant-design/icons'
+import { errorMessage, mcp, routes, services } from '../api/client'
+import { useConsole } from '../context/ConsoleContext'
+import CopyButton from '../components/CopyButton'
+import DangerConfirm from '../components/DangerConfirm'
+import PageHeader from '../components/PageHeader'
+import LoadError from '../components/LoadError'
+import EllipsisText from '../components/EllipsisText'
+import McpDebugPanel from '../components/McpDebugPanel'
+import McpServerFormFields from '../components/McpServerFormFields'
+import McpToolsPanel from '../components/McpToolsPanel'
+import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { confirmDiscard } from '../utils/unsaved'
+import {
+  AUTH_OPTIONS,
+  allowedTransportOptions,
+  capabilityStatusLabel,
+  clientConfig,
+  modeCapabilities,
+  modeLabel,
+  runtimeSupportsTools,
+  transportLabel,
+} from '../utils/mcp'
+
+const { Paragraph, Text } = Typography
+
+function serverUpdateBody(server, patch, environment) {
+  return {
+    name: server.name,
+    slug: server.slug,
+    description: server.description,
+    env: server.env,
+    environment: server.env || environment,
+    mode: server.mode,
+    transport: server.transport,
+    upstream_url: server.upstream_url,
+    gateway_path: server.gateway_path,
+    auth_type: server.auth_type,
+    rate_limit_rpm: server.rate_limit_rpm > 0 ? server.rate_limit_rpm : null,
+    read_timeout_ms: server.read_timeout_ms,
+    write_timeout_ms: server.write_timeout_ms,
+    connect_timeout_ms: server.connect_timeout_ms,
+    status: server.status,
+    ...patch,
+  }
+}
+
+export default function McpServerDetailPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { environment, canWrite } = useConsole()
+  const [server, setServer] = useState(null)
+  const [capabilities, setCapabilities] = useState(null)
+  const [svcList, setSvcList] = useState([])
+  const [routeList, setRouteList] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [editOpen, setEditOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [savingPolicy, setSavingPolicy] = useState(false)
+  const [pending, setPending] = useState(null)
+  const [confirming, setConfirming] = useState(false)
+  const [form] = Form.useForm()
+  const [policyForm] = Form.useForm()
+
+  const load = (isCancelled = () => false) => {
+    setLoading(true)
+    setError('')
+    Promise.all([
+      mcp.get(id),
+      mcp.capabilities(),
+      services.list(environment || undefined),
+      routes.list(environment || undefined),
+    ])
+      .then(([row, capabilityDoc, serviceRows, routeRows]) => {
+        if (isCancelled()) return
+        setServer(row)
+        setCapabilities(capabilityDoc || null)
+        setSvcList(serviceRows || [])
+        setRouteList(routeRows || [])
+        policyForm.setFieldsValue({
+          auth_type: row.auth_type,
+          rate_limit_rpm: row.rate_limit_rpm || 0,
+        })
+      })
+      .catch((err) => {
+        if (isCancelled()) return
+        setServer(null)
+        setError(errorMessage(err, '加载 MCP Server 失败'))
+      })
+      .finally(() => {
+        if (!isCancelled()) setLoading(false)
+      })
+  }
+  useConsoleLoad(load, [id, reloadKey])
+
+  const caps = modeCapabilities(capabilities, server?.mode)
+  const showTools = runtimeSupportsTools(capabilities, server?.mode)
+  const allowed = allowedTransportOptions(capabilities, server?.mode).map((item) => item.value)
+
+  const openEdit = () => {
+    form.setFieldsValue({
+      ...server,
+      env: server.env,
+      transport: allowed.includes(server.transport) ? server.transport : 'streamable_http',
+      rate_limit_rpm: server.rate_limit_rpm || undefined,
+    })
+    setEditOpen(true)
+  }
+
+  const onSave = async (values) => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await mcp.update(id, {
+        ...values,
+        environment: values.env || environment,
+        rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
+      })
+      message.success('已更新，并同步到 Kong')
+      setEditOpen(false)
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '保存失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const onSavePolicy = async (values) => {
+    if (savingPolicy || !server) return
+    setSavingPolicy(true)
+    try {
+      await mcp.update(id, serverUpdateBody(server, {
+        auth_type: values.auth_type,
+        rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
+      }, environment))
+      message.success('策略已更新，并同步到 Kong')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '保存策略失败'))
+    } finally {
+      setSavingPolicy(false)
+    }
+  }
+
+  const onDelete = async () => {
+    setConfirming(true)
+    try {
+      await mcp.remove(id)
+      message.success('已删除')
+      navigate('/mcp')
+    } catch (err) {
+      message.error(errorMessage(err, '删除失败'))
+    } finally {
+      setConfirming(false)
+    }
+  }
+
+  const tabItems = [
+    {
+      key: 'overview',
+      label: '概览',
+      children: server ? (
+        <Descriptions size="small" column={2} bordered>
+          <Descriptions.Item label="名称">{server.name}</Descriptions.Item>
+          <Descriptions.Item label="Slug">{server.slug || '-'}</Descriptions.Item>
+          <Descriptions.Item label="环境">{server.env || '-'}</Descriptions.Item>
+          <Descriptions.Item label="模式"><Tag color={server.mode === 'rest_adapter' ? 'purple' : 'blue'}>{modeLabel(server.mode)}</Tag></Descriptions.Item>
+          <Descriptions.Item label="传输">
+            {server.transport === 'sse' && !allowed.includes('sse')
+              ? <Tag color="orange">SSE（运行时未启用）</Tag>
+              : transportLabel(server.transport)}
+          </Descriptions.Item>
+          <Descriptions.Item label="状态"><Tag color={server.status === 'active' ? 'green' : 'default'}>{server.status}</Tag></Descriptions.Item>
+          <Descriptions.Item label="网关路径"><EllipsisText value={server.gateway_path} maxWidth={280} /></Descriptions.Item>
+          <Descriptions.Item label="网关地址">
+            <Space>
+              <EllipsisText value={server.gateway_url || server.gateway_path} maxWidth={280} />
+              <CopyButton text={server.gateway_url || server.gateway_path} size="small">复制</CopyButton>
+            </Space>
+          </Descriptions.Item>
+          <Descriptions.Item label="描述" span={2}>{server.description || '-'}</Descriptions.Item>
+        </Descriptions>
+      ) : null,
+    },
+    {
+      key: 'upstream',
+      label: '上游',
+      children: server ? (
+        <Card>
+          {server.mode === 'rest_adapter' ? (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="REST 转 MCP 使用平台内置运行时"
+              description="无需填写外部 MCP 地址。Kong 上游指向运行时，协议能力以服务端能力矩阵为准。"
+            />
+          ) : (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="代理模式把请求转到上游 MCP"
+              description="平台不探测上游协议。连接测试将在后续任务提供。"
+            />
+          )}
+          <Descriptions size="small" column={2}>
+            <Descriptions.Item label="上游地址">
+              {server.mode === 'rest_adapter' ? '平台内置运行时' : <EllipsisText value={server.upstream_url || '-'} maxWidth={360} />}
+            </Descriptions.Item>
+            <Descriptions.Item label="读超时">{server.read_timeout_ms} ms</Descriptions.Item>
+            <Descriptions.Item label="写超时">{server.write_timeout_ms} ms</Descriptions.Item>
+            <Descriptions.Item label="连接超时">{server.connect_timeout_ms} ms</Descriptions.Item>
+          </Descriptions>
+          {caps && (
+            <Paragraph type="secondary" style={{ marginTop: 16 }}>
+              Streamable HTTP：{capabilityStatusLabel(caps.streamable_http?.status)}；
+              SSE：{capabilityStatusLabel(caps.sse?.status)}；
+              JSON-RPC POST：{capabilityStatusLabel(caps.jsonrpc_post?.status)}。
+            </Paragraph>
+          )}
+        </Card>
+      ) : null,
+    },
+    showTools ? {
+      key: 'tools',
+      label: 'Tools',
+      children: <McpToolsPanel server={server} canWrite={canWrite} services={svcList} routes={routeList} />,
+    } : null,
+    {
+      key: 'policy',
+      label: '策略',
+      children: server ? (
+        <Card>
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="认证和限流保存在该 MCP Gateway Server 上，保存后立即同步到 Kong。"
+          />
+          <Descriptions size="small" column={2} style={{ marginBottom: 16 }}>
+            <Descriptions.Item label="认证"><Tag>{server.auth_type}</Tag></Descriptions.Item>
+            <Descriptions.Item label="每分钟限流">{server.rate_limit_rpm > 0 ? `${server.rate_limit_rpm}/min` : '不限流'}</Descriptions.Item>
+          </Descriptions>
+          {canWrite && (
+            <Form form={policyForm} layout="vertical" validateTrigger="onBlur" onFinish={onSavePolicy} style={{ maxWidth: 420 }}>
+              <Form.Item name="auth_type" label="认证方式" rules={[{ required: true, message: '请选择认证方式' }]}>
+                <Select options={AUTH_OPTIONS} />
+              </Form.Item>
+              <Form.Item name="rate_limit_rpm" label="每分钟限流">
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="0 表示不限流" />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" loading={savingPolicy}>保存策略</Button>
+            </Form>
+          )}
+        </Card>
+      ) : null,
+    },
+    showTools ? {
+      key: 'debug',
+      label: '在线调试',
+      children: canWrite
+        ? <McpDebugPanel server={server} capabilities={capabilities} />
+        : <Alert type="info" showIcon message="当前账号不能执行 MCP 在线调试。" />,
+    } : null,
+    {
+      key: 'client',
+      label: '客户端配置',
+      children: server ? (
+        <Card>
+          <Paragraph>将以下片段复制到 Cursor、BISHENG 或 Claude Desktop 的 MCP 配置中，并把占位符替换为平台签发的凭证。</Paragraph>
+          <Paragraph>
+            <Text code>{server.gateway_url || server.gateway_path}</Text>
+          </Paragraph>
+          {server.mode === 'rest_adapter' ? (
+            <Paragraph type="secondary">
+              REST 转 MCP 请使用 Streamable HTTP：客户端向该地址 POST JSON-RPC。GET SSE 返回 405。initialize 仅声明 tools；Resources 与 Prompts 未实现。
+            </Paragraph>
+          ) : (
+            <Paragraph type="secondary">
+              代理模式把请求转到上游 MCP。Streamable HTTP 与 SSE 是否可用取决于上游，平台当前不探测。
+            </Paragraph>
+          )}
+          {caps && (
+            <Paragraph type="secondary">
+              能力矩阵：tools {capabilityStatusLabel(caps.tools?.status)}；resources {capabilityStatusLabel(caps.resources?.status)}；prompts {capabilityStatusLabel(caps.prompts?.status)}。
+            </Paragraph>
+          )}
+          <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{clientConfig(server)}</pre>
+          <CopyButton text={clientConfig(server)}>复制 mcpServers 配置</CopyButton>
+        </Card>
+      ) : null,
+    },
+  ].filter(Boolean)
+
+  return (
+    <div>
+      <div style={{ marginBottom: 16 }}>
+        <Link to="/mcp"><ArrowLeftOutlined /> 返回 MCP 列表</Link>
+      </div>
+      {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      {loading && !server ? <Skeleton active paragraph={{ rows: 6 }} /> : server ? (
+        <>
+          <PageHeader
+            title={server.name || 'MCP Server 详情'}
+            description="在此工作区查看概览、上游、Tools、策略、调试和客户端配置。保存后立即同步到 Kong。"
+            extra={canWrite ? (
+              <Space>
+                <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>
+                <Button danger onClick={() => setPending(server)}>删除</Button>
+              </Space>
+            ) : null}
+          />
+          {!showTools && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="当前模式不展示平台 Tools 与在线调试"
+              description={caps?.tools?.detail || '平台运行时未实现该模式的 Tools 管理与调试。协议能力以 GET /api/v1/mcp/capabilities 为准。'}
+            />
+          )}
+          <Tabs items={tabItems} />
+        </>
+      ) : null}
+      <Modal
+        title="编辑 MCP Server"
+        open={editOpen}
+        onCancel={() => confirmDiscard(form, () => setEditOpen(false))}
+        onOk={() => form.submit()}
+        confirmLoading={saving}
+        destroyOnClose
+        maskClosable={!saving}
+        width={640}
+      >
+        <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave}>
+          <McpServerFormFields capabilities={capabilities} editing={server} />
+        </Form>
+      </Modal>
+      <DangerConfirm
+        open={Boolean(pending)}
+        title="删除 MCP Server"
+        environment={pending?.env}
+        confirmName={pending?.name}
+        confirmLoading={confirming}
+        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。此操作会立即作用到 Kong。` : ''}
+        onCancel={() => setPending(null)}
+        onConfirm={onDelete}
+      />
+    </div>
+  )
+}

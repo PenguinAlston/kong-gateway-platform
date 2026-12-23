@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR1-01 through PR1-04 and PR1-12 (protocol honesty, navigation shell, API onboarding, workbench entry points) are implemented on top of the planning and MCP capability branches. Next product slices are PR1-05 (service detail workspace) and PR1-06 (MCP detail workspace). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR1-01 through PR1-06 and PR1-12 (protocol honesty, navigation shell, API onboarding, workbench entry points, service detail workspace, MCP detail workspace) are implemented on top of the planning and MCP capability branches. Next product slices are PR1-07 (MCP onboarding), PR1-10 (unified debug), and PR1-11 (plugin center vs resource policy). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -288,17 +288,19 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   PR slice: `Guide.jsx` + related empty-state copy  
   Done: `/guide` steps are API 名称 → 后端 → 对外路径 → 认证 → 测试; save still creates Service + Route; success links to service detail and `/debug`; API / 服务 / 路由 empty states point at the same task.
 
-- [ ] **PR1-05** P1 — Service detail becomes the API workspace (current mapping)  
+- [x] **PR1-05** P1 — Service detail becomes the API workspace (current mapping)  
   Outcome: high-frequency route, plugin, quota, and debug work happens on `/services/:id`.  
   Acceptance: plugin tab can add/edit/enable plugins for that service and its routes; debug stays in-context; list pages remain for cross-service ops; writes still live-sync and keep existing RBAC.  
   Depends on: PR1-03  
-  PR slice: `ServiceDetail.jsx` plugin mutations
+  PR slice: `ServiceDetail.jsx` plugin mutations  
+  Done: `/services/:id` can create/edit/delete routes, add/edit/enable plugins on the service or its routes, set route rate limits, and debug in-context. `/routes` and `/plugins` remain for cross-service ops. Writes still live-sync and honor `canWrite`.
 
-- [ ] **PR1-06** P0 — MCP Gateway Server detail workspace  
+- [x] **PR1-06** P0 — MCP Gateway Server detail workspace  
   Outcome: `/mcp/:id` holds overview, upstream fields, tools, policy, debug, and client config.  
   Acceptance: list links to detail; rest_adapter tools/debug move out of list-only drawers or drawers open from detail; proxy mode hides tools/debug that runtime does not support; tenant isolation unchanged.  
   Depends on: PR1-03, PR1-01  
-  PR slice: MCP detail route + page
+  PR slice: MCP detail route + page  
+  Done: `/mcp/:id` is the Gateway Server workspace. The list links to detail. Tools and debug live on detail and show only when `GET /api/v1/mcp/capabilities` reports `tools.supported`. Tenant isolation and writer RBAC are unchanged.
 
 - [ ] **PR1-07** P0 — MCP onboarding flow  
   Outcome: creating an MCP server follows mode → connection → auth/limit → tools (rest_adapter) → debug → client config.  
