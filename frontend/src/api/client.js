@@ -49,6 +49,15 @@ export const dashboard = {
   get: () => client.get('/dashboard').then((r) => r.data),
 }
 
+export const usage = {
+  export: (params) => client.get('/usage/export', { params }).then((r) => r.data),
+}
+
+export const portal = {
+  list: (environment) => client.get('/portal', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/portal/apis/${id}`).then((r) => r.data),
+}
+
 export const requestLogs = {
   list: (params) => client.get('/request-logs', { params }).then((r) => r.data),
 }

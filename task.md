@@ -188,8 +188,8 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 - [ ] 配置变更审批流（大型企业）
 - [ ] 双钥宽限期（凭证轮换后旧密钥短暂并存）
 - [ ] AI 代理 / SSE 预设（流式上游、长连接超时、专用插件模板）
-- [ ] 开发者门户：API 文档自动生成、SDK 示例、版本文档
-- [ ] 计费数据导出：按租户用量生成可开票 CSV
+- [x] 开发者门户：API 文档自动生成、SDK 示例、版本文档
+- [x] 计费数据导出：按租户用量生成可开票 CSV
 - [ ] 多集群 Kong 统一管理
 - [ ] 成本分析与优化建议
 
@@ -197,8 +197,8 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 下列项与上一节 Future / P2 相同，保留作商业化清单：
 
-- [ ] Developer portal: API docs auto-generation, online debugger, SDK samples
-- [ ] Billing data export: per-tenant usage → invoice-ready CSV
+- [x] Developer portal: API docs auto-generation, online debugger, SDK samples
+- [x] Billing data export: per-tenant usage → invoice-ready CSV
 - [ ] Config change approval flow for large enterprises
 - [ ] Multi-cluster Kong management from one console
 - [ ] Cost analysis and optimization suggestions
@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-05, PR3-07, PR3-08, and PR3-12 through PR3-15 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-08 and PR3-12 through PR3-15, PR3-17, and PR3-18 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -484,11 +484,12 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: subscription API + UI
   Done: `api_subscriptions` records grant an App an API and optional route set. `GET /subscriptions/enforcement` documents that key-auth stays tenant-wide until the first active subscription. Kong OSS ACL is then applied on mapped routes. Limit: prod ACL plugins on undeployed routes wait for Deploy; consumer ACL group membership is written immediately.
 
-- [ ] **PR3-06** P2 — Developer portal (read-only first)  
+- [x] **PR3-06** P2 — Developer portal (read-only first)  
   Outcome: callers see API docs, endpoint, and how to use a credential.  
   Acceptance: authenticated tenant users can open docs generated from definition OpenAPI or route list; no public anonymous portal required in the first slice.  
   Depends on: PR3-02, PR3-04  
   PR slice: portal pages
+  Done: authenticated `/portal` lists catalog APIs. Docs come from definition OpenAPI when present, otherwise the mapped route list. The page shows the gateway endpoint and how to send an API key or JWT. No anonymous portal. Secrets are not displayed.
 
 - [x] **PR3-07** P1 — MCP Consumer  
   Outcome: MCP clients are named identities with credentials.  
@@ -556,17 +557,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   Depends on: PR2-01  
   PR slice: upstream/target CRUD
 
-- [ ] **PR3-17** P2 — Plugin scopes Global / Consumer  
+- [x] **PR3-17** P2 — Plugin scopes Global / Consumer  
   Outcome: if still required, extend plugin targets beyond service/route.  
   Acceptance: validation and Kong push support the new scopes; effective view includes them.  
   Depends on: PR3-15  
   PR slice: plugin scope expansion
+  Done: Kong OSS Admin API supports Global plugins (`POST /plugins` with no service/route/consumer) and Consumer plugins (`consumer.id`). Validation, Kong push, and the effective view include both. Global create is `platform_admin` only because a shared cluster applies the plugin to every tenant and environment. Consumer plugins bind a tenant App.
 
-- [ ] **PR3-18** P2 — Usage export for billing  
+- [x] **PR3-18** P2 — Usage export for billing  
   Outcome: tenant usage CSV for a date range from `usage_stats`.  
   Acceptance: platform_admin or tenant_admin only; no raw secrets.  
   Depends on: none (usage_stats already persisted)  
   PR slice: export endpoint + UI
+  Done: `GET /api/v1/usage/export` returns a CSV for a date range from `usage_stats` and `mcp_usage_stats`. `platform_admin` or `tenant_admin` only. The file has counts and latency, no secrets. The workbench can download it.
 
 ### Documentation debt found while verifying
 

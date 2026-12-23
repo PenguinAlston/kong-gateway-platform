@@ -117,6 +117,34 @@ func decorateApps(list []model.ConsumerApp) []model.ConsumerApp {
 	return out
 }
 
+// PluginConsumerTenant returns the tenant that owns an App.
+func (s *AppService) PluginConsumerTenant(ctx context.Context, appID string) (string, error) {
+	item, err := s.store.GetByID(ctx, appID)
+	if err != nil {
+		return "", err
+	}
+	return item.TenantID, nil
+}
+
+// ResolvePluginConsumer returns the Kong consumer ID for a tenant App, creating it when needed.
+func (s *AppService) ResolvePluginConsumer(ctx context.Context, appID, tenantID string) (string, error) {
+	item, err := s.store.GetByID(ctx, appID)
+	if err != nil {
+		return "", err
+	}
+	if item.TenantID != tenantID {
+		return "", ErrForbidden
+	}
+	consumer, _, err := s.EnsureKongConsumer(ctx, item)
+	if err != nil {
+		return "", err
+	}
+	if consumer == nil || consumer.ID == "" {
+		return "", fmt.Errorf("%w: kong consumer is required", ErrInvalid)
+	}
+	return consumer.ID, nil
+}
+
 func (s *AppService) Get(ctx context.Context, id, callerTenant string) (*model.ConsumerApp, error) {
 	item, err := s.store.GetByID(ctx, id)
 	if err != nil {

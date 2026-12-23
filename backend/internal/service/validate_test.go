@@ -38,8 +38,8 @@ func TestValidateSnapshotReportsRefConflictAndPluginErrors(t *testing.T) {
 	if hasFieldError(result, "route", "orders", "paths") {
 		t.Fatalf("POST should not conflict with GET: %+v", result.Errors)
 	}
-	if !hasFieldError(result, "plugin", "orphan", "target") {
-		t.Fatalf("missing plugin target error: %+v", result.Errors)
+	if hasFieldError(result, "plugin", "orphan", "target") {
+		t.Fatalf("global plugin should be a valid target: %+v", result.Errors)
 	}
 	if !hasFieldError(result, "plugin", "bad-target", "route_id") {
 		t.Fatalf("missing plugin route ref: %+v", result.Errors)

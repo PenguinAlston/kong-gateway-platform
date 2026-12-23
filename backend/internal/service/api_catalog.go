@@ -64,6 +64,7 @@ type APICatalogService struct {
 	plugins     PluginStore
 	auditor     Auditor
 	syncer      CatalogACLSync
+	proxyURL    string
 }
 
 // CatalogACLSync reapplies subscription ACL after API mappings change.
@@ -91,6 +92,10 @@ func (s *APICatalogService) SetUsage(usage UsageBreakdownReader) {
 
 func (s *APICatalogService) SetACLSync(syncer CatalogACLSync) {
 	s.syncer = syncer
+}
+
+func (s *APICatalogService) SetProxyURL(proxyURL string) {
+	s.proxyURL = strings.TrimRight(strings.TrimSpace(proxyURL), "/")
 }
 
 func (s *APICatalogService) syncACL(ctx context.Context, catalogID, tenantID string) error {

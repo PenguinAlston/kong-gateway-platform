@@ -103,7 +103,7 @@ func pluginIdentity(p model.Plugin, services, routes map[string]string) string {
 	if p.RouteID != "" {
 		routeName = routes[p.RouteID]
 	}
-	return p.PluginName + "|" + services[p.ServiceID] + "|" + routeName + "|" + p.Name
+	return p.PluginName + "|" + services[p.ServiceID] + "|" + routeName + "|" + p.ConsumerID + "|" + p.Name
 }
 
 func serviceFields(before, after *model.Service) []model.FieldChange {
@@ -480,8 +480,15 @@ func diffPlugins(diff *model.PreviewDiff, beforeSnap, afterSnap model.Snapshot) 
 				target = strings.TrimSuffix(target+"/"+routeName, "/")
 			}
 		}
+		if p.ConsumerID != "" {
+			if target == "" {
+				target = "consumer:" + p.ConsumerID
+			} else {
+				target = target + " consumer:" + p.ConsumerID
+			}
+		}
 		if target == "" {
-			target = p.Name
+			target = "global"
 		}
 		return p.PluginName + " @ " + target
 	}

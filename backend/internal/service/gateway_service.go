@@ -79,6 +79,13 @@ type GatewayService struct {
 	auditor     Auditor
 	usageIngest string
 	usageToken  string
+	apps        PluginConsumerResolver
+}
+
+// PluginConsumerResolver looks up an App and ensures its Kong consumer exists.
+type PluginConsumerResolver interface {
+	PluginConsumerTenant(ctx context.Context, appID string) (string, error)
+	ResolvePluginConsumer(ctx context.Context, appID, tenantID string) (kongConsumerID string, err error)
 }
 
 type TenantReader interface {
@@ -91,6 +98,10 @@ func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginS
 
 func (s *GatewayService) SetCredentialLookup(lookup CredentialLookup) {
 	s.lookup = lookup
+}
+
+func (s *GatewayService) SetApps(apps PluginConsumerResolver) {
+	s.apps = apps
 }
 
 func (s *GatewayService) SetTenantReader(tenants TenantReader) {
@@ -744,6 +755,16 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 		}
 		body.Route = &kong.Ref{ID: rt.KongID}
 	}
+	if p.ConsumerID != "" {
+		if s.apps == nil {
+			return fmt.Errorf("%w: consumer apps are required", ErrInvalid)
+		}
+		consumerID, err := s.apps.ResolvePluginConsumer(ctx, p.ConsumerID, p.TenantID)
+		if err != nil {
+			return err
+		}
+		body.Consumer = &kong.Ref{ID: consumerID}
+	}
 	if p.KongID == "" {
 		created, err := s.kong.CreatePlugin(ctx, body)
 		if err != nil {
@@ -959,8 +980,10 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	if p.Name == "" || p.PluginName == "" {
 		return fmt.Errorf("%w: name and plugin_name are required", ErrInvalid)
 	}
-	if p.ServiceID == "" && p.RouteID == "" {
-		return fmt.Errorf("%w: plugin must target a service or route", ErrInvalid)
+	p.ConsumerID = strings.TrimSpace(p.ConsumerID)
+	scope := pluginScope(p)
+	if scope == "" {
+		return fmt.Errorf("%w: plugin must target a service, route, consumer, or global scope", ErrInvalid)
 	}
 	if _, err := parseConfig(p.Config); err != nil {
 		return err
@@ -973,6 +996,38 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	}
 	if p.Status == "" {
 		p.Status = "active"
+	}
+	if scope == pluginScopeGlobal {
+		if ActorFrom(ctx).Role != "platform_admin" {
+			return ErrForbidden
+		}
+		if p.TenantID == "" {
+			return fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+		}
+		normalized, err := NormalizeEnv(p.Environment)
+		if err != nil {
+			return err
+		}
+		p.Environment = normalized
+		p.ServiceID = ""
+		p.RouteID = ""
+		p.ConsumerID = ""
+		return nil
+	}
+	if p.ConsumerID != "" {
+		if s.apps == nil {
+			return fmt.Errorf("%w: consumer apps are required", ErrInvalid)
+		}
+		appTenant, err := s.apps.PluginConsumerTenant(ctx, p.ConsumerID)
+		if err != nil {
+			return err
+		}
+		if p.TenantID == "" {
+			p.TenantID = appTenant
+		}
+		if appTenant != p.TenantID {
+			return ErrForbidden
+		}
 	}
 	var env string
 	if p.ServiceID != "" {
@@ -1007,6 +1062,14 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 			p.ServiceID = rt.ServiceID
 		}
 	}
+	if env == "" && p.ConsumerID != "" {
+		normalized, err := NormalizeEnv(p.Environment)
+		if err != nil {
+			return err
+		}
+		p.Environment = normalized
+		return nil
+	}
 	if p.Environment == "" {
 		p.Environment = env
 	}
@@ -1014,12 +1077,38 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	if err != nil {
 		return err
 	}
-	if normalized != env {
+	if env != "" && normalized != env {
 		return fmt.Errorf("%w: plugin environment must match its target", ErrInvalid)
 	}
 	p.Environment = normalized
 	return nil
 }
+
+func pluginScope(p *model.Plugin) string {
+	if p == nil {
+		return ""
+	}
+	if strings.TrimSpace(p.ConsumerID) != "" {
+		return pluginScopeConsumer
+	}
+	if strings.TrimSpace(p.RouteID) != "" {
+		return pluginScopeRoute
+	}
+	if strings.TrimSpace(p.ServiceID) != "" {
+		return pluginScopeService
+	}
+	if strings.TrimSpace(p.ServiceID) == "" && strings.TrimSpace(p.RouteID) == "" && strings.TrimSpace(p.ConsumerID) == "" {
+		return pluginScopeGlobal
+	}
+	return ""
+}
+
+const (
+	pluginScopeGlobal   = "global"
+	pluginScopeService  = "service"
+	pluginScopeRoute    = "route"
+	pluginScopeConsumer = "consumer"
+)
 
 func prepareService(svc *model.Service) error {
 	svc.Name = strings.TrimSpace(svc.Name)
@@ -1144,6 +1233,9 @@ func mergePlugin(prev, incoming *model.Plugin) *model.Plugin {
 	}
 	if incoming.RouteID != "" {
 		next.RouteID = incoming.RouteID
+	}
+	if incoming.ConsumerID != "" {
+		next.ConsumerID = incoming.ConsumerID
 	}
 	if incoming.Config != "" {
 		next.Config = incoming.Config

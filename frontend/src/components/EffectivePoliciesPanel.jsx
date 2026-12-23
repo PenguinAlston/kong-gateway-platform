@@ -24,7 +24,7 @@ function PluginTable({ title, rows, empty }) {
         columns={[
           { title: '名称', render: (_, row) => pluginName(row) },
           { title: '插件', dataIndex: 'plugin_name', render: (value) => <Tag>{value}</Tag> },
-          { title: '作用域', dataIndex: 'scope', width: 90, render: (value) => (value === 'route' ? '路由' : '服务') },
+          { title: '作用域', dataIndex: 'scope', width: 90, render: (value) => ({ route: '路由', service: '服务', global: '全局', consumer: 'Consumer' }[value] || value || '-') },
           { title: '启用', dataIndex: 'enabled', width: 80, render: (value) => (value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>) },
         ]}
       />
@@ -45,7 +45,7 @@ export default function EffectivePoliciesPanel({ view, loading, emptyDescription
         showIcon
         style={{ marginBottom: 16 }}
         message="只读生效策略"
-        description="分别列出服务级与路由级插件，以及该路由最终启用的集合。系统托管插件带徽章。同一路由上重复的 rate-limiting 会标为冲突。"
+        description="分别列出全局、服务、路由和 Consumer 插件，以及该路由最终启用的集合。系统托管插件带徽章。同一路由上重复的 rate-limiting 会标为冲突。"
       />
       {conflicts.length > 0 ? (
         <Alert
@@ -61,6 +61,8 @@ export default function EffectivePoliciesPanel({ view, loading, emptyDescription
       ) : services.map((service) => (
         <div key={service.service_id || service.service_name} style={{ marginBottom: 24 }}>
           <div style={{ marginBottom: 12, fontWeight: 600 }}>{service.service_name || service.service_id}</div>
+          <PluginTable title="全局插件" rows={service.global_plugins} empty="没有全局插件" />
+          <PluginTable title="Consumer 插件" rows={service.consumer_plugins} empty="没有 Consumer 插件" />
           <PluginTable title="服务插件" rows={service.service_plugins} empty="该服务没有服务级插件" />
           {(service.routes || []).map((route) => (
             <div key={route.route_id || route.route_name} style={{ marginBottom: 16 }}>
