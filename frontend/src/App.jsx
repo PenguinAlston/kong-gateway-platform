@@ -7,6 +7,7 @@ import Services from './pages/Services'
 import RoutesPage from './pages/Routes'
 import Plugins from './pages/Plugins'
 import Tenants from './pages/Tenants'
+import Clusters from './pages/Clusters'
 import Credentials from './pages/Credentials'
 import Quotas from './pages/Quotas'
 import ConfigVersions from './pages/ConfigVersions'
@@ -66,6 +67,7 @@ export default function App() {
           <Route path="audit" element={<AuditLogs />} />
           <Route path="alerts" element={<Alerts />} />
           <Route path="tenants" element={<Tenants />} />
+          <Route path="clusters" element={<Clusters />} />
         </Route>
       </Routes>
     </ConfigProvider>

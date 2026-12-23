@@ -80,13 +80,33 @@ func Apply(ctx context.Context, db *repository.DB) error {
 }
 
 // SeedCluster inserts the platform's default Kong cluster row when missing.
-func SeedCluster(ctx context.Context, db *repository.DB, adminURL string) error {
+func SeedCluster(ctx context.Context, db *repository.DB, adminURL, proxyURL string) error {
 	if _, err := db.Pool.Exec(ctx, `
-		INSERT INTO kong_clusters (id, name, admin_url, environment, status)
-		SELECT $1, 'default', $2, 'dev', 'active'
+		INSERT INTO kong_clusters (id, name, admin_url, proxy_url, environment, status)
+		SELECT $1, 'default', $2, $3, 'dev', 'active'
 		WHERE NOT EXISTS (SELECT 1 FROM kong_clusters WHERE name = 'default')`,
-		uuid.NewString(), adminURL); err != nil {
+		uuid.NewString(), adminURL, proxyURL); err != nil {
 		return fmt.Errorf("seed kong cluster: %w", err)
+	}
+	if _, err := db.Pool.Exec(ctx, `
+		UPDATE kong_clusters SET proxy_url = $1
+		WHERE name = 'default' AND (proxy_url IS NULL OR proxy_url = '') AND $1 <> ''`, proxyURL); err != nil {
+		return fmt.Errorf("seed kong cluster proxy: %w", err)
+	}
+	if err := BackfillRevisionClusters(ctx, db); err != nil {
+		return err
+	}
+	return nil
+}
+
+// BackfillRevisionClusters assigns the default cluster to revisions created before cluster_id was required.
+func BackfillRevisionClusters(ctx context.Context, db *repository.DB) error {
+	if _, err := db.Pool.Exec(ctx, `
+		UPDATE config_versions
+		SET cluster_id = (SELECT id FROM kong_clusters WHERE name = 'default' LIMIT 1)
+		WHERE (cluster_id IS NULL OR cluster_id = '')
+		  AND EXISTS (SELECT 1 FROM kong_clusters WHERE name = 'default')`); err != nil {
+		return fmt.Errorf("backfill config version cluster_id: %w", err)
 	}
 	return nil
 }

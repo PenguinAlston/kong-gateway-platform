@@ -49,6 +49,14 @@ export const dashboard = {
   get: () => client.get('/dashboard').then((r) => r.data),
 }
 
+export const clusters = {
+  list: () => client.get('/clusters').then((r) => r.data),
+  get: (id) => client.get(`/clusters/${id}`).then((r) => r.data),
+  update: (id, data) => client.put(`/clusters/${id}`, data).then((r) => r.data),
+  health: (id) => client.get(`/clusters/${id}/health`).then((r) => r.data),
+  defaultHealth: () => client.get('/clusters/default/health').then((r) => r.data),
+}
+
 export const tenants = {
   list: () => client.get('/tenants').then((r) => r.data),
   create: (data) => client.post('/tenants', data).then((r) => r.data),

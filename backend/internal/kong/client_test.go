@@ -165,6 +165,35 @@ func TestClientRedactsCredentialsFromErrors(t *testing.T) {
 	}
 }
 
+func TestClientConfigureSwitchesAdminURL(t *testing.T) {
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"database":{"reachable":true}}`))
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer cluster-token" {
+			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"database":{"reachable":true}}`))
+	}))
+	defer second.Close()
+
+	client := NewClient(first.URL)
+	if err := client.Healthy(context.Background()); err != nil {
+		t.Fatalf("first healthy: %v", err)
+	}
+	client.Configure(second.URL, Auth{Token: "cluster-token"})
+	if err := client.Healthy(context.Background()); err != nil {
+		t.Fatalf("second healthy: %v", err)
+	}
+	url, auth := client.Endpoint()
+	if url != second.URL || auth.Token != "cluster-token" {
+		t.Fatalf("endpoint url=%s auth=%+v", url, auth)
+	}
+}
+
 func TestClientDeleteTreatsNotFoundAsSuccess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

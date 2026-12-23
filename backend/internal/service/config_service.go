@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
@@ -83,6 +84,7 @@ func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versi
 	if err := json.Unmarshal([]byte(target.ConfigSnapshot), &desired); err != nil {
 		return model.PreviewDiff{}, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
 	}
+	desired = normalizeSnapshot(desired, *target)
 	current, err := s.gateway.Snapshot(ctx, target.TenantID, target.Environment)
 	if err != nil {
 		return model.PreviewDiff{}, err
@@ -112,6 +114,7 @@ func (s *ConfigService) latestPublished(ctx context.Context, tenantID, env strin
 	if err := json.Unmarshal([]byte(best.ConfigSnapshot), &snap); err != nil {
 		return nil, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
 	}
+	snap = normalizeSnapshot(snap, *best)
 	return &snap, nil
 }
 
@@ -153,6 +156,8 @@ func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, u
 	if err := json.Unmarshal([]byte(target.ConfigSnapshot), &snap); err != nil {
 		return nil, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
 	}
+	snap = normalizeSnapshot(snap, *target)
+
 	if snap.Environment == "" {
 		snap.Environment = target.Environment
 	}
@@ -177,6 +182,11 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(clusterID) == "" {
+		return nil, fmt.Errorf("%w: cluster_id is required", ErrInvalid)
+	}
+	desired.ClusterID = clusterID
+	desired.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
 	raw, err := json.Marshal(desired)
 	if err != nil {
 		return nil, err
@@ -188,6 +198,7 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 		VersionNumber:  number,
 		Status:         "publishing",
 		ConfigSnapshot: string(raw),
+		ResourceKinds:  append([]string(nil), desired.ResourceKinds...),
 		ChangeSummary:  summary,
 		RollbackFrom:   rollbackFrom,
 		CreatedBy:      userID,
@@ -244,4 +255,21 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 		return nil, err
 	}
 	return version, nil
+}
+
+func normalizeSnapshot(snap model.Snapshot, version model.ConfigVersion) model.Snapshot {
+	if snap.Environment == "" {
+		snap.Environment = version.Environment
+	}
+	if snap.ClusterID == "" {
+		snap.ClusterID = version.ClusterID
+	}
+	if len(snap.ResourceKinds) == 0 {
+		if len(version.ResourceKinds) > 0 {
+			snap.ResourceKinds = append([]string(nil), version.ResourceKinds...)
+		} else {
+			snap.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+		}
+	}
+	return snap
 }
