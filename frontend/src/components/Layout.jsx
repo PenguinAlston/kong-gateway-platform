@@ -55,6 +55,7 @@ const paletteItems = [
   { path: '/versions', label: '配置版本与回滚', hint: '发布中心' },
   { path: '/versions#sync', label: '环境同步', hint: '发布中心' },
   { path: '/versions#deck', label: 'decK 导入导出', hint: '发布中心' },
+  { path: '/versions#drift', label: '漂移检测与 Reconcile', hint: '发布中心 · 默认集群观测状态' },
   { path: '/alerts', label: '告警与历史', hint: '可观测性' },
   { path: '/audit', label: '审计日志', hint: '可观测性' },
   { path: '/tenants', label: '租户与用户', hint: '平台管理' },

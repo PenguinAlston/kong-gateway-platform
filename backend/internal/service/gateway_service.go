@@ -57,6 +57,9 @@ type KongGateway interface {
 	CreatePlugin(ctx context.Context, body kong.Plugin) (*kong.Plugin, error)
 	UpdatePlugin(ctx context.Context, id string, body kong.Plugin) (*kong.Plugin, error)
 	DeletePlugin(ctx context.Context, id string) error
+	ListServices(ctx context.Context) ([]kong.Service, error)
+	ListRoutes(ctx context.Context) ([]kong.Route, error)
+	ListPlugins(ctx context.Context) ([]kong.Plugin, error)
 }
 
 type CredentialLookup interface {
@@ -511,6 +514,46 @@ func (s *GatewayService) Replace(ctx context.Context, tenantID, env string, snap
 	return s.mcp.ReplaceEnvironment(ctx, tenantID, env, snap)
 }
 
+// RefreshKongIDs copies current platform Kong identifiers onto a revision snapshot.
+func (s *GatewayService) RefreshKongIDs(ctx context.Context, snap model.Snapshot) (model.Snapshot, error) {
+	for i := range snap.Services {
+		current, err := s.services.GetByID(ctx, snap.Services[i].ID)
+		if err != nil {
+			return snap, err
+		}
+		snap.Services[i].KongID = current.KongID
+	}
+	for i := range snap.Routes {
+		current, err := s.routes.GetByID(ctx, snap.Routes[i].ID)
+		if err != nil {
+			return snap, err
+		}
+		snap.Routes[i].KongID = current.KongID
+	}
+	for i := range snap.Plugins {
+		current, err := s.plugins.GetByID(ctx, snap.Plugins[i].ID)
+		if err != nil {
+			return snap, err
+		}
+		snap.Plugins[i].KongID = current.KongID
+	}
+	if s.mcp == nil || !model.SnapshotManagesMCP(snap) {
+		return snap, nil
+	}
+	for i := range snap.MCPServers {
+		current, err := s.mcp.store.GetServer(ctx, snap.MCPServers[i].ID)
+		if err != nil {
+			return snap, err
+		}
+		snap.MCPServers[i].KongServiceID = current.KongServiceID
+		snap.MCPServers[i].KongRouteID = current.KongRouteID
+		snap.MCPServers[i].KongAuthPluginID = current.KongAuthPluginID
+		snap.MCPServers[i].KongRatePluginID = current.KongRatePluginID
+		snap.MCPServers[i].KongTransformPluginID = current.KongTransformPluginID
+	}
+	return snap, nil
+}
+
 func (s *GatewayService) Reconcile(ctx context.Context, snap model.Snapshot) error {
 	for i := range snap.Services {
 		if err := s.pushService(ctx, &snap.Services[i]); err != nil {
@@ -601,6 +644,13 @@ func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) er
 		return err
 	}
 	if _, err := s.kong.UpdateService(ctx, svc.KongID, body); err != nil {
+		if kong.NotFound(err) {
+			svc.KongID = ""
+			if saveErr := s.services.Update(ctx, svc); saveErr != nil {
+				return saveErr
+			}
+			return s.pushService(ctx, svc)
+		}
 		return err
 	}
 	return nil
@@ -649,6 +699,13 @@ func (s *GatewayService) pushRoute(ctx context.Context, rt *model.Route) error {
 		return err
 	}
 	if _, err := s.kong.UpdateRoute(ctx, rt.KongID, body); err != nil {
+		if kong.NotFound(err) {
+			rt.KongID = ""
+			if saveErr := s.routes.Update(ctx, rt); saveErr != nil {
+				return saveErr
+			}
+			return s.pushRoute(ctx, rt)
+		}
 		return err
 	}
 	return nil
@@ -704,6 +761,13 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 		return err
 	}
 	if _, err := s.kong.UpdatePlugin(ctx, p.KongID, body); err != nil {
+		if kong.NotFound(err) {
+			p.KongID = ""
+			if saveErr := s.plugins.Update(ctx, p); saveErr != nil {
+				return saveErr
+			}
+			return s.pushPlugin(ctx, p)
+		}
 		return err
 	}
 	return nil

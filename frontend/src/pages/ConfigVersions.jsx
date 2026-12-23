@@ -73,6 +73,8 @@ export default function ConfigVersionsPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [policy, setPolicy] = useState(null)
   const [approvals, setApprovals] = useState([])
+  const [drift, setDrift] = useState(null)
+  const [reconcileOpen, setReconcileOpen] = useState(false)
   const [form] = Form.useForm()
   const [syncForm] = Form.useForm()
   const { environment, canWrite, liveSync, fastApply, role } = useConsole()
@@ -337,6 +339,52 @@ export default function ConfigVersionsPage() {
     }
   }
 
+  const onDetectDrift = async () => {
+    setPreviewing('drift')
+    try {
+      const report = await configVersions.drift(environment)
+      setDrift(report)
+      if (report?.in_sync) message.success('默认集群与最近成功修订一致')
+      else message.warning('发现漂移：请查看缺失、多余、字段差异和未标记对象')
+    } catch (err) {
+      message.error(errorMessage(err, '漂移检测失败'))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
+  const onReconcile = async () => {
+    setBusy(true)
+    try {
+      const result = await configVersions.reconcile({ environment })
+      if (result?.verify && result.verify.ok === false) {
+        message.error('Reconcile 后读回校验未通过')
+      } else {
+        message.success('已按最近成功修订重新应用到 Kong，并记录 Deployment 与审计')
+      }
+      setReconcileOpen(false)
+      setDrift(result?.drift || null)
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, 'Reconcile 失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onRequestReconcileApproval = async () => {
+    setBusy(true)
+    try {
+      await releaseApprovals.requestReconcile({ environment })
+      message.success('已提交 Reconcile 审批')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '提交 Reconcile 审批失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const onRetry = async (row) => {
     setBusy(true)
     try {
@@ -406,7 +454,7 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
+      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群；Reconcile 会显式创建 Deployment 并写审计。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 与 Reconcile 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {environment === 'prod' ? (
         <Alert
@@ -442,6 +490,8 @@ export default function ConfigVersionsPage() {
         {canWrite && <Button type="primary" loading={previewing === 'deploy'} onClick={onPreviewDeploy} disabled={approvalRequired && latestApproval?.status !== 'approved'}>Deploy</Button>}
         {canWrite && <Button loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
         <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
+        <Button loading={previewing === 'drift'} onClick={onDetectDrift}>检测漂移</Button>
+        {canWrite && <Button loading={busy} onClick={() => setReconcileOpen(true)}>Reconcile</Button>}
         <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
         {canWrite && <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button>}
       </Space>
@@ -467,6 +517,32 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
+      <PageHeader title="观测状态与漂移" description="只读对比最近成功修订与默认集群上的 Kong 对象。未打平台标签的外来对象只报告、不自动删除。租户只能看到本租户范围和未标记对象。" />
+      {drift ? (
+        <div id="drift" style={{ marginBottom: 24 }}>
+          <Alert
+            type={drift.in_sync ? 'success' : 'warning'}
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与 Kong 一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
+          />
+          <Table
+            size="small"
+            pagination={false}
+            rowKey={(row, index) => `${row.status}-${row.kind}-${row.kong_id || row.id}-${row.field}-${index}`}
+            dataSource={[...(drift.missing || []), ...(drift.extra || []), ...(drift.mismatched || []), ...(drift.foreign || [])]}
+            locale={{ emptyText: <EmptyState description="没有漂移项" /> }}
+            columns={[
+              { title: '状态', dataIndex: 'status', width: 110, render: (value) => <Tag color={value === 'foreign' ? 'gold' : value === 'missing' ? 'red' : 'orange'}>{value}</Tag> },
+              { title: '类型', dataIndex: 'kind', width: 120 },
+              { title: '名称', dataIndex: 'name', width: 160, render: (value) => <EllipsisText value={value || '-'} maxWidth={140} /> },
+              { title: 'Kong ID', dataIndex: 'kong_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
+              { title: '字段', dataIndex: 'field', width: 120 },
+              { title: '说明', dataIndex: 'message', render: (value) => <EllipsisText value={value} maxWidth={280} /> },
+            ]}
+          />
+        </div>
+      ) : null}
       <PageHeader title="成功 Deployment" description="回滚只能指向成功 Deployment 记录的修订，不能回滚到未发布的快照。预览仍展示 Diff。prod 回滚需要输入修订名确认。" />
       <Table
         rowKey="id"
@@ -508,7 +584,7 @@ export default function ConfigVersionsPage() {
                 }
               }}>日志</Button>
               <Button type="link" loading={previewing === `verify-${row.id}`} onClick={() => onVerify(row)}>校验</Button>
-              {canWrite && row.status === 'failed' && row.action === 'publish' ? <Button type="link" loading={busy} onClick={() => onRetry(row)}>重试</Button> : null}
+              {canWrite && row.status === 'failed' && (row.action === 'publish' || row.action === 'reconcile') ? <Button type="link" loading={busy} onClick={() => onRetry(row)}>重试</Button> : null}
             </Space>
           ) },
         ]}
@@ -664,6 +740,28 @@ export default function ConfigVersionsPage() {
           <Alert type="info" showIcon style={{ marginBottom: 12 }} message="提升会写入目标环境，并创建目标修订与 Deployment。上游 Host/Port 覆盖仍生效。" />
         )}
         <DiffView diff={syncDiff} />
+      </Modal>
+      <Modal
+        title={`Reconcile ${environment} 到最近成功修订`}
+        open={reconcileOpen}
+        onCancel={() => setReconcileOpen(false)}
+        onOk={onReconcile}
+        confirmLoading={busy}
+        okText="确认 Reconcile"
+        okButtonProps={{ danger: environment === 'prod', disabled: approvalRequired && latestApproval?.status !== 'approved' }}
+      >
+        <Alert
+          type={environment === 'prod' ? 'warning' : 'info'}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={environment === 'prod' ? 'Reconcile 会显式创建 Deployment，把最近一次成功修订重新应用到默认集群，并写审计。它不会把当前 prod 草稿静默覆盖到 Kong，也不会删除未标记的外来对象。若开启审批，需要与编辑人不同的审批人批准。' : 'Reconcile 会显式创建 Deployment，按最近成功修订修复默认集群漂移，并写审计。未标记外来对象不会被删除。'}
+        />
+        {approvalRequired ? (
+          <Space wrap>
+            <Tag color={latestApproval?.status === 'approved' ? 'green' : 'gold'}>审批状态：{latestApproval?.status || '未提交'}</Tag>
+            {canWrite ? <Button loading={busy} onClick={onRequestReconcileApproval}>提交 Reconcile 审批</Button> : null}
+          </Space>
+        ) : null}
       </Modal>
       <Modal
         title="Deployment 日志"

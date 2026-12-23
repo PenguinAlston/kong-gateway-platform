@@ -722,6 +722,13 @@ func (s *MCPService) pushMCPService(ctx context.Context, server *model.MCPServer
 		return err
 	}
 	_, err := s.kong.UpdateService(ctx, server.KongServiceID, body)
+	if kong.NotFound(err) {
+		server.KongServiceID = ""
+		if saveErr := s.store.UpdateServer(ctx, server); saveErr != nil {
+			return saveErr
+		}
+		return s.pushMCPService(ctx, server, body)
+	}
 	return err
 }
 
@@ -748,6 +755,13 @@ func (s *MCPService) pushMCPRoute(ctx context.Context, server *model.MCPServer, 
 		return err
 	}
 	_, err := s.kong.UpdateRoute(ctx, server.KongRouteID, body)
+	if kong.NotFound(err) {
+		server.KongRouteID = ""
+		if saveErr := s.store.UpdateServer(ctx, server); saveErr != nil {
+			return saveErr
+		}
+		return s.pushMCPRoute(ctx, server, tags)
+	}
 	return err
 }
 
@@ -808,6 +822,13 @@ func (s *MCPService) upsertRoutePlugin(ctx context.Context, server *model.MCPSer
 		return err
 	}
 	_, err := s.kong.UpdatePlugin(ctx, *id, body)
+	if kong.NotFound(err) {
+		*id = ""
+		if saveErr := s.store.UpdateServer(ctx, server); saveErr != nil {
+			return saveErr
+		}
+		return s.upsertRoutePlugin(ctx, server, id, name, cfg, tags)
+	}
 	return err
 }
 
