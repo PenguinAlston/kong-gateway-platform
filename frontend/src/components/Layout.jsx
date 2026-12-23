@@ -129,6 +129,7 @@ function menuFor(role) {
 function selectedMenuKey(pathname, hash) {
   if (pathname === '/apis' || pathname.startsWith('/apis/')) return '/apis'
   if (pathname.startsWith('/services')) return '/services'
+  if (pathname.startsWith('/mcp')) return '/mcp'
   if (pathname === '/versions' && hash) return `/versions${hash}`
   return pathname
 }

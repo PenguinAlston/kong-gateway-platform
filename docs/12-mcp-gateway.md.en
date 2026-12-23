@@ -42,10 +42,11 @@ Proxy mode points the Kong service at the upstream MCP URL. The platform runtime
 
 ## 4. Console
 
-The MCP gateway page reads `/mcp/capabilities`:
+The MCP gateway list and the `/mcp/:id` detail workspace read `/mcp/capabilities`:
 
 - `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
 - `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
-- Online debug still covers only `rest_adapter` `tools/list` and `tools/call`.
+- The list links to detail. Detail holds overview, upstream, policy, and client config. Tools and online debug appear only when the capability matrix reports `tools.supported=true`.
+- Online debug still covers only platform-runtime `tools/list` and `tools/call`.
 
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.
