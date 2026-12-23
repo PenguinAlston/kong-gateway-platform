@@ -77,19 +77,21 @@ func (s *MCPService) TestProxyConnection(ctx context.Context, serverID, callerTe
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	callCtx, requestID := EnsureRequestID(callCtx)
 	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, target.String(), bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("X-Request-ID", requestID)
 
 	client := newPinnedHTTPClient(target, defaultLookup)
 	client.Timeout = timeout
 	started := time.Now()
 	resp, err := client.Do(req)
 	latency := time.Since(started).Milliseconds()
-	result := &model.MCPConnectionTestResult{URL: target.String(), LatencyMs: latency}
+	result := &model.MCPConnectionTestResult{URL: target.String(), LatencyMs: latency, RequestID: requestID}
 	if err != nil {
 		result.Error = err.Error()
 		return result, nil

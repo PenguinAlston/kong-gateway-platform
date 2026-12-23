@@ -40,6 +40,7 @@ type DebugResult struct {
 	URL          string              `json:"url"`
 	StatusCode   int                 `json:"status_code"`
 	LatencyMs    int64               `json:"latency_ms"`
+	RequestID    string              `json:"request_id"`
 	Headers      map[string][]string `json:"headers"`
 	BodyPreview  string              `json:"body_preview"`
 	Truncated    bool                `json:"truncated"`
@@ -119,6 +120,9 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 		}
 		httpReq.Header.Set(key, value)
 	}
+	ctx, requestID := ResolveRequestID(ctx, httpReq.Header.Get("X-Request-ID"))
+	httpReq = httpReq.WithContext(ctx)
+	httpReq.Header.Set("X-Request-ID", requestID)
 	if strings.TrimSpace(req.APIKey) != "" && httpReq.Header.Get("apikey") == "" {
 		httpReq.Header.Set("apikey", req.APIKey)
 	}
@@ -141,10 +145,14 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 		copy(copied, values)
 		headers[key] = copied
 	}
+	if echoed := SanitizeRequestID(resp.Header.Get("X-Request-ID")); echoed != "" {
+		requestID = echoed
+	}
 	return &DebugResult{
 		URL:          target.String(),
 		StatusCode:   resp.StatusCode,
 		LatencyMs:    time.Since(started).Milliseconds(),
+		RequestID:    requestID,
 		Headers:      headers,
 		BodyPreview:  preview,
 		Truncated:    truncated,

@@ -215,6 +215,11 @@ func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
 		if got := r.Header.Get("apikey"); got != "secret" {
 			t.Errorf("apikey = %q", got)
 		}
+		if r.URL.Path == "/users/1" {
+			if got := r.Header.Get("X-Request-ID"); got != "abc" {
+				t.Errorf("request id = %q", got)
+			}
+		}
 		if got := r.Header.Get("Host"); strings.Contains(got, "evil.example") {
 			t.Errorf("host header escaped: %s", got)
 		}
@@ -263,6 +268,9 @@ func TestDebugProxyStaysOnKongAndMatchesRoute(t *testing.T) {
 	}
 	if result.Headers["X-Debug"][0] != "yes" {
 		t.Fatalf("headers = %+v", result.Headers)
+	}
+	if result.RequestID != "abc" {
+		t.Fatalf("request id = %q", result.RequestID)
 	}
 	if proxyHits < 2 {
 		t.Fatalf("proxy hits = %d", proxyHits)

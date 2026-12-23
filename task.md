@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-05, PR3-07, PR3-08, PR3-12, and PR3-13 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-05, PR3-07, PR3-08, and PR3-12 through PR3-15 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -536,17 +536,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: log store + UI
   Done: `request_logs` stores recent API/MCP requests. `GET /api/v1/request-logs` paginates and filters by tenant, route, and status. Retention is **7 days**. Authorization, API keys, cookies, and runtime secrets are redacted before insert.
 
-- [ ] **PR3-14** P2 — Call tracing  
+- [x] **PR3-14** P2 — Call tracing  
   Outcome: a request id can be followed across Kong and MCP runtime.  
   Acceptance: `X-Request-ID` already validated is propagated; UI shows the id on debug and logs.  
   Depends on: PR3-13  
   PR slice: correlation + UI
+  Done: the validated `X-Request-ID` is propagated from debug and MCP Runtime onto Kong calls. Request logs store and filter `request_id`. Debug results and the request log page show the id.
 
-- [ ] **PR3-15** P1 — Effective policies view  
+- [x] **PR3-15** P1 — Effective policies view  
   Outcome: API or MCP detail shows service vs route plugins and the resulting enabled set.  
   Acceptance: read-only; system-managed plugins badged; conflicts (duplicate rate-limiting) called out.  
   Depends on: PR1-05, PR1-11  
   PR slice: effective policy API + tab
+  Done: `GET` effective-policies APIs power read-only tabs on API, service, and MCP detail. The view lists service vs route plugins and the enabled set, badges system-managed plugins, and calls out duplicate rate-limiting.
 
 - [ ] **PR3-16** P2 — Kong Upstream / Target (and later Certificate / SNI)  
   Outcome: backends can be load-balanced without overloading Service.host.  

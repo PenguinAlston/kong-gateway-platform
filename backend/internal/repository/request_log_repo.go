@@ -38,10 +38,10 @@ func (r *RequestLogRepo) Insert(ctx context.Context, entry *model.RequestLog) er
 	_, err = r.db.Pool.Exec(ctx, `
 		INSERT INTO request_logs (
 			id, tenant_id, kind, route_id, route_name, mcp_server_id, mcp_server_name,
-			method, path, status, latency_ms, client_ip, request_headers, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14)`,
+			method, path, status, latency_ms, client_ip, request_id, request_headers, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15)`,
 		entry.ID, entry.TenantID, entry.Kind, entry.RouteID, entry.RouteName, entry.MCPServerID, entry.MCPServerName,
-		entry.Method, entry.Path, entry.Status, entry.LatencyMs, entry.ClientIP, string(raw), entry.CreatedAt)
+		entry.Method, entry.Path, entry.Status, entry.LatencyMs, entry.ClientIP, entry.RequestID, string(raw), entry.CreatedAt)
 	return err
 }
 
@@ -64,6 +64,7 @@ func (r *RequestLogRepo) Page(ctx context.Context, filter model.RequestLogFilter
 	}
 	route := strings.TrimSpace(filter.Route)
 	kind := strings.TrimSpace(filter.Kind)
+	requestID := strings.TrimSpace(filter.RequestID)
 	statusSet := filter.Status != nil
 	status := 0
 	if statusSet {
@@ -77,20 +78,21 @@ func (r *RequestLogRepo) Page(ctx context.Context, filter model.RequestLogFilter
 		  AND ($7 = '' OR route_id = $7 OR mcp_server_id = $7
 		       OR route_name ILIKE '%' || $7 || '%'
 		       OR mcp_server_name ILIKE '%' || $7 || '%'
-		       OR path ILIKE '%' || $7 || '%')`
+		       OR path ILIKE '%' || $7 || '%')
+		  AND ($8 = '' OR request_id = $8)`
 	var total int
 	if err := r.db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM request_logs`+where,
-		model.RequestLogRetentionDays, filter.AllTenants, filter.TenantID, kind, statusSet, status, route,
+		model.RequestLogRetentionDays, filter.AllTenants, filter.TenantID, kind, statusSet, status, route, requestID,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, tenant_id, kind, route_id, route_name, mcp_server_id, mcp_server_name,
-			method, path, status, latency_ms, client_ip, request_headers, created_at
+			method, path, status, latency_ms, client_ip, request_id, request_headers, created_at
 		FROM request_logs`+where+`
 		ORDER BY created_at DESC
-		LIMIT $8 OFFSET $9`,
-		model.RequestLogRetentionDays, filter.AllTenants, filter.TenantID, kind, statusSet, status, route, limit, offset)
+		LIMIT $9 OFFSET $10`,
+		model.RequestLogRetentionDays, filter.AllTenants, filter.TenantID, kind, statusSet, status, route, requestID, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -101,7 +103,7 @@ func (r *RequestLogRepo) Page(ctx context.Context, filter model.RequestLogFilter
 		var raw []byte
 		if err := rows.Scan(
 			&entry.ID, &entry.TenantID, &entry.Kind, &entry.RouteID, &entry.RouteName, &entry.MCPServerID, &entry.MCPServerName,
-			&entry.Method, &entry.Path, &entry.Status, &entry.LatencyMs, &entry.ClientIP, &raw, &entry.CreatedAt,
+			&entry.Method, &entry.Path, &entry.Status, &entry.LatencyMs, &entry.ClientIP, &entry.RequestID, &raw, &entry.CreatedAt,
 		); err != nil {
 			return nil, 0, err
 		}

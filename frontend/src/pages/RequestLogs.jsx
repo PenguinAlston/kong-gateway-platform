@@ -47,14 +47,14 @@ export default function RequestLogsPage() {
   }
   useConsoleLoad((isCancelled) => { load(filters, 0, isCancelled) }, [reloadKey])
 
-  const hasFilters = Boolean(filters.route || filters.status || filters.kind || filters.tenant_id)
+  const hasFilters = Boolean(filters.route || filters.status || filters.kind || filters.tenant_id || filters.request_id)
   const retention = page.retention || `${page.retention_days || 7} days`
 
   return (
     <div>
       <PageHeader
         title="请求日志"
-        description={`检索最近的 API 与 MCP 请求。可按租户、路由和状态筛选。日志保留 ${retention}，存储的请求头已去除密钥。`}
+        description={`检索最近的 API 与 MCP 请求。可按租户、路由、状态和 Request ID 筛选。日志保留 ${retention}，存储的请求头已去除密钥。`}
       />
       <Alert
         type="info"
@@ -74,6 +74,7 @@ export default function RequestLogsPage() {
             route: String(values.route || '').trim(),
             status: String(values.status || '').trim(),
             kind: String(values.kind || '').trim(),
+            request_id: String(values.request_id || '').trim(),
           }
           setFilters(next)
           load(next, 0)
@@ -82,6 +83,7 @@ export default function RequestLogsPage() {
         {role === 'platform_admin' && !tenantID ? (
           <Form.Item name="tenant_id" label="租户"><Input placeholder="租户 ID" allowClear /></Form.Item>
         ) : null}
+        <Form.Item name="request_id" label="Request ID"><Input placeholder="X-Request-ID" allowClear /></Form.Item>
         <Form.Item name="route" label="路由"><Input placeholder="路由 ID、名称或路径" allowClear /></Form.Item>
         <Form.Item name="status" label="状态"><Input placeholder="如 200 或 500" allowClear /></Form.Item>
         <Form.Item name="kind" label="类型">
@@ -136,6 +138,7 @@ export default function RequestLogsPage() {
         }}
         columns={[
           { title: '时间', dataIndex: 'created_at', width: 200, className: 'timestamp-cell', render: formatTime },
+          { title: 'Request ID', dataIndex: 'request_id', width: 180, render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
           { title: '租户', dataIndex: 'tenant_id', width: 140, render: (value) => <EllipsisText value={value} maxWidth={120} code /> },
           { title: '类型', dataIndex: 'kind', width: 80, render: (value) => <Tag>{value === 'mcp' ? 'MCP' : 'API'}</Tag> },
           { title: '路由', dataIndex: 'route_name', render: (value, row) => <EllipsisText value={value || row.mcp_server_name || row.path} maxWidth={180} /> },

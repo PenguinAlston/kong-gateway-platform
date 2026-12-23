@@ -133,6 +133,7 @@ func main() {
 	apiCatalogService.SetAuditor(auditService)
 	apiCatalogService.SetRelease(configRepo, deploymentRepo)
 	apiCatalogService.SetUsage(usageRepo)
+	apiCatalogService.SetPlugins(pluginRepo)
 	subscriptionService := service.NewSubscriptionService(subscriptionRepo, appRepo, appService, apiCatalogRepo, routeRepo, kongClient, gatewayService)
 	subscriptionService.SetAuditor(auditService)
 	apiCatalogService.SetACLSync(subscriptionService)
@@ -186,6 +187,7 @@ func main() {
 			protected.GET("/services", handler.ListServices(gatewayService))
 			protected.GET("/services/:id", handler.GetService(gatewayService))
 			protected.GET("/services/:id/impact", handler.ServiceImpact(gatewayService))
+			protected.GET("/services/:id/effective-policies", handler.GetServiceEffectivePolicies(gatewayService))
 			protected.GET("/routes", handler.ListRoutes(gatewayService))
 			protected.GET("/plugins", handler.ListPlugins(gatewayService))
 
@@ -215,6 +217,7 @@ func main() {
 			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
 			protected.GET("/mcp/servers/:id", handler.GetMCPServer(mcpService))
 			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))
+			protected.GET("/mcp/servers/:id/effective-policies", handler.GetMCPEffectivePolicies(mcpService))
 			protected.GET("/mcp/upstreams", handler.ListMCPUpstreams(mcpService))
 			protected.GET("/mcp/upstreams/:id", handler.GetMCPUpstream(mcpService))
 			protected.GET("/mcp/consumers", handler.ListMCPConsumers(mcpConsumerService))
@@ -231,6 +234,7 @@ func main() {
 			protected.GET("/apis/:id/mappings", handler.ListAPIMappings(apiCatalogService))
 			protected.GET("/apis/:id/publish-history", handler.GetAPIPublishHistory(apiCatalogService))
 			protected.GET("/apis/:id/traffic", handler.GetAPITraffic(apiCatalogService))
+			protected.GET("/apis/:id/effective-policies", handler.GetAPIEffectivePolicies(apiCatalogService))
 
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())

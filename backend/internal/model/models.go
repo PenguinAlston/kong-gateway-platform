@@ -231,6 +231,7 @@ type RequestLog struct {
 	Status         int               `json:"status"`
 	LatencyMs      int64             `json:"latency_ms"`
 	ClientIP       string            `json:"client_ip,omitempty"`
+	RequestID      string            `json:"request_id,omitempty"`
 	RequestHeaders map[string]string `json:"request_headers"`
 	CreatedAt      time.Time         `json:"created_at"`
 }
@@ -242,6 +243,7 @@ type RequestLogFilter struct {
 	Route      string
 	Status     *int
 	Kind       string
+	RequestID  string
 	Limit      int
 	Offset     int
 }
@@ -661,6 +663,7 @@ type MCPTestRequest struct {
 type MCPTestResult struct {
 	Method    string          `json:"method"`
 	LatencyMs int64           `json:"latency_ms"`
+	RequestID string          `json:"request_id,omitempty"`
 	Result    json.RawMessage `json:"result"`
 }
 
@@ -669,6 +672,7 @@ type MCPConnectionTestResult struct {
 	URL         string `json:"url"`
 	StatusCode  int    `json:"status_code"`
 	LatencyMs   int64  `json:"latency_ms"`
+	RequestID   string `json:"request_id,omitempty"`
 	Error       string `json:"error,omitempty"`
 	BodyPreview string `json:"body_preview,omitempty"`
 	Truncated   bool   `json:"truncated,omitempty"`

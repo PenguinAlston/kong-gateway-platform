@@ -83,4 +83,6 @@ MCP 客户端是具名身份，记录在 `mcp_consumers`。每个 Consumer 绑�
 
 配置了 `USAGE_INGEST_URL` 后，MCP Gateway 路由会挂上 Kong `http-log`。ingest 用 Kong Route ID 识别 MCP Server，把调用计入 `mcp_usage_stats`，不与 REST `usage_stats` 混在一起。工作台展示近 7 日 MCP 序列和按 Server 的用量，并遵守现有租户隔离。
 
-同一批事件写入 `request_logs`。控制台「请求日志」和 `GET /api/v1/request-logs` 可按租户、路由、状态检索 API 与 MCP 请求。日志保留 **7 天**。入库前会脱敏密钥类请求头。
+同一批事件写入 `request_logs`。控制台「请求日志」和 `GET /api/v1/request-logs` 可按租户、路由、状态和 Request ID 检索 API 与 MCP 请求。日志保留 **7 天**。入库前会脱敏密钥类请求头。
+
+调用追踪：已校验的 `X-Request-ID` 会从 Kong 传到 MCP Runtime，并在 Runtime 调用 REST 路由时继续带上。在线调试结果展示该 ID。MCP 详情的「生效策略」页签只读列出路由插件、系统托管徽章和最终启用集合。

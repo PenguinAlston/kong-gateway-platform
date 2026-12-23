@@ -91,6 +91,7 @@ export default function McpDebugPanel({ server, capabilities }) {
                     items={[
                       { label: '方法', value: <Tag>tools/list</Tag> },
                       { label: '耗时', value: <span className="tabular-nums">{listed.latency_ms} ms</span> },
+                      { label: 'Request ID', value: listed.request_id || '-' },
                     ]}
                     sections={[{
                       title: '响应体',
@@ -133,6 +134,7 @@ export default function McpDebugPanel({ server, capabilities }) {
                     items={[
                       { label: '方法', value: <Tag>tools/call</Tag> },
                       { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
+                      { label: 'Request ID', value: result.request_id || '-' },
                     ]}
                     sections={[{
                       title: '响应体',

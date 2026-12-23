@@ -13,6 +13,7 @@ import OpenAPIImportModal from '../components/OpenAPIImportModal'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
+import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
@@ -41,6 +42,7 @@ export default function ApiDetailPage() {
   const [routeList, setRouteList] = useState([])
   const [history, setHistory] = useState(null)
   const [traffic, setTraffic] = useState(null)
+  const [policyView, setPolicyView] = useState(null)
   const [appList, setAppList] = useState([])
   const [subscriptionList, setSubscriptionList] = useState([])
   const [enforcement, setEnforcement] = useState(null)
@@ -74,6 +76,7 @@ export default function ApiDetailPage() {
       routes.list(environment || undefined),
       apis.publishHistory(id).catch(() => null),
       apis.traffic(id).catch(() => null),
+      apis.effectivePolicies(id).catch(() => null),
       apps.list().catch(() => []),
       subscriptions.listByApi(id).catch(() => []),
       subscriptions.enforcement().catch(() => null),
@@ -81,11 +84,12 @@ export default function ApiDetailPage() {
       configVersions.list(environment || undefined).catch(() => []),
       deploymentApi.list(environment || undefined).catch(() => []),
     ])
-      .then(([row, serviceRows, routeRows, historyRow, trafficRow, appRows, subscriptionRows, enforcementRow, dash, revisions, jobs]) => {
+      .then(([row, serviceRows, routeRows, historyRow, trafficRow, policyRow, appRows, subscriptionRows, enforcementRow, dash, revisions, jobs]) => {
         if (isCancelled()) return
         setApi(row)
         setServiceList(serviceRows || [])
         setRouteList(routeRows || [])
+        setPolicyView(policyRow)
         setAppList(appRows || [])
         setSubscriptionList(subscriptionRows || [])
         setEnforcement(enforcementRow)
@@ -115,6 +119,7 @@ export default function ApiDetailPage() {
       .catch((err) => {
         if (isCancelled()) return
         setApi(null)
+        setPolicyView(null)
         setError(errorMessage(err, '加载 API 详情失败'))
       })
       .finally(() => {
@@ -407,6 +412,17 @@ export default function ApiDetailPage() {
                       <Link to="/services">打开服务（高级）</Link>
                     </div>
                   </>
+                ),
+              },
+              {
+                key: 'policies',
+                label: '生效策略',
+                children: (
+                  <EffectivePoliciesPanel
+                    view={policyView}
+                    loading={loading}
+                    emptyDescription="还没有映射。映射服务或路由后，这里会显示服务插件、路由插件和最终启用集合。"
+                  />
                 ),
               },
               {

@@ -92,6 +92,7 @@ func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
 }
 
 func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials) (int, any) {
+	ctx, _ = EnsureRequestID(ctx)
 	server, err := r.mcp.store.GetServer(ctx, serverID)
 	if err != nil {
 		return http.StatusNotFound, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32004, Message: "mcp server not found"}}
@@ -123,6 +124,7 @@ func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, cr
 }
 
 func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, req model.MCPTestRequest, creds MCPCallCredentials) (*model.MCPTestResult, error) {
+	ctx, requestID := EnsureRequestID(ctx)
 	server, err := r.mcp.GetServer(ctx, serverID, callerTenant)
 	if err != nil {
 		return nil, err
@@ -173,7 +175,7 @@ func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, re
 	if err != nil {
 		return nil, err
 	}
-	return &model.MCPTestResult{Method: method, LatencyMs: time.Since(started).Milliseconds(), Result: raw}, nil
+	return &model.MCPTestResult{Method: method, LatencyMs: time.Since(started).Milliseconds(), RequestID: requestID, Result: raw}, nil
 }
 
 type MCPCallCredentials struct {
@@ -366,6 +368,9 @@ func (r *MCPRuntime) invoke(ctx context.Context, tool *model.MCPTool, mapped map
 	}
 	if creds.Authorization != "" && httpReq.Header.Get("Authorization") == "" {
 		httpReq.Header.Set("Authorization", creds.Authorization)
+	}
+	if requestID := RequestIDFrom(ctx); requestID != "" {
+		httpReq.Header.Set("X-Request-ID", requestID)
 	}
 	client := *r.client
 	client.Timeout = timeout

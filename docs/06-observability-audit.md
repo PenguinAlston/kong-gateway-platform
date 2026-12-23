@@ -62,6 +62,6 @@
 ## 5. 日志
 
 - 访问日志：Kong http-log 插件 → `POST /api/v1/internal/usage`。REST 路由写入 `usage_stats`；MCP Gateway 路由写入 `mcp_usage_stats`。工作台分别展示近 7 日 REST 与 MCP 调用，以及按 MCP Server 的用量。
-- 请求日志：同一 ingest 写入 `request_logs`。`GET /api/v1/request-logs` 可按租户、路由、状态分页检索。保留期为 **7 天**。存储的请求头会去掉 Authorization、API Key、Cookie 和运行时密钥。
+- 请求日志：同一 ingest 写入 `request_logs`。`GET /api/v1/request-logs` 可按租户、路由、状态和 `request_id` 分页检索。保留期为 **7 天**。存储的请求头会去掉 Authorization、API Key、Cookie 和运行时密钥。
 - 平台日志：结构化 JSON，分级输出
-- 日志关联：request_id 贯穿网关 → 后端
+- 日志关联：控制台与 MCP Runtime 传播已校验的 `X-Request-ID`。调试结果和请求日志展示该 ID；不安全的入站值会被丢弃并换成新的 UUID。
