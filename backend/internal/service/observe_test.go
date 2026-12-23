@@ -289,3 +289,24 @@ func TestDebugProxyRejectsCrossTenantPathBeforeSend(t *testing.T) {
 		t.Fatalf("proxy hits = %d, want 0", proxyHits)
 	}
 }
+
+func TestDebugProxyRejectsUnmatchedEnvironmentBeforeSend(t *testing.T) {
+	proxyHits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	debug, err := NewDebugService(proxy.URL, fakeRoutes{items: []model.Route{{
+		ID: "r1", TenantID: "t1", ServiceID: "s1", Name: "users", Paths: `["/users"]`, Methods: `["GET"]`, Environment: "dev",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := debug.Send(context.Background(), "t1", DebugRequest{Method: "GET", Path: "/users/1", Environment: "prod"}); err == nil {
+		t.Fatal("unmatched environment was accepted")
+	}
+	if proxyHits != 0 {
+		t.Fatalf("proxy hits = %d, want 0", proxyHits)
+	}
+}

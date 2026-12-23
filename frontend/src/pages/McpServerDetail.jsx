@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert, Button, Card, Descriptions, Form, InputNumber, Modal, Select, Skeleton, Space, Tabs, Tag, Typography, message,
 } from 'antd'
@@ -53,6 +53,7 @@ function serverUpdateBody(server, patch, environment) {
 export default function McpServerDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { environment, canWrite } = useConsole()
   const [server, setServer] = useState(null)
   const [capabilities, setCapabilities] = useState(null)
@@ -103,6 +104,24 @@ export default function McpServerDetailPage() {
   const caps = modeCapabilities(capabilities, server?.mode)
   const showTools = runtimeSupportsTools(capabilities, server?.mode)
   const allowed = allowedTransportOptions(capabilities, server?.mode).map((item) => item.value)
+  const onboard = searchParams.get('onboard') === '1'
+  const requestedTab = searchParams.get('tab')
+  const tabKeys = useMemo(() => {
+    const keys = ['overview', 'upstream']
+    if (showTools) keys.push('tools')
+    keys.push('policy')
+    if (showTools) keys.push('debug')
+    keys.push('client')
+    return keys
+  }, [showTools])
+  const activeTab = tabKeys.includes(requestedTab) ? requestedTab : (onboard ? 'client' : 'overview')
+
+  const openTab = (key) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', key)
+    if (onboard) next.set('onboard', '1')
+    setSearchParams(next, { replace: true })
+  }
 
   const openEdit = () => {
     form.setFieldsValue({
@@ -244,7 +263,7 @@ export default function McpServerDetailPage() {
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            message="认证和限流保存在该 MCP Gateway Server 上，保存后立即同步到 Kong。"
+            message="日常策略在此编辑：认证和每分钟限流保存在该 MCP Gateway Server 上，保存后立即同步到 Kong。插件中心不管理这些字段，本阶段也没有 Effective Policies 汇总。"
           />
           <Descriptions size="small" column={2} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="认证"><Tag>{server.auth_type}</Tag></Descriptions.Item>
@@ -311,7 +330,7 @@ export default function McpServerDetailPage() {
         <>
           <PageHeader
             title={server.name || 'MCP Server 详情'}
-            description="在此工作区查看概览、上游、Tools、策略、调试和客户端配置。保存后立即同步到 Kong。"
+            description="在此工作区查看概览、上游、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。保存后立即同步到 Kong。"
             extra={canWrite ? (
               <Space>
                 <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>
@@ -328,7 +347,27 @@ export default function McpServerDetailPage() {
               description={caps?.tools?.detail || '平台运行时未实现该模式的 Tools 管理与调试。协议能力以 GET /api/v1/mcp/capabilities 为准。'}
             />
           )}
-          <Tabs items={tabItems} />
+          {onboard && (
+            <Alert
+              type="success"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="MCP Server 已保存，并同步到 Kong"
+              description={showTools
+                ? '请复制下方客户端配置。REST 转 MCP 还可继续添加 Tools 并做在线调试。'
+                : '请复制下方客户端配置，交给 MCP 客户端。代理模式的协议能力取决于上游。'}
+              action={showTools ? (
+                <Space>
+                  <Button size="small" onClick={() => openTab('tools')}>添加 Tools</Button>
+                  <Button size="small" onClick={() => openTab('debug')}>在线调试</Button>
+                  <Button size="small" type="primary" onClick={() => openTab('client')}>客户端配置</Button>
+                </Space>
+              ) : (
+                <Button size="small" type="primary" onClick={() => openTab('client')}>客户端配置</Button>
+              )}
+            />
+          )}
+          <Tabs activeKey={activeTab} onChange={openTab} items={tabItems} />
         </>
       ) : null}
       <Modal

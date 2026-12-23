@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Button, Card, Descriptions, Form, Input, Select, Space, Tag, Typography, message } from 'antd'
+import { Button, Form, Input, Select, Space, Tag, Typography, message } from 'antd'
 import { debugApi, errorMessage } from '../api/client'
 import CopyButton from './CopyButton'
+import DebugResultCard from './DebugResultCard'
+import DebugScopeBar, { useDebugScope } from './DebugScopeBar'
 import EllipsisText from './EllipsisText'
 
-const { Paragraph, Text } = Typography
+const { Paragraph } = Typography
 
 function headerMap(text) {
   const headers = {}
@@ -33,15 +35,16 @@ export function buildCurl(values, url) {
   return parts.join(' \\\n  ')
 }
 
-export default function DebugPanel({ defaultPath = '/' }) {
+export default function DebugPanel({ defaultPath = '/', resourceTenant, resourceEnv }) {
   const [form] = Form.useForm()
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [curl, setCurl] = useState('')
   const [error, setError] = useState('')
+  const { environment, blockReason, canSend } = useDebugScope(resourceTenant, resourceEnv)
 
   const onSend = async (values) => {
-    if (loading) return
+    if (loading || !canSend) return
     setLoading(true)
     setError('')
     try {
@@ -52,6 +55,7 @@ export default function DebugPanel({ defaultPath = '/' }) {
         headers: headerMap(values.headers),
         api_key: values.api_key,
         body: values.body,
+        environment,
       })
       setResult(response)
       setCurl(buildCurl(values, response.url))
@@ -66,7 +70,8 @@ export default function DebugPanel({ defaultPath = '/' }) {
 
   return (
     <div>
-      <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSend} initialValues={{ method: 'GET', path: defaultPath }}>
+      <DebugScopeBar resourceTenant={resourceTenant} resourceEnv={resourceEnv} kind="api" />
+      <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSend} initialValues={{ method: 'GET', path: defaultPath }} disabled={!canSend}>
         <Space align="start" wrap>
           <Form.Item name="method" label="方法">
             <Select style={{ width: 120 }} options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((item) => ({ value: item, label: item }))} />
@@ -79,23 +84,31 @@ export default function DebugPanel({ defaultPath = '/' }) {
         <Form.Item name="api_key" label="API Key"><Input.Password placeholder="可选，将作为 apikey 头发送" autoComplete="off" /></Form.Item>
         <Form.Item name="headers" label="请求头，每行 Key: Value"><Input.TextArea rows={3} placeholder="X-Request-ID: demo" /></Form.Item>
         <Form.Item name="body" label="请求体"><Input.TextArea rows={4} /></Form.Item>
-        <Button type="primary" htmlType="submit" loading={loading}>发送请求</Button>
+        <Button type="primary" htmlType="submit" loading={loading} disabled={!canSend || loading}>发送请求</Button>
       </Form>
+      {blockReason ? <Paragraph type="secondary" style={{ marginTop: 12 }}>{blockReason}</Paragraph> : null}
       {error ? <Paragraph type="danger" style={{ marginTop: 12 }}>{error}。可修改参数后重试。</Paragraph> : null}
       {result && (
-        <Card style={{ marginTop: 16 }} title="响应" extra={curl ? <CopyButton text={curl}>复制 curl 命令</CopyButton> : null}>
-          <Descriptions size="small" column={2}>
-            <Descriptions.Item label="状态"><Tag color={result.status_code < 400 ? 'green' : 'red'}>{result.status_code}</Tag></Descriptions.Item>
-            <Descriptions.Item label="耗时"><span className="tabular-nums">{result.latency_ms} ms</span></Descriptions.Item>
-            <Descriptions.Item label="匹配路由">{result.matched_route ? `${result.matched_route.name} ${(result.matched_route.paths || []).join(', ')}` : '未匹配'}</Descriptions.Item>
-            <Descriptions.Item label="URL"><EllipsisText value={result.url} maxWidth={280} code /></Descriptions.Item>
-          </Descriptions>
-          <Paragraph style={{ marginTop: 12 }} strong>响应头</Paragraph>
-          <pre className="debug-pre">{Object.entries(result.headers || {}).map(([key, value]) => `${key}: ${(value || []).join(', ')}`).join('\n')}</pre>
-          <Paragraph strong>响应体{result.truncated ? '（已截断）' : ''}</Paragraph>
-          <pre className="debug-pre">{result.body_preview}</pre>
-          {curl && <pre className="debug-pre">{curl}</pre>}
-        </Card>
+        <DebugResultCard
+          extra={curl ? <CopyButton text={curl}>复制 curl 命令</CopyButton> : null}
+          items={[
+            { label: '状态', value: <Tag color={result.status_code < 400 ? 'green' : 'red'}>{result.status_code}</Tag> },
+            { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
+            { label: '匹配路由', value: result.matched_route ? `${result.matched_route.name} ${(result.matched_route.paths || []).join(', ')}` : '未匹配' },
+            { label: 'URL', value: <EllipsisText value={result.url} maxWidth={280} code /> },
+          ]}
+          sections={[
+            {
+              title: '响应头',
+              content: <pre className="debug-pre">{Object.entries(result.headers || {}).map(([key, value]) => `${key}: ${(value || []).join(', ')}`).join('\n')}</pre>,
+            },
+            {
+              title: `响应体${result.truncated ? '（已截断）' : ''}`,
+              content: <pre className="debug-pre">{result.body_preview}</pre>,
+            },
+            ...(curl ? [{ title: 'curl', content: <pre className="debug-pre">{curl}</pre> }] : []),
+          ]}
+        />
       )}
     </div>
   )

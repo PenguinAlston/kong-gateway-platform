@@ -121,8 +121,15 @@ export default function PluginsPage() {
 
   return (
     <div>
-      <PageHeader title="插件" description="把认证、限流和转换插件挂到服务或路由。保存后立即同步到 Kong。" />
+      <PageHeader title="插件中心" description="用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。当前后端只允许把插件挂到服务或路由，不支持 Global 或 Consumer。保存后立即同步到 Kong。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message="插件中心负责发现与跨服务运维"
+        description="日常认证、限流和转换请在对应服务详情的插件页签编辑。MCP Gateway Server 的认证和每分钟限流保存在该 Server 上，请到 MCP 详情的策略页签修改。本阶段没有 Effective Policies 汇总视图。"
+      />
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索插件、服务或路由" />
@@ -140,7 +147,7 @@ export default function PluginsPage() {
               onReset={() => setQuery('')}
               onCreate={canWrite ? openCreate : undefined}
               createLabel="启用插件"
-              description={debouncedQuery ? undefined : '还没有插件'}
+              description={debouncedQuery ? undefined : '还没有插件。日常策略请到服务详情添加；这里用于跨服务发现和高级管理。'}
             />
           ),
         }}

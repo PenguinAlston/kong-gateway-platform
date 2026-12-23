@@ -255,10 +255,11 @@ type MCPTool struct {
 }
 
 type MCPTestRequest struct {
-	Method    string          `json:"method"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
-	APIKey    string          `json:"api_key"`
+	Method      string          `json:"method"`
+	Name        string          `json:"name"`
+	Arguments   json.RawMessage `json:"arguments"`
+	APIKey      string          `json:"api_key"`
+	Environment string          `json:"environment"`
 }
 
 type MCPTestResult struct {

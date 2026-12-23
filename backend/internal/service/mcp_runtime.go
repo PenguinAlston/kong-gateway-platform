@@ -128,6 +128,15 @@ func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, re
 	if server.Mode != mcpModeRestAdapter {
 		return nil, fmt.Errorf("%w: online test is only available for rest_adapter servers", ErrInvalid)
 	}
+	if strings.TrimSpace(req.Environment) != "" {
+		env, err := NormalizeEnv(req.Environment)
+		if err != nil {
+			return nil, err
+		}
+		if server.Env != env {
+			return nil, fmt.Errorf("%w: server environment does not match the current environment", ErrForbidden)
+		}
+	}
 	method := strings.TrimSpace(req.Method)
 	if method == "" {
 		method = "tools/list"

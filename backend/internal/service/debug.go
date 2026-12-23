@@ -18,12 +18,13 @@ const debugBodyLimit = 64 * 1024
 const debugPreviewLimit = 4096
 
 type DebugRequest struct {
-	Method  string            `json:"method"`
-	Path    string            `json:"path"`
-	Query   string            `json:"query"`
-	Headers map[string]string `json:"headers"`
-	APIKey  string            `json:"api_key"`
-	Body    string            `json:"body"`
+	Method      string            `json:"method"`
+	Path        string            `json:"path"`
+	Query       string            `json:"query"`
+	Headers     map[string]string `json:"headers"`
+	APIKey      string            `json:"api_key"`
+	Body        string            `json:"body"`
+	Environment string            `json:"environment"`
 }
 
 type MatchedRoute struct {
@@ -78,6 +79,10 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	if tenantID == "" {
 		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
 	}
+	env, err := NormalizeEnv(req.Environment)
+	if err != nil {
+		return nil, err
+	}
 	method := strings.ToUpper(strings.TrimSpace(req.Method))
 	if method == "" {
 		method = http.MethodGet
@@ -97,12 +102,12 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	if err := validateProxyURL(ctx, target, defaultLookup); err != nil {
 		return nil, err
 	}
-	matched, err := s.match(ctx, tenantID, method, target.Path)
+	matched, err := s.match(ctx, tenantID, env, method, target.Path)
 	if err != nil {
 		return nil, err
 	}
 	if matched == nil {
-		return nil, fmt.Errorf("%w: path does not match a route in this tenant", ErrForbidden)
+		return nil, fmt.Errorf("%w: path does not match a route in this tenant and environment", ErrForbidden)
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, method, target.String(), strings.NewReader(req.Body))
 	if err != nil {
@@ -147,11 +152,11 @@ func (s *DebugService) Send(ctx context.Context, tenantID string, req DebugReque
 	}, nil
 }
 
-func (s *DebugService) match(ctx context.Context, tenantID, method, path string) (*MatchedRoute, error) {
+func (s *DebugService) match(ctx context.Context, tenantID, env, method, path string) (*MatchedRoute, error) {
 	if s.routes == nil {
 		return nil, nil
 	}
-	routes, err := s.routes.List(ctx, tenantID, "")
+	routes, err := s.routes.List(ctx, tenantID, env)
 	if err != nil {
 		return nil, err
 	}

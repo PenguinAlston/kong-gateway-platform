@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Alert, Button, Form, Input, Select, Space, Tabs, Typography, message } from 'antd'
+import { Alert, Button, Form, Input, Select, Space, Tabs, Tag, Typography, message } from 'antd'
 import { errorMessage, mcp } from '../api/client'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { capabilityStatusLabel, modeCapabilities, parseJSONField } from '../utils/mcp'
+import DebugResultCard from './DebugResultCard'
+import DebugScopeBar, { useDebugScope } from './DebugScopeBar'
 
-const { Text } = Typography
+const { Paragraph } = Typography
 
 export default function McpDebugPanel({ server, capabilities }) {
   const [tools, setTools] = useState([])
@@ -13,6 +15,7 @@ export default function McpDebugPanel({ server, capabilities }) {
   const [running, setRunning] = useState(false)
   const [form] = Form.useForm()
   const caps = modeCapabilities(capabilities, server?.mode)
+  const { environment, blockReason, canSend } = useDebugScope(server?.tenant_id, server?.env)
 
   useConsoleLoad(() => {
     if (!server) return
@@ -22,9 +25,10 @@ export default function McpDebugPanel({ server, capabilities }) {
   }, [server?.id])
 
   const runList = async () => {
+    if (!canSend || running) return
     setRunning(true)
     try {
-      const data = await mcp.test(server.id, { method: 'tools/list' })
+      const data = await mcp.test(server.id, { method: 'tools/list', environment })
       setListed(data)
       message.success(`tools/list 完成，耗时 ${data.latency_ms} ms`)
     } catch (err) {
@@ -35,6 +39,7 @@ export default function McpDebugPanel({ server, capabilities }) {
   }
 
   const runCall = async (values) => {
+    if (!canSend || running) return
     let args = {}
     try {
       args = parseJSONField(values.arguments, {})
@@ -44,7 +49,13 @@ export default function McpDebugPanel({ server, capabilities }) {
     }
     setRunning(true)
     try {
-      const data = await mcp.test(server.id, { method: 'tools/call', name: values.name, arguments: args, api_key: values.api_key })
+      const data = await mcp.test(server.id, {
+        method: 'tools/call',
+        name: values.name,
+        arguments: args,
+        api_key: values.api_key,
+        environment,
+      })
       setResult(data)
       message.success(`tools/call 完成，耗时 ${data.latency_ms} ms`)
     } catch (err) {
@@ -56,6 +67,7 @@ export default function McpDebugPanel({ server, capabilities }) {
 
   return (
     <div>
+      <DebugScopeBar resourceTenant={server?.tenant_id} resourceEnv={server?.env} kind="mcp" />
       {caps && (
         <Alert
           type="info"
@@ -72,12 +84,19 @@ export default function McpDebugPanel({ server, capabilities }) {
             label: 'tools/list',
             children: (
               <Space direction="vertical" style={{ width: '100%' }}>
-                <Button type="primary" loading={running} onClick={runList}>运行 tools/list</Button>
+                <Button type="primary" loading={running} disabled={!canSend} onClick={runList}>运行 tools/list</Button>
                 {listed && (
-                  <>
-                    <Text type="secondary">耗时 {listed.latency_ms} ms</Text>
-                    <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(listed.result, null, 2)}</pre>
-                  </>
+                  <DebugResultCard
+                    title="tools/list 结果"
+                    items={[
+                      { label: '方法', value: <Tag>tools/list</Tag> },
+                      { label: '耗时', value: <span className="tabular-nums">{listed.latency_ms} ms</span> },
+                    ]}
+                    sections={[{
+                      title: '响应体',
+                      content: <pre className="debug-pre">{JSON.stringify(listed.result, null, 2)}</pre>,
+                    }]}
+                  />
                 )}
               </Space>
             ),
@@ -86,7 +105,7 @@ export default function McpDebugPanel({ server, capabilities }) {
             key: 'call',
             label: 'tools/call',
             children: (
-              <Form form={form} layout="vertical" onFinish={runCall} initialValues={{ arguments: '{\n  \n}' }}>
+              <Form form={form} layout="vertical" onFinish={runCall} initialValues={{ arguments: '{\n  \n}' }} disabled={!canSend}>
                 <Form.Item name="name" label="Tool" rules={[{ required: true, message: '请选择 Tool' }]}>
                   <Select options={tools.filter((item) => item.enabled).map((item) => ({ value: item.name, label: item.name }))} />
                 </Form.Item>
@@ -107,18 +126,26 @@ export default function McpDebugPanel({ server, capabilities }) {
                 >
                   <Input.TextArea rows={6} />
                 </Form.Item>
-                <Button type="primary" htmlType="submit" loading={running}>执行 tools/call</Button>
+                <Button type="primary" htmlType="submit" loading={running} disabled={!canSend || running}>执行 tools/call</Button>
                 {result && (
-                  <div style={{ marginTop: 16 }}>
-                    <Text type="secondary">耗时 {result.latency_ms} ms</Text>
-                    <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.result, null, 2)}</pre>
-                  </div>
+                  <DebugResultCard
+                    title="tools/call 结果"
+                    items={[
+                      { label: '方法', value: <Tag>tools/call</Tag> },
+                      { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
+                    ]}
+                    sections={[{
+                      title: '响应体',
+                      content: <pre className="debug-pre">{JSON.stringify(result.result, null, 2)}</pre>,
+                    }]}
+                  />
                 )}
               </Form>
             ),
           },
         ]}
       />
+      {blockReason ? <Paragraph type="secondary" style={{ marginTop: 12 }}>{blockReason}</Paragraph> : null}
     </div>
   )
 }

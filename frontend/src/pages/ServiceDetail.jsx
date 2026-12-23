@@ -243,7 +243,7 @@ export default function ServiceDetailPage() {
         <>
           <PageHeader
             title={service?.name || '服务详情'}
-            description="在此工作区管理该 API 的路由、插件、限流，并做在线测试。保存后立即同步到 Kong。跨服务操作仍可使用全部路由和插件列表。"
+            description="在此工作区管理该 API 的路由、插件、限流，并做在线测试。日常策略在此编辑。保存后立即同步到 Kong。跨服务发现与高级管理仍可使用插件列表。"
           />
           <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
             <Descriptions.Item label="环境">{service?.environment || '-'}</Descriptions.Item>
@@ -366,7 +366,7 @@ export default function ServiceDetailPage() {
                       ]}
                     />
                     <div style={{ marginTop: 12 }}>
-                      <Link to="/plugins">打开插件列表（跨服务运维）</Link>
+                      <Link to="/plugins">打开插件中心（发现与跨服务运维）</Link>
                     </div>
                   </>
                 ),
@@ -393,7 +393,7 @@ export default function ServiceDetailPage() {
               {
                 key: 'test',
                 label: '在线测试',
-                children: <DebugPanel defaultPath={firstPath} />,
+                children: <DebugPanel defaultPath={firstPath} resourceTenant={service?.tenant_id} resourceEnv={service?.environment} />,
               },
             ]}
           />
