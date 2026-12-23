@@ -55,6 +55,7 @@ type Config struct {
 	PlatformInternalURL string
 	MCPRuntimeSecret    string
 	KongProxyPublicURL  string
+	MCPSSEEnabled       bool
 }
 
 const DefaultMCPRuntimeSecret = "dev-mcp-runtime-secret"
@@ -85,6 +86,7 @@ func Load() (*Config, error) {
 		PlatformInternalURL: viper.GetString("PLATFORM_INTERNAL_URL"),
 		MCPRuntimeSecret:    viper.GetString("MCP_RUNTIME_SECRET"),
 		KongProxyPublicURL:  viper.GetString("KONG_PROXY_PUBLIC_URL"),
+		MCPSSEEnabled:       viper.GetBool("MCP_SSE_ENABLED"),
 		KongAdminAuth: kong.Auth{
 			Token:        viper.GetString("KONG_ADMIN_TOKEN"),
 			Username:     viper.GetString("KONG_ADMIN_USERNAME"),

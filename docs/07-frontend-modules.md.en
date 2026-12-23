@@ -174,7 +174,7 @@ Protocol details follow `docs/12-mcp-gateway.md` and the server-side `GET /api/v
 
 Lists Gateway Servers in the current environment: name, mode, transport, gateway URL, auth, rate limit, status. The name links to detail. Writers can edit or delete. Create goes to `/mcp/new`.
 
-`rest_adapter` offers Streamable HTTP only. If historical data is still `sse`, the list shows “SSE (runtime not enabled)”. `proxy` may keep SSE as a client hint, with copy that it depends on the upstream and is not probed.
+`rest_adapter` transport options come from the capability matrix. When `MCP_SSE_ENABLED` is off, the console offers Streamable HTTP only. If historical data is still `sse`, the list shows “SSE (runtime not enabled)”. When the switch is on, SSE can be selected. `proxy` may keep SSE as a client hint, with copy that it depends on the upstream and is not probed.
 
 ### 6.2 MCP onboarding `/mcp/new`
 
@@ -192,7 +192,7 @@ Tabs:
 - Online debug: only when `tools.supported=true`. Covers `tools/list` and `tools/call`. Send is blocked without a tenant, or when the Server environment does not match the top bar
 - Client config: pick an MCP Consumer and copy a Cursor / BISHENG / Claude Desktop snippet
 
-`rest_adapter` Streamable HTTP uses POST JSON-RPC. The built-in runtime returns 405 for `GET /mcp/runtime/:server_id`; SSE is not enabled. Optional SSE / full Streamable HTTP remains unfinished.
+`rest_adapter` Streamable HTTP uses POST JSON-RPC. `MCP_SSE_ENABLED` defaults to off, and the built-in runtime then returns 405 for `GET /mcp/runtime/:server_id`. When enabled, GET opens an SSE stream, DELETE ends the session, and the console offers SSE from the capability matrix.
 
 ### 6.4 MCP Consumer `/mcp/consumers`
 

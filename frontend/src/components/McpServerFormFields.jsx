@@ -4,6 +4,7 @@ import {
   AUTH_OPTIONS,
   MODE_OPTIONS,
   allowedTransportOptions,
+  restAdapterRuntimeHelp,
   transportHelp,
 } from '../utils/mcp'
 
@@ -14,6 +15,8 @@ export default function McpServerFormFields({ capabilities, editing }) {
   const mode = Form.useWatch('mode', form)
   const transport = Form.useWatch('transport', form)
   const transportOptions = allowedTransportOptions(capabilities, mode || 'proxy')
+  const restAdapterHelp = restAdapterRuntimeHelp(capabilities)
+  const sseAllowed = transportOptions.some((item) => item.value === 'sse')
 
   return (
     <>
@@ -45,8 +48,8 @@ export default function McpServerFormFields({ capabilities, editing }) {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="REST 转 MCP 仅支持 Streamable HTTP 的 POST JSON-RPC"
-          description="内置运行时的 GET 返回 405，SSE 未启用。Resources 与 Prompts 由能力矩阵决定是否展示。"
+          message={restAdapterHelp.alert}
+          description={restAdapterHelp.detail}
         />
       )}
       {mode !== 'rest_adapter' && (
@@ -58,7 +61,7 @@ export default function McpServerFormFields({ capabilities, editing }) {
           description="Kong 会把 GET、POST、DELETE 转发到上游。平台不实现 SSE，也不探测上游是否支持 Streamable HTTP 或 SSE。选择 SSE 只保存客户端提示。"
         />
       )}
-      {transport === 'sse' && mode === 'rest_adapter' && (
+      {transport === 'sse' && mode === 'rest_adapter' && !sseAllowed && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="当前运行时不能保存 rest_adapter + SSE" />
       )}
       {mode !== 'rest_adapter' && (

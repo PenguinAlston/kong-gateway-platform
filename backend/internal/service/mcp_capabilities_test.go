@@ -9,7 +9,12 @@ import (
 )
 
 func TestMCPCapabilitiesRestAdapterAndProxy(t *testing.T) {
+	SetMCPSSEEnabled(false)
+	t.Cleanup(func() { SetMCPSSEEnabled(false) })
 	matrix := MCPCapabilities()
+	if matrix.SSEEnabled {
+		t.Fatal("default matrix should report sse_enabled=false")
+	}
 	rest, ok := matrix.Modes[mcpModeRestAdapter]
 	if !ok {
 		t.Fatal("missing rest_adapter capabilities")
@@ -104,5 +109,64 @@ func TestCreateMCPServerAllowsSupportedTransports(t *testing.T) {
 	update.Transport = "sse"
 	if err := mcp.UpdateServer(context.Background(), &update, "t1"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("update rest_adapter sse err = %v", err)
+	}
+}
+
+func TestMCPCapabilitiesWhenSSEEnabled(t *testing.T) {
+	SetMCPSSEEnabled(true)
+	t.Cleanup(func() { SetMCPSSEEnabled(false) })
+	matrix := MCPCapabilities()
+	if !matrix.SSEEnabled {
+		t.Fatal("expected sse_enabled")
+	}
+	rest := matrix.Modes[mcpModeRestAdapter]
+	if !rest.SSE.Supported || rest.SSE.Status != mcpCapabilitySupported {
+		t.Fatalf("rest_adapter sse = %+v", rest.SSE)
+	}
+	if len(rest.AllowedTransports) != 2 {
+		t.Fatalf("rest_adapter allowed transports = %v", rest.AllowedTransports)
+	}
+	if err := ValidateMCPTransport(mcpModeRestAdapter, mcpTransportSSE); err != nil {
+		t.Fatalf("enabled rest_adapter sse: %v", err)
+	}
+}
+
+func TestCreateMCPServerAllowsRestAdapterSSEWhenEnabled(t *testing.T) {
+	SetMCPSSEEnabled(true)
+	t.Cleanup(func() { SetMCPSSEEnabled(false) })
+	store := &memMCP{}
+	mcp := newTestMCP(t, store, &memDB{}, newFakeKong())
+	server := &model.MCPServer{TenantID: "t1", Name: "Orders", Slug: "orders", Mode: "rest_adapter", Transport: "sse"}
+	if err := mcp.CreateServer(context.Background(), server); err != nil {
+		t.Fatalf("create rest_adapter sse: %v", err)
+	}
+	if server.Transport != mcpTransportSSE {
+		t.Fatalf("transport = %s", server.Transport)
+	}
+}
+
+func TestMCPKongRouteAllowsGETPOSTDELETE(t *testing.T) {
+	store := &memMCP{}
+	fake := newFakeKong()
+	mcp := newTestMCP(t, store, &memDB{}, fake)
+	server := &model.MCPServer{TenantID: "t1", Name: "Orders", Slug: "orders", Mode: "rest_adapter"}
+	if err := mcp.CreateServer(context.Background(), server); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if server.KongRouteID == "" {
+		t.Fatal("missing kong route")
+	}
+	route, ok := fake.routes[server.KongRouteID]
+	if !ok {
+		t.Fatal("kong route not stored")
+	}
+	got := map[string]bool{}
+	for _, method := range route.Methods {
+		got[method] = true
+	}
+	for _, method := range []string{"GET", "POST", "DELETE"} {
+		if !got[method] {
+			t.Fatalf("route methods = %v", route.Methods)
+		}
 	}
 }

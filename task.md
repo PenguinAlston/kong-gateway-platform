@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-10 and PR3-12 through PR3-18 are implemented on the stacked product-review branches. PRD-02 and PRD-03 documentation alignment is done on the stacked docs branch. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-18 are implemented on the stacked product-review branches, including optional SSE behind `MCP_SSE_ENABLED`. PRD-02 and PRD-03 documentation alignment is done on the stacked docs branch. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -519,11 +519,12 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: aggregation model + runtime
   Done: `mcp_server_upstreams` binds extra Upstreams with a namespace. After a second source is attached, rest_adapter tool names are prefixed and collisions are rejected. Aggregated proxy servers run on the platform runtime, which prefixes `tools/list` and routes `tools/call` to the source Upstream. Client credentials are not forwarded. Auth boundary is documented in `docs/12-mcp-gateway.md`.
 
-- [ ] **PR3-11** P2 — Optional SSE / full Streamable HTTP  
+- [x] **PR3-11** P2 — Optional SSE / full Streamable HTTP  
   Outcome: if product still wants SSE, implement GET stream and DELETE session on the runtime and Kong route, then enable the UI option.  
   Acceptance: capability matrix true; GET no longer 405 when enabled; auth still required via Kong; tests cover enable/disable.  
   Depends on: PR1-01, PR1-02  
   PR slice: runtime SSE (only if product rejects “disable SSE”)
+  Done: `MCP_SSE_ENABLED` defaults to false. Disabled keeps rest_adapter GET at 405, DELETE at 405, SSE unsupported, and `transport=sse` rejected. Enabled opens `GET /mcp/runtime/:server_id` as `text/event-stream`, issues `Mcp-Session-Id` on initialize, and accepts DELETE to end the session. Kong still authenticates the caller and injects `X-MCP-Runtime-Secret`. The capability matrix and console transport options follow the switch. Sessions stay in process memory.
 
 - [x] **PR3-12** P1 — MCP analytics  
   Outcome: dashboard/workbench shows MCP request counts separately from REST routes.  
@@ -584,12 +585,12 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
 - [x] **PRD-02** P2 — Align `docs/07` / `docs/07.en` with the actual JSX console (not the unused TypeScript/Zustand sketch) and add an MCP chapter  
   Depends on: PR1-01  
   PR slice: docs only  
-  Done: `docs/07` and `docs/07.en` now describe the JSX + Vite + Ant Design console, `ConsoleContext`, `src/api/client.js`, the seven sidebar domains, and the pages that actually exist, including API catalog, portal, release center, and Kong Upstream/Target on service detail. The unused TypeScript / Zustand / ECharts / ProTable sketch is gone. A new MCP chapter covers `/mcp`, `/mcp/new`, `/mcp/:id`, `/mcp/consumers`, the capability matrix, rest_adapter POST JSON-RPC with GET 405, and Consumers / Tool grants.
+  Done: `docs/07` and `docs/07.en` now describe the JSX + Vite + Ant Design console, `ConsoleContext`, `src/api/client.js`, the seven sidebar domains, and the pages that actually exist, including API catalog, portal, release center, and Kong Upstream/Target on service detail. The unused TypeScript / Zustand / ECharts / ProTable sketch is gone. A new MCP chapter covers `/mcp`, `/mcp/new`, `/mcp/:id`, `/mcp/consumers`, the capability matrix, rest_adapter POST JSON-RPC, optional SSE behind `MCP_SSE_ENABLED`, and Consumers / Tool grants.
 
 - [x] **PRD-03** P2 — Refresh stale checkboxes in `docs/09-roadmap.md` against `task.md`  
   Depends on: none  
   PR slice: docs only  
-  Done: `docs/09-roadmap.md` and `docs/09-roadmap.md.en` checkboxes now match `task.md` and the stacked product-review work. Delivered MVP, versioning, quotas, audit, environments, portal, MCP, usage export, and request-id correlation are checked. SSO, Prometheus/Grafana, circuit breakers, tenant suspend/delete, generated SDKs, multi-cluster, Helm, HA docs, PR3-11, and PR2-14 stay open.
+  Done: `docs/09-roadmap.md` and `docs/09-roadmap.md.en` checkboxes now match `task.md` and the stacked product-review work. Delivered MVP, versioning, quotas, audit, environments, portal, MCP, usage export, and request-id correlation are checked. SSO, Prometheus/Grafana, circuit breakers, tenant suspend/delete, generated SDKs, multi-cluster, Helm, HA docs, and PR2-14 stay open. PR3-11 is optional and defaults off.
 
 ### Recommended implementation order
 

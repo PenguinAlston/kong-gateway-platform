@@ -20,15 +20,23 @@ The built-in runtime maps REST routes to MCP tools.
 
 | Capability | Current state |
 |------------|---------------|
-| Streamable HTTP | POST JSON-RPC is supported. `GET /mcp/runtime/:server_id` returns **405** with `Allow: POST` and `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` |
-| SSE | **Unsupported**. `transport=sse` cannot be saved |
+| Streamable HTTP | POST JSON-RPC is supported by default. When `MCP_SSE_ENABLED=false`, `GET /mcp/runtime/:server_id` returns **405** with `Allow: POST`. When enabled, GET opens an SSE stream |
+| SSE | **Unsupported** by default; `transport=sse` cannot be saved. When `MCP_SSE_ENABLED=true`, the matrix marks SSE supported and the transport may be saved |
 | JSON-RPC POST | Supported. Kong injects `X-MCP-Runtime-Secret` and forwards to the runtime |
-| initialize | Supported; capabilities advertise `tools`, `resources`, and `prompts` |
+| initialize | Supported; capabilities advertise `tools`, `resources`, and `prompts`. When SSE is enabled the response includes `Mcp-Session-Id` |
 | tools | `tools/list` and `tools/call` are supported |
 | resources / prompts | `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, and `prompts/get` are supported |
-| DELETE session teardown | `DELETE /mcp/runtime/:server_id` is not registered |
+| DELETE session teardown | Returns 405 by default. When SSE is enabled, `DELETE /mcp/runtime/:server_id` ends the session |
 
-The Kong route still allows `GET` / `POST` / `DELETE`, but GET is rejected by the built-in runtime. Clients should send Streamable HTTP JSON-RPC with POST.
+`MCP_SSE_ENABLED` defaults to `false`, so the capability matrix, save validation, and console options match the runtime. While disabled, rest_adapter GET still returns 405 with `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST`. When enabled:
+
+- The Kong route continues to allow `GET` / `POST` / `DELETE`.
+- GET and DELETE require the Kong-injected `X-MCP-Runtime-Secret`, the same as POST. Direct backend access is rejected.
+- GET returns `text/event-stream` and sends heartbeats. `transport=sse` also emits an `endpoint` event whose address is the server gateway path.
+- Sessions live in process memory and expire after 30 minutes idle. Replicas do not share sessions.
+- An aggregated `proxy` Gateway Server uses the platform runtime, so GET/DELETE work there when SSE is enabled. The platform does not multiplex upstream SSE onto that stream.
+
+Clients may still use Streamable HTTP POST JSON-RPC only.
 
 ## 3. proxy
 
@@ -45,7 +53,7 @@ Proxy mode points the Kong service at the upstream MCP URL. The platform runtime
 
 The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detail workspace read `/mcp/capabilities`:
 
-- `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
+- `rest_adapter` transport options come from the capability matrix. When SSE is off, the console offers Streamable HTTP only and states POST JSON-RPC plus GET 405. When SSE is on, the SSE option appears and the copy describes the GET stream and DELETE session.
 - `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
 - Create is a stepped flow: mode → connection → auth/limit → save. `proxy` requires an upstream URL; `rest_adapter` skips an external URL. `dev` saves still live-sync to Kong; `prod` saves write desired state only and need Deploy before Kong is updated. The wizard then opens `/mcp/:id` on client config.
 - The list links to detail. Detail shows both the MCP Gateway Server (path, auth, limit, protocol) and the MCP Upstream (connection URL). Tools and online debug appear only when the capability matrix reports `tools.supported=true`. Resources and Prompts appear only when `resources.supported=true` and `prompts.supported=true`.
