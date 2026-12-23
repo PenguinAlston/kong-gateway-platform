@@ -61,6 +61,8 @@ export default function ConfigVersionsPage() {
   const [importPlan, setImportPlan] = useState(null)
   const [publishDiff, setPublishDiff] = useState(null)
   const [publishCheck, setPublishCheck] = useState(null)
+  const [deployDiff, setDeployDiff] = useState(null)
+  const [deployCheck, setDeployCheck] = useState(null)
   const [validateResult, setValidateResult] = useState(null)
   const [revisionDiff, setRevisionDiff] = useState(null)
   const [rollback, setRollback] = useState(null)
@@ -71,7 +73,7 @@ export default function ConfigVersionsPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const [syncForm] = Form.useForm()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -140,6 +142,44 @@ export default function ConfigVersionsPage() {
       message.error(errorMessage(err, 'Diff 失败'))
     } finally {
       setPreviewing('')
+    }
+  }
+
+  const onPreviewDeploy = async () => {
+    setPreviewing('deploy')
+    try {
+      const [check, diff] = await Promise.all([
+        configVersions.validate({ environment }),
+        configVersions.diff({ environment }),
+      ])
+      setDeployCheck(check)
+      setDeployDiff(diff)
+    } catch (err) {
+      message.error(errorMessage(err, 'Deploy 预览失败'))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
+  const onDeploy = async () => {
+    setBusy(true)
+    try {
+      const result = await configVersions.deploy({ environment, summary: 'console deploy' })
+      if (result?.validate && result.validate.valid === false) {
+        setDeployCheck(result.validate)
+        message.error('校验未通过，未执行 Deploy')
+        return
+      }
+      message.success('已 Deploy 到 Kong')
+      setDeployDiff(null)
+      setDeployCheck(null)
+      load()
+    } catch (err) {
+      const payload = err?.response?.data
+      if (payload?.validate) setDeployCheck(payload.validate)
+      message.error(errorMessage(err, 'Deploy 失败'))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -262,11 +302,12 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description="快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚，不会再次向 Kong 发布一套新配置。保存快照只创建修订，不会记为 Deployment。回滚会创建 Deployment 并记录状态、日志和失败原因。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。" />
+      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，并记录修订与 Deployment。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，成功后记录修订与 Deployment。保存快照只记录当前期望配置，不会推 Kong。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Space id="deck" style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
-        {canWrite && <Button type="primary" loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
+        {canWrite && <Button type="primary" loading={previewing === 'deploy'} onClick={onPreviewDeploy}>Deploy</Button>}
+        {canWrite && <Button loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
         <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
         <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
         {canWrite && <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button>}
@@ -294,7 +335,7 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
-      <PageHeader title="Deployment 任务" description="回滚会生成带状态、日志和失败原因的任务。保存版本快照目前只创建修订。" />
+      <PageHeader title="Deployment 任务" description="Deploy 和回滚会生成带状态、日志和失败原因的任务。保存版本快照只创建修订。" />
       <Table
         rowKey="id"
         loading={loading}
@@ -402,6 +443,25 @@ export default function ConfigVersionsPage() {
         <DiffView diff={publishDiff} />
       </Modal>
       <Modal
+        title={`Deploy ${environment} 期望配置`}
+        open={Boolean(deployDiff)}
+        onCancel={() => { setDeployDiff(null); setDeployCheck(null) }}
+        onOk={onDeploy}
+        confirmLoading={busy}
+        width={860}
+        okText="确认 Deploy"
+        okButtonProps={{ disabled: deployCheck ? !deployCheck.valid : false, danger: environment === 'prod' }}
+      >
+        <Alert
+          type={environment === 'prod' ? 'warning' : 'info'}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={environment === 'prod' ? 'Deploy 会把当前期望配置推到生产 Kong，并记录修订与 Deployment。' : 'Deploy 会校验当前配置并推送到 Kong，同时记录修订与 Deployment。'}
+        />
+        <ValidateErrors result={deployCheck} />
+        <DiffView diff={deployDiff} />
+      </Modal>
+      <Modal
         title={validateResult?.version_id ? '修订校验' : `校验 ${environment} 当前配置`}
         open={Boolean(validateResult)}
         onCancel={() => setValidateResult(null)}
@@ -445,7 +505,7 @@ export default function ConfigVersionsPage() {
         okButtonProps={{ danger: syncBody?.to === 'prod' }}
       >
         {syncBody?.to === 'prod' ? (
-          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="目标环境是 prod，同步会立即作用到生产 Kong。" />
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="目标环境是 prod，同步只写入期望配置，需要再执行 Deploy 才会作用到生产 Kong。" />
         ) : null}
         <DiffView diff={syncDiff} />
       </Modal>

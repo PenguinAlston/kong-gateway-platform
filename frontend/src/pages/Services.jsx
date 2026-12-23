@@ -16,6 +16,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { deleteHint, saveHint } from '../utils/lifecycle'
 
 export default function ServicesPage() {
   const [list, setList] = useState([])
@@ -29,7 +30,7 @@ export default function ServicesPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const location = useLocation()
   const isApiList = location.pathname === '/apis' || location.pathname.startsWith('/apis/')
   const debouncedQuery = useDebouncedValue(query)
@@ -113,8 +114,8 @@ export default function ServicesPage() {
       <PageHeader
         title={isApiList ? 'API 列表' : '服务'}
         description={isApiList
-          ? '当前用服务与路由映射表示 API。先创建 API，配置对外路径，再测试调用。Catalog 将在后续提供。保存后会立即同步到 Kong。'
-          : '高级入口：管理 Kong Service。日常接入请从 API 列表或接入向导开始。保存后会立即同步到 Kong。'}
+          ? `当前用服务与路由映射表示 API。先创建 API，配置对外路径，再测试调用。Catalog 将在后续提供。${saveHint(environment, liveSync)}`
+          : `高级入口：管理 Kong Service。日常接入请从 API 列表或接入向导开始。${saveHint(environment, liveSync)}`}
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
@@ -192,7 +193,7 @@ export default function ServicesPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `将级联删除 ${pending.impact?.route_count || 0} 条路由和 ${pending.impact?.plugin_count || 0} 个插件。此操作会立即作用到 Kong。` : ''}
+        description={pending ? `将级联删除 ${pending.impact?.route_count || 0} 条路由和 ${pending.impact?.plugin_count || 0} 个插件。${deleteHint(liveSync, '此操作会立即作用到 Kong。', '此操作只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

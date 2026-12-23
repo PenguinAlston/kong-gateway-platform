@@ -145,6 +145,9 @@ func (s *GatewayService) ensureRoutePlugin(ctx context.Context, rt *model.Route,
 		if err := s.plugins.Update(ctx, &existing[i]); err != nil {
 			return err
 		}
+		if !LiveSync(existing[i].Environment) {
+			return nil
+		}
 		return s.pushPlugin(ctx, &existing[i])
 	}
 	return s.CreatePlugin(ctx, &model.Plugin{

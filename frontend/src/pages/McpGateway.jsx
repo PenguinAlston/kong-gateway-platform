@@ -22,6 +22,7 @@ import {
   modeLabel,
   transportLabel,
 } from '../utils/mcp'
+import { deleteHint } from '../utils/lifecycle'
 
 export default function McpGatewayPage() {
   const [list, setList] = useState([])
@@ -36,7 +37,7 @@ export default function McpGatewayPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const navigate = useNavigate()
   const debouncedQuery = useDebouncedValue(query)
 
@@ -227,7 +228,7 @@ export default function McpGatewayPage() {
         environment={pending?.env}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。此操作会立即作用到 Kong。` : ''}
+        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。${deleteHint(liveSync, '此操作会立即作用到 Kong。', '此操作只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

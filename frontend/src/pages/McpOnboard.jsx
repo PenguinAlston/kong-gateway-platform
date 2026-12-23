@@ -15,12 +15,13 @@ import {
   runtimeSupportsTools,
   transportHelp,
 } from '../utils/mcp'
+import { saveHint } from '../utils/lifecycle'
 
 const { Paragraph, Text } = Typography
 
 export default function McpOnboardPage() {
   const navigate = useNavigate()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const [form] = Form.useForm()
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -96,7 +97,7 @@ export default function McpOnboardPage() {
       </div>
       <PageHeader
         title="MCP 接入向导"
-        description="按模式、连接、认证与限流创建 Gateway Server。保存后立即同步到 Kong，并打开详情页的客户端配置。REST 转 MCP 随后可在详情中添加 Tools 并调试。"
+        description={`按模式、连接、认证与限流创建 Gateway Server。${saveHint(environment, liveSync)}保存后打开详情页的客户端配置。REST 转 MCP 随后可在详情中添加 Tools 并调试。`}
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {!canWrite && <Alert type="warning" showIcon message="当前账号不能创建资源。请使用租户管理员，或先在顶栏选择租户。" />}

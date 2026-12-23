@@ -319,12 +319,13 @@ func (m *memMCP) GetToolByName(ctx context.Context, serverID, name string) (*mod
 }
 
 type fakeKong struct {
-	mu       sync.Mutex
-	fail     bool
-	services map[string]kong.Service
-	routes   map[string]kong.Route
-	plugins  map[string]kong.Plugin
-	seq      int
+	mu         sync.Mutex
+	fail       bool
+	failWrites int
+	services   map[string]kong.Service
+	routes     map[string]kong.Route
+	plugins    map[string]kong.Plugin
+	seq        int
 }
 
 func newFakeKong() *fakeKong {
@@ -354,7 +355,10 @@ func (f *fakeKong) handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if f.fail && r.Method != http.MethodGet {
+		if (f.fail || f.failWrites > 0) && r.Method != http.MethodGet {
+			if f.failWrites > 0 {
+				f.failWrites--
+			}
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"down"}`)
 			return

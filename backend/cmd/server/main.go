@@ -107,6 +107,7 @@ func main() {
 	mcpService.SetTenantReader(tenantRepo)
 	gatewayService.SetMCP(mcpService)
 	configService.SetDeployments(deploymentRepo)
+	mcpService.SetDeployedCatalog(configService)
 	mcpRuntime, err := service.NewMCPRuntime(mcpService, cfg.KongProxyURL)
 	if err != nil {
 		log.Fatal("failed to configure mcp runtime: ", err)
@@ -212,6 +213,7 @@ func main() {
 			mutate.DELETE("/plugins/:id", handler.DeletePlugin(gatewayService))
 			mutate.POST("/config/publish", handler.PublishConfig(configService))
 			mutate.POST("/config/rollback", handler.RollbackConfig(configService))
+			mutate.POST("/config/deploy", handler.DeployConfig(configService))
 			mutate.POST("/credentials", handler.CreateCredential(credentialService))
 			mutate.POST("/credentials/:id/rotate", handler.RotateCredential(credentialService))
 			mutate.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))

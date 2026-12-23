@@ -67,6 +67,7 @@ type MCPService struct {
 	platformURL    *url.URL
 	publicProxyURL string
 	runtimeSecret  string
+	deployed       DeployedCatalog
 }
 
 func NewMCPService(store MCPStore, services ServiceStore, routes RouteStore, kongClient KongGateway, platformInternalURL, publicProxyURL, runtimeSecret string) (*MCPService, error) {
@@ -86,6 +87,10 @@ func NewMCPService(store MCPStore, services ServiceStore, routes RouteStore, kon
 
 func (s *MCPService) SetTenantReader(tenants TenantReader) { s.tenants = tenants }
 func (s *MCPService) SetAuditor(auditor Auditor)           { s.auditor = auditor }
+
+func (s *MCPService) SetDeployedCatalog(catalog DeployedCatalog) {
+	s.deployed = catalog
+}
 
 func (s *MCPService) RuntimeSecret() string { return s.runtimeSecret }
 
@@ -182,14 +187,18 @@ func (s *MCPService) CreateServer(ctx context.Context, server *model.MCPServer) 
 	if err := s.store.CreateServer(ctx, server); err != nil {
 		return rolledBack(err, s.store.DeleteUpstream(ctx, upstream.ID))
 	}
-	if err := s.pushServer(ctx, server); err != nil {
-		_ = s.cleanupKong(ctx, server)
-		delServer := s.store.DeleteServer(ctx, server.ID)
-		delUpstream := s.store.DeleteUpstream(ctx, upstream.ID)
-		if delServer != nil {
-			return rolledBack(err, delServer)
+	if LiveSync(server.Env) {
+		if err := s.pushServer(ctx, server); err != nil {
+			if cleanupErr := s.cleanupKong(ctx, server); cleanupErr != nil {
+				err = fmt.Errorf("%w; kong cleanup: %v", err, cleanupErr)
+			}
+			delServer := s.store.DeleteServer(ctx, server.ID)
+			delUpstream := s.store.DeleteUpstream(ctx, upstream.ID)
+			if delServer != nil {
+				return rolledBack(err, delServer)
+			}
+			return rolledBack(err, delUpstream)
 		}
-		return rolledBack(err, delUpstream)
 	}
 	if err := s.decorateServer(ctx, server); err != nil {
 		return err
@@ -226,13 +235,15 @@ func (s *MCPService) UpdateServer(ctx context.Context, incoming *model.MCPServer
 	if err := s.store.UpdateServer(ctx, next); err != nil {
 		return rolledBack(err, s.store.UpdateUpstream(ctx, prevUpstream))
 	}
-	if err := s.pushServer(ctx, next); err != nil {
-		restoreUpstream := s.store.UpdateUpstream(ctx, prevUpstream)
-		restoreServer := s.store.UpdateServer(ctx, prev)
-		if restoreUpstream != nil {
-			return rolledBack(err, restoreUpstream)
+	if LiveSync(next.Env) {
+		if err := s.pushServer(ctx, next); err != nil {
+			restoreUpstream := s.store.UpdateUpstream(ctx, prevUpstream)
+			restoreServer := s.store.UpdateServer(ctx, prev)
+			if restoreUpstream != nil {
+				return rolledBack(err, restoreUpstream)
+			}
+			return rolledBack(err, restoreServer)
 		}
-		return rolledBack(err, restoreServer)
 	}
 	if err := s.decorateServer(ctx, next); err != nil {
 		return err
@@ -249,31 +260,40 @@ func (s *MCPService) DeleteServer(ctx context.Context, id, callerTenant string) 
 	if err := authorize(prev.TenantID, callerTenant); err != nil {
 		return err
 	}
-	previousStatus := prev.Status
-	if prev.Status != statusKongDeleted {
-		if prev.Status != statusDeleting {
+	if LiveSync(prev.Env) {
+		previousStatus := prev.Status
+		if prev.Status != statusKongDeleted {
+			if prev.Status != statusDeleting {
+				marked := *prev
+				marked.Status = statusDeleting
+				if err := s.store.UpdateServer(ctx, &marked); err != nil {
+					return err
+				}
+			}
+			if err := s.deleteServerFromKong(ctx, prev); err != nil {
+				restored := *prev
+				restored.Status = previousStatus
+				return rolledBack(err, s.store.UpdateServer(ctx, &restored))
+			}
 			marked := *prev
-			marked.Status = statusDeleting
+			marked.Status = statusKongDeleted
 			if err := s.store.UpdateServer(ctx, &marked); err != nil {
-				return err
+				return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 			}
 		}
-		if err := s.deleteServerFromKong(ctx, prev); err != nil {
-			restored := *prev
-			restored.Status = previousStatus
-			return rolledBack(err, s.store.UpdateServer(ctx, &restored))
-		}
-		marked := *prev
-		marked.Status = statusKongDeleted
-		if err := s.store.UpdateServer(ctx, &marked); err != nil {
+		if err := s.store.DeleteServer(ctx, id); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
-	}
-	if err := s.store.DeleteServer(ctx, id); err != nil {
-		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
-	}
-	if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
-		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+		if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
+			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+		}
+	} else {
+		if err := s.store.DeleteServer(ctx, id); err != nil {
+			return err
+		}
+		if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
+			return err
+		}
 	}
 	return recordChange(ctx, s.auditor, "mcp_server.delete", "mcp_server", prev.ID, prev.TenantID, prev, nil)
 }
@@ -1154,6 +1174,75 @@ func (s *MCPService) Reconcile(ctx context.Context, snap model.Snapshot) error {
 		}
 	}
 	return nil
+}
+
+// RestoreKongIDs copies last-success Kong identifiers back onto desired MCP rows.
+func (s *MCPService) RestoreKongIDs(ctx context.Context, previous, desired model.Snapshot) error {
+	prev := map[string]model.MCPServer{}
+	for _, server := range previous.MCPServers {
+		prev[server.ID] = server
+	}
+	for _, server := range desired.MCPServers {
+		current, err := s.store.GetServer(ctx, server.ID)
+		if err != nil {
+			continue
+		}
+		want := model.MCPServer{}
+		if item, ok := prev[server.ID]; ok {
+			want = item
+		}
+		if current.KongServiceID == want.KongServiceID && current.KongRouteID == want.KongRouteID &&
+			current.KongAuthPluginID == want.KongAuthPluginID && current.KongRatePluginID == want.KongRatePluginID &&
+			current.KongTransformPluginID == want.KongTransformPluginID {
+			continue
+		}
+		current.KongServiceID = want.KongServiceID
+		current.KongRouteID = want.KongRouteID
+		current.KongAuthPluginID = want.KongAuthPluginID
+		current.KongRatePluginID = want.KongRatePluginID
+		current.KongTransformPluginID = want.KongTransformPluginID
+		if err := s.store.UpdateServer(ctx, current); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *MCPService) runtimeTools(ctx context.Context, server *model.MCPServer) ([]model.MCPTool, error) {
+	if LiveSync(server.Env) || s.deployed == nil {
+		return s.store.ListEnabledTools(ctx, server.ID)
+	}
+	snap, ok, err := s.deployed.LatestSucceededSnapshot(ctx, server.TenantID, server.Env)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || snap == nil {
+		return []model.MCPTool{}, nil
+	}
+	out := make([]model.MCPTool, 0)
+	for _, tool := range snap.MCPTools {
+		if tool.ServerID == server.ID && tool.Enabled {
+			out = append(out, tool)
+		}
+	}
+	return out, nil
+}
+
+func (s *MCPService) runtimeToolByName(ctx context.Context, server *model.MCPServer, name string) (*model.MCPTool, error) {
+	if LiveSync(server.Env) || s.deployed == nil {
+		return s.store.GetToolByName(ctx, server.ID, name)
+	}
+	tools, err := s.runtimeTools(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tools {
+		if tools[i].Name == name {
+			copy := tools[i]
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
 }
 
 // DeleteExtras removes Kong objects for MCP servers that are not in the desired snapshot.

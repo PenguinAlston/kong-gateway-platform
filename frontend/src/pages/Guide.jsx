@@ -5,6 +5,7 @@ import { credentials, errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import PageHeader from '../components/PageHeader'
 import CopyButton from '../components/CopyButton'
+import { saveHint } from '../utils/lifecycle'
 
 const { Paragraph, Text } = Typography
 
@@ -34,7 +35,7 @@ export default function GuidePage() {
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
 
   const next = async () => {
     try {
@@ -92,7 +93,7 @@ export default function GuidePage() {
     <div>
       <PageHeader
         title="API 接入向导"
-        description="按业务任务接入一个 API：先确定名称、后端、对外路径和认证，创建后再测试。底层会创建对应的 Service 与 Route 映射。保存后会立即写入 Kong。"
+        description={`按业务任务接入一个 API：先确定名称、后端、对外路径和认证，创建后再测试。底层会创建对应的 Service 与 Route 映射。${saveHint(environment, liveSync)}`}
       />
       {!canWrite && <Alert type="warning" showIcon message="当前账号不能创建资源。请使用租户管理员，或先在顶栏选择租户。" />}
       <Steps

@@ -1,0 +1,302 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+)
+
+// DeployedCatalog looks up the last successfully deployed revision snapshot.
+type DeployedCatalog interface {
+	LatestSucceededSnapshot(ctx context.Context, tenantID, env string) (*model.Snapshot, bool, error)
+}
+
+// Deploy validates desired state, pushes it through the existing Kong adapter,
+// records a revision, and stores the attempt as a Deployment.
+func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summary string) (model.DeployResult, error) {
+	if tenantID == "" {
+		return model.DeployResult{}, fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+	}
+	env, err := NormalizeEnv(env)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	desired, err := s.gateway.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	checked := ValidateSnapshot(desired)
+	checked.Environment = env
+	if !checked.Valid {
+		return model.DeployResult{Validate: checked}, fmt.Errorf("%w: deploy validation failed", ErrInvalid)
+	}
+	if strings.TrimSpace(summary) == "" {
+		summary = "deploy desired state"
+	}
+
+	previous, err := s.deployBaseline(ctx, tenantID, env)
+	if err != nil {
+		return model.DeployResult{Validate: checked}, err
+	}
+	job, err := s.beginDeployment(ctx, tenantID, env, userID, model.DeploymentActionPublish, "")
+	if err != nil {
+		return model.DeployResult{Validate: checked}, err
+	}
+	s.appendDeploymentLog(ctx, job, "validated desired state")
+	s.appendDeploymentLog(ctx, job, "pushing desired state to kong")
+
+	if err := s.gateway.Reconcile(ctx, desired); err != nil {
+		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
+	}
+	if previous != nil {
+		if err := s.gateway.DeleteExtras(ctx, *previous, desired); err != nil {
+			return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
+		}
+	}
+	recorded, err := s.gateway.Snapshot(ctx, tenantID, env)
+	if err != nil {
+		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
+	}
+	version, err := s.recordRevision(ctx, tenantID, env, userID, summary, recorded)
+	if err != nil {
+		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
+	}
+	if err := s.finishDeployment(ctx, job, version.ID, nil); err != nil {
+		return model.DeployResult{Deployment: job, Revision: version, Validate: checked}, err
+	}
+	s.appendDeploymentLog(ctx, job, "recorded revision "+version.ID)
+	return model.DeployResult{Deployment: job, Revision: version, Validate: checked}, nil
+}
+
+func (s *ConfigService) failDeploy(ctx context.Context, job *model.Deployment, tenantID string, previous *model.Snapshot, desired model.Snapshot, checked model.ValidateResult, cause error) (model.DeployResult, error) {
+	if current, snapErr := s.gateway.Snapshot(ctx, tenantID, desired.Environment); snapErr != nil {
+		cause = fmt.Errorf("%w; refresh desired state: %v", cause, snapErr)
+	} else {
+		desired = current
+	}
+	if previous != nil {
+		if rbErr := s.gateway.Reconcile(ctx, *previous); rbErr != nil {
+			cause = fmt.Errorf("%w; kong restore failed: %v", cause, rbErr)
+		} else if rbErr := s.gateway.DeleteExtras(ctx, desired, *previous); rbErr != nil {
+			cause = fmt.Errorf("%w; kong cleanup failed: %v", cause, rbErr)
+		} else if rbErr := s.gateway.RestoreKongIDs(ctx, *previous, desired); rbErr != nil {
+			cause = fmt.Errorf("%w; kong id restore failed: %v", cause, rbErr)
+		} else {
+			cause = fmt.Errorf("%w; kong restored to last success", cause)
+		}
+	} else {
+		empty := model.Snapshot{Environment: desired.Environment}
+		if rbErr := s.gateway.DeleteExtras(ctx, desired, empty); rbErr != nil {
+			cause = fmt.Errorf("%w; kong cleanup failed: %v", cause, rbErr)
+		} else if rbErr := s.gateway.RestoreKongIDs(ctx, empty, desired); rbErr != nil {
+			cause = fmt.Errorf("%w; kong id restore failed: %v", cause, rbErr)
+		}
+	}
+	if finishErr := s.finishDeployment(ctx, job, "", cause); finishErr != nil {
+		return model.DeployResult{Deployment: job, Validate: checked}, fmt.Errorf("%w; mark deployment failed: %v", cause, finishErr)
+	}
+	return model.DeployResult{Deployment: job, Validate: checked}, cause
+}
+
+func (s *ConfigService) deployBaseline(ctx context.Context, tenantID, env string) (*model.Snapshot, error) {
+	snap, ok, err := s.LatestSucceededSnapshot(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return snap, nil
+	}
+	published, err := s.latestPublished(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	if published != nil && snapshotHasKongIDs(*published) {
+		return published, nil
+	}
+	return nil, nil
+}
+
+// LatestSucceededSnapshot returns the revision captured by the last successful Deployment.
+func (s *ConfigService) LatestSucceededSnapshot(ctx context.Context, tenantID, env string) (*model.Snapshot, bool, error) {
+	if s.deployments == nil {
+		return nil, false, nil
+	}
+	list, err := s.deployments.List(ctx, tenantID, env)
+	if err != nil {
+		return nil, false, err
+	}
+	var best *model.Deployment
+	for i := range list {
+		item := list[i]
+		if item.Status != model.DeploymentStatusSucceeded || strings.TrimSpace(item.RevisionID) == "" {
+			continue
+		}
+		if best == nil || item.CreatedAt.After(best.CreatedAt) {
+			copy := item
+			best = &copy
+		}
+	}
+	if best == nil {
+		return nil, false, nil
+	}
+	version, err := s.configs.Get(ctx, best.RevisionID)
+	if err != nil {
+		return nil, false, err
+	}
+	var snap model.Snapshot
+	if err := json.Unmarshal([]byte(version.ConfigSnapshot), &snap); err != nil {
+		return nil, false, fmt.Errorf("%w: stored snapshot: %v", ErrInvalid, err)
+	}
+	snap = normalizeSnapshot(snap, *version)
+	return &snap, true, nil
+}
+
+func (s *ConfigService) recordRevision(ctx context.Context, tenantID, env, userID, summary string, snap model.Snapshot) (*model.ConfigVersion, error) {
+	number, err := s.configs.NextVersion(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	clusterID, err := s.configs.DefaultClusterID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(clusterID) == "" {
+		return nil, fmt.Errorf("%w: cluster_id is required", ErrInvalid)
+	}
+	snap.ClusterID = clusterID
+	if len(snap.ResourceKinds) == 0 {
+		if s.gateway.ManagesMCP() {
+			snap.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+		} else {
+			snap.ResourceKinds = append([]string(nil), model.LegacySnapshotResourceKinds...)
+		}
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return nil, err
+	}
+	version := &model.ConfigVersion{
+		TenantID:       tenantID,
+		ClusterID:      clusterID,
+		Environment:    env,
+		VersionNumber:  number,
+		Status:         "publishing",
+		ConfigSnapshot: string(raw),
+		ResourceKinds:  append([]string(nil), snap.ResourceKinds...),
+		ChangeSummary:  summary,
+		CreatedBy:      userID,
+	}
+	if err := s.configs.Create(ctx, version); err != nil {
+		return nil, err
+	}
+	publishedAt := time.Now().UTC()
+	if err := s.configs.UpdateStatus(ctx, version.ID, "published", &publishedAt); err != nil {
+		return nil, err
+	}
+	version.Status = "published"
+	version.PublishedAt = &publishedAt
+	if err := recordChange(ctx, s.auditor, "config.deploy", "config_version", version.ID, tenantID, nil, version); err != nil {
+		return nil, err
+	}
+	return version, nil
+}
+
+// RestoreKongIDs writes Kong identifiers from the last successful snapshot back
+// onto desired-state rows after a failed Deploy restored Kong.
+func (s *GatewayService) RestoreKongIDs(ctx context.Context, previous, desired model.Snapshot) error {
+	prevServices := map[string]model.Service{}
+	for _, svc := range previous.Services {
+		prevServices[svc.ID] = svc
+	}
+	for _, svc := range desired.Services {
+		current, err := s.services.GetByID(ctx, svc.ID)
+		if err != nil {
+			continue
+		}
+		want := ""
+		if prev, ok := prevServices[svc.ID]; ok {
+			want = prev.KongID
+		}
+		if current.KongID == want {
+			continue
+		}
+		current.KongID = want
+		if err := s.services.Update(ctx, current); err != nil {
+			return err
+		}
+	}
+	prevRoutes := map[string]model.Route{}
+	for _, rt := range previous.Routes {
+		prevRoutes[rt.ID] = rt
+	}
+	for _, rt := range desired.Routes {
+		current, err := s.routes.GetByID(ctx, rt.ID)
+		if err != nil {
+			continue
+		}
+		want := ""
+		if prev, ok := prevRoutes[rt.ID]; ok {
+			want = prev.KongID
+		}
+		if current.KongID == want {
+			continue
+		}
+		current.KongID = want
+		if err := s.routes.Update(ctx, current); err != nil {
+			return err
+		}
+	}
+	prevPlugins := map[string]model.Plugin{}
+	for _, plugin := range previous.Plugins {
+		prevPlugins[plugin.ID] = plugin
+	}
+	for _, plugin := range desired.Plugins {
+		current, err := s.plugins.GetByID(ctx, plugin.ID)
+		if err != nil {
+			continue
+		}
+		want := ""
+		if prev, ok := prevPlugins[plugin.ID]; ok {
+			want = prev.KongID
+		}
+		if current.KongID == want {
+			continue
+		}
+		current.KongID = want
+		if err := s.plugins.Update(ctx, current); err != nil {
+			return err
+		}
+	}
+	if s.mcp == nil {
+		return nil
+	}
+	return s.mcp.RestoreKongIDs(ctx, previous, desired)
+}
+
+func snapshotHasKongIDs(snap model.Snapshot) bool {
+	for _, svc := range snap.Services {
+		if svc.KongID != "" {
+			return true
+		}
+	}
+	for _, rt := range snap.Routes {
+		if rt.KongID != "" {
+			return true
+		}
+	}
+	for _, plugin := range snap.Plugins {
+		if plugin.KongID != "" {
+			return true
+		}
+	}
+	for _, server := range snap.MCPServers {
+		if server.KongServiceID != "" || server.KongRouteID != "" {
+			return true
+		}
+	}
+	return false
+}

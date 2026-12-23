@@ -113,6 +113,7 @@ export const configVersions = {
   validate: (data) => client.post('/config/validate', data).then((r) => r.data),
   diff: (data) => client.post('/config/diff', data).then((r) => r.data),
   rollback: (versionID) => client.post('/config/rollback', { version_id: versionID }).then((r) => r.data),
+  deploy: (data) => client.post('/config/deploy', data).then((r) => r.data),
   previewRollback: (versionID) => client.post('/config/rollback/preview', { version_id: versionID }).then((r) => r.data),
   exportYaml: (environment) => client.get('/config/export', { params: { environment } }).then((r) => r.data),
   importYaml: (data, dryRun = false) => client.post('/config/import', data, { params: dryRun ? { dry_run: true } : {} }).then((r) => r.data),
