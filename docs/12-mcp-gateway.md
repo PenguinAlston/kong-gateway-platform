@@ -47,11 +47,14 @@ Kong 路由仍允许 `GET` / `POST` / `DELETE`，但 GET 到达内置运行时�
 
 ## 4. 控制台
 
-MCP 网关列表与 `/mcp/:id` 详情页读取 `/mcp/capabilities`：
+MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/capabilities`：
 
 - `rest_adapter` 只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405。
 - `proxy` 可保留 SSE 选项，但文案写明取决于上游、平台未探测。
+- 新建走分步向导：模式 → 连接 → 认证/限流 → 保存。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。保存仍立即同步到 Kong，随后打开 `/mcp/:id` 的客户端配置。
 - 列表链接到详情。详情包含概览、上游、策略、客户端配置；仅当能力矩阵 `tools.supported=true` 时展示 Tools 与在线调试。
+- MCP 在线调试留在详情页，与 API 调试共用租户/环境上下文和结果布局。未选择租户，或 Server 环境与顶栏环境不一致时不能发送。
 - 在线调试仍只覆盖平台运行时已实现的 `tools/list` 与 `tools/call`。
+- 认证和每分钟限流在详情页策略页签编辑；插件中心只做发现与高级管理。
 
 租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。

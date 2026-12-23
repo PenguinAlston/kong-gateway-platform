@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Button, Form, Modal, Space, Table, Tag, message } from 'antd'
 import { EditOutlined, PlusOutlined, ProfileOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
@@ -37,6 +37,7 @@ export default function McpGatewayPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite } = useConsole()
+  const navigate = useNavigate()
   const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
@@ -76,18 +77,7 @@ export default function McpGatewayPage() {
   }
 
   const openCreate = () => {
-    setEditing(null)
-    form.resetFields()
-    form.setFieldsValue({
-      mode: 'proxy',
-      transport: 'streamable_http',
-      auth_type: 'key-auth',
-      env: environment,
-      read_timeout_ms: 300000,
-      write_timeout_ms: 300000,
-      connect_timeout_ms: 10000,
-    })
-    setOpen(true)
+    navigate('/mcp/new')
   }
 
   const openEdit = (row) => {
@@ -103,7 +93,7 @@ export default function McpGatewayPage() {
   }
 
   const onSave = async (values) => {
-    if (saving) return
+    if (saving || !editing) return
     setSaving(true)
     try {
       const body = {
@@ -111,9 +101,8 @@ export default function McpGatewayPage() {
         environment: values.env || environment,
         rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
       }
-      if (editing) await mcp.update(editing.id, body)
-      else await mcp.create(body)
-      message.success(editing ? '已更新，并同步到 Kong' : '已创建，并同步到 Kong')
+      await mcp.update(editing.id, body)
+      message.success('已更新，并同步到 Kong')
       setOpen(false)
       setEditing(null)
       form.resetFields()
@@ -143,7 +132,7 @@ export default function McpGatewayPage() {
     <div>
       <PageHeader
         title="MCP 网关"
-        description="将外部 MCP Server 或平台 REST API 注册为带认证和限流的 Kong 入口。打开详情页可管理上游、Tools、策略、调试和客户端配置。"
+        description="将外部 MCP Server 或平台 REST API 注册为带认证和限流的 Kong 入口。新建走接入向导：模式 → 连接 → 认证/限流，保存后打开详情页的客户端配置。"
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
@@ -167,7 +156,7 @@ export default function McpGatewayPage() {
               onReset={() => setQuery('')}
               onCreate={canWrite ? openCreate : undefined}
               createLabel="新建 MCP Server"
-              description={debouncedQuery ? undefined : '还没有 MCP Server。创建后即可打开详情页配置认证、限流，并通过网关接入客户端。'}
+              description={debouncedQuery ? undefined : '还没有 MCP Server。请从接入向导选择模式、连接和认证，保存后打开详情页复制客户端配置。'}
             />
           ),
         }}
@@ -218,7 +207,7 @@ export default function McpGatewayPage() {
       />
 
       <Modal
-        title={editing ? '编辑 MCP Server' : '新建 MCP Server'}
+        title="编辑 MCP Server"
         open={open}
         onCancel={closeModal}
         onOk={() => form.submit()}

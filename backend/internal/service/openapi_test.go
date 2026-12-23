@@ -472,7 +472,7 @@ func TestDebugMatchPrefersRegexRouteLikeKong(t *testing.T) {
 		{method: "GET", path: "/orders", want: ""},
 	}
 	for _, tc := range cases {
-		matched, err := debug.match(context.Background(), "t1", tc.method, tc.path)
+		matched, err := debug.match(context.Background(), "t1", "dev", tc.method, tc.path)
 		if err != nil {
 			t.Fatal(err)
 		}

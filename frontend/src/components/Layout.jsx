@@ -47,9 +47,10 @@ const paletteItems = [
   { path: '/routes', label: '全部路由（高级）', hint: 'API 管理 · Kong Route' },
   { path: '/debug', label: '在线调试（高级）', hint: 'API 管理 · 独立调试入口' },
   { path: '/mcp', label: 'MCP 网关', hint: 'MCP 管理' },
+  { path: '/mcp/new', label: 'MCP 接入向导', hint: 'MCP 管理 · 模式、连接、认证与客户端配置' },
   { path: '/credentials', label: '凭证管理', hint: '流量治理' },
   { path: '/quotas', label: '配额与限流', hint: '流量治理' },
-  { path: '/plugins', label: '插件', hint: '流量治理' },
+  { path: '/plugins', label: '插件中心', hint: '流量治理 · 发现与高级管理' },
   { path: '/versions', label: '配置版本与回滚', hint: '发布中心' },
   { path: '/versions#sync', label: '环境同步', hint: '发布中心' },
   { path: '/versions#deck', label: 'decK 导入导出', hint: '发布中心' },
@@ -82,7 +83,10 @@ function menuFor(role) {
       key: 'mcp',
       icon: <ToolOutlined />,
       label: 'MCP 管理',
-      children: [{ key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' }],
+      children: [
+        { key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' },
+        { key: '/mcp/new', icon: <RocketOutlined />, label: 'MCP 接入向导' },
+      ],
     },
     {
       key: 'traffic',
@@ -91,7 +95,7 @@ function menuFor(role) {
       children: [
         { key: '/credentials', icon: <KeyOutlined />, label: '凭证管理' },
         { key: '/quotas', icon: <ThunderboltOutlined />, label: '配额与限流' },
-        { key: '/plugins', icon: <AppstoreOutlined />, label: '插件' },
+        { key: '/plugins', icon: <AppstoreOutlined />, label: '插件中心' },
       ],
     },
     {
@@ -129,6 +133,7 @@ function menuFor(role) {
 function selectedMenuKey(pathname, hash) {
   if (pathname === '/apis' || pathname.startsWith('/apis/')) return '/apis'
   if (pathname.startsWith('/services')) return '/services'
+  if (pathname === '/mcp/new') return '/mcp/new'
   if (pathname.startsWith('/mcp')) return '/mcp'
   if (pathname === '/versions' && hash) return `/versions${hash}`
   return pathname

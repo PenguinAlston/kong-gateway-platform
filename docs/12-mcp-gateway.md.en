@@ -42,11 +42,14 @@ Proxy mode points the Kong service at the upstream MCP URL. The platform runtime
 
 ## 4. Console
 
-The MCP gateway list and the `/mcp/:id` detail workspace read `/mcp/capabilities`:
+The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detail workspace read `/mcp/capabilities`:
 
 - `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
 - `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
+- Create is a stepped flow: mode → connection → auth/limit → save. `proxy` requires an upstream URL; `rest_adapter` skips an external URL. Save still live-syncs to Kong, then opens `/mcp/:id` on client config.
 - The list links to detail. Detail holds overview, upstream, policy, and client config. Tools and online debug appear only when the capability matrix reports `tools.supported=true`.
+- MCP debug stays on the detail page and shares tenant/environment context plus the common result layout with API debug. Sending is blocked when no tenant is selected or the server environment does not match the console environment.
 - Online debug still covers only platform-runtime `tools/list` and `tools/call`.
+- Auth and per-minute rate limit are edited on the detail policy tab. The plugin center is for discovery and advanced management.
 
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.

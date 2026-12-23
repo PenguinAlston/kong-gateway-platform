@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR1-01 through PR1-06 and PR1-12 (protocol honesty, navigation shell, API onboarding, workbench entry points, service detail workspace, MCP detail workspace) are implemented on top of the planning and MCP capability branches. Next product slices are PR1-07 (MCP onboarding), PR1-10 (unified debug), and PR1-11 (plugin center vs resource policy). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR1-01 through PR1-07 and PR1-10 through PR1-12 are implemented on the stacked product-review branches. Next product slices are PR1-09 (split MCP Upstream) and PR1-08 (proxy connection test). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -302,11 +302,12 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   PR slice: MCP detail route + page  
   Done: `/mcp/:id` is the Gateway Server workspace. The list links to detail. Tools and debug live on detail and show only when `GET /api/v1/mcp/capabilities` reports `tools.supported`. Tenant isolation and writer RBAC are unchanged.
 
-- [ ] **PR1-07** P0 — MCP onboarding flow  
+- [x] **PR1-07** P0 — MCP onboarding flow  
   Outcome: creating an MCP server follows mode → connection → auth/limit → tools (rest_adapter) → debug → client config.  
   Acceptance: create is a stepped flow or equivalent wizard; proxy requires upstream URL; rest_adapter skips external URL; after save the user lands on detail with client config; save still live-syncs until Phase 2.  
   Depends on: PR1-06, PR1-02  
-  PR slice: MCP create wizard
+  PR slice: MCP create wizard  
+  Done: `/mcp/new` walks mode → connection → auth/limit, reads transports from `GET /api/v1/mcp/capabilities`, requires an upstream URL for proxy, skips it for rest_adapter, live-syncs on save, and lands on `/mcp/:id?tab=client`. rest_adapter can continue to Tools and debug from detail.
 
 - [ ] **PR1-08** P1 — MCP connection test for proxy mode  
   Outcome: operators can test upstream reachability before trusting a proxy server.  
@@ -320,17 +321,19 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   Depends on: PR1-06  
   PR slice: migration + model/repo/service + detail fields
 
-- [ ] **PR1-10** P1 — Unify debug entry and context  
+- [x] **PR1-10** P1 — Unify debug entry and context  
   Outcome: API debug and MCP debug share tenant/env context and a common result layout.  
   Acceptance: service detail and `/debug` use the same panel; MCP debug stays on MCP detail; unmatched tenant/env cannot send; copy explains the Kong proxy pin.  
   Depends on: PR1-05, PR1-06  
-  PR slice: debug panel reuse + MCP debug placement
+  PR slice: debug panel reuse + MCP debug placement  
+  Done: `/debug` and service detail share `DebugPanel` with tenant/env context and a common result card. MCP debug stays on `/mcp/:id`. Send is blocked without a tenant, without write access, or when resource tenant/env does not match. Copy states that API debug is pinned to the Kong proxy. Debug matching is scoped to the request environment.
 
-- [ ] **PR1-11** P1 — Plugin center vs resource policy  
+- [x] **PR1-11** P1 — Plugin center vs resource policy  
   Outcome: plugin list is discovery / advanced management; resource pages own day-to-day policy edits.  
   Acceptance: plugin page explains scope (service/route only, matching current backend); MCP detail can edit auth and rate limit already stored on the server; no Effective Policies engine yet.  
   Depends on: PR1-05, PR1-06  
-  PR slice: Plugins page copy + MCP policy section
+  PR slice: Plugins page copy + MCP policy section  
+  Done: `/plugins` is labeled 插件中心 and explains service/route scope plus day-to-day edits on service and MCP detail. MCP detail still edits stored auth and rate limit. No Effective Policies engine.
 
 - [x] **PR1-12** P1 — Workbench entry points  
   Outcome: dashboard tells the user how to onboard an API or MCP server and shows current env live-sync status.  

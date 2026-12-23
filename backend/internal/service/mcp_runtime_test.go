@@ -216,6 +216,9 @@ func TestMCPTestRequiresWriterTenant(t *testing.T) {
 	if _, err := runtime.Test(context.Background(), server.ID, "t2", model.MCPTestRequest{Method: "tools/list"}, MCPCallCredentials{}); err == nil {
 		t.Fatal("expected cross-tenant test to fail")
 	}
+	if _, err := runtime.Test(context.Background(), server.ID, "t1", model.MCPTestRequest{Method: "tools/list", Environment: "prod"}, MCPCallCredentials{}); err == nil {
+		t.Fatal("expected unmatched environment test to fail")
+	}
 	raw, _ := json.Marshal(map[string]any{"ok": true})
 	if len(raw) == 0 {
 		t.Fatal("marshal")
