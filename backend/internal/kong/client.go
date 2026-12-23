@@ -174,6 +174,12 @@ type JWTCredential struct {
 	Algorithm string `json:"algorithm,omitempty"`
 }
 
+// ACLGroup is a Kong OSS consumer ACL membership.
+type ACLGroup struct {
+	ID    string `json:"id,omitempty"`
+	Group string `json:"group,omitempty"`
+}
+
 type Status struct {
 	Database struct {
 		Reachable bool `json:"reachable"`
@@ -375,6 +381,24 @@ func (c *Client) CreateJWT(ctx context.Context, consumer string, cred JWTCredent
 
 func (c *Client) DeleteJWT(ctx context.Context, consumer, id string) error {
 	path := "/consumers/" + url.PathEscape(consumer) + "/jwt/" + url.PathEscape(id)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func (c *Client) ListConsumerACLs(ctx context.Context, consumer string) ([]ACLGroup, error) {
+	return listAll[ACLGroup](c, ctx, "/consumers/"+url.PathEscape(consumer)+"/acls")
+}
+
+func (c *Client) CreateConsumerACL(ctx context.Context, consumer, group string) (*ACLGroup, error) {
+	var out ACLGroup
+	path := "/consumers/" + url.PathEscape(consumer) + "/acls"
+	if err := c.do(ctx, http.MethodPost, path, ACLGroup{Group: group}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DeleteConsumerACL(ctx context.Context, consumer, idOrGroup string) error {
+	path := "/consumers/" + url.PathEscape(consumer) + "/acls/" + url.PathEscape(idOrGroup)
 	return c.do(ctx, http.MethodDelete, path, nil, nil)
 }
 

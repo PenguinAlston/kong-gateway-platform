@@ -219,6 +219,26 @@ func TestClientListServicesFollowsPagination(t *testing.T) {
 	}
 }
 
+func TestClientCreateConsumerACL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/consumers/consumer-1/acls" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"acl-1","group":"t1--acl--mobile"}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL)
+	created, err := client.CreateConsumerACL(context.Background(), "consumer-1", "t1--acl--mobile")
+	if err != nil {
+		t.Fatalf("create acl: %v", err)
+	}
+	if created.ID != "acl-1" || created.Group != "t1--acl--mobile" {
+		t.Fatalf("acl = %+v", created)
+	}
+}
+
 func TestClientDeleteTreatsNotFoundAsSuccess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

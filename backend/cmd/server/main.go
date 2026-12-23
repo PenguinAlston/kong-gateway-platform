@@ -69,6 +69,8 @@ func main() {
 	releaseRepo := repository.NewReleaseRepo(db)
 	catalog := repository.NewCatalog(db)
 	apiCatalogRepo := repository.NewAPICatalogRepo(db)
+	appRepo := repository.NewAppRepo(db)
+	subscriptionRepo := repository.NewSubscriptionRepo(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
 	authService.SetRevoker(tokenRevocation)
@@ -78,7 +80,9 @@ func main() {
 	tenantService := service.NewTenantService(tenantRepo)
 	gatewayService := service.NewGatewayService(serviceRepo, routeRepo, pluginRepo, catalog, kongClient)
 	configService := service.NewConfigService(gatewayService, configRepo)
+	appService := service.NewAppService(appRepo, credentialRepo, kongClient)
 	credentialService := service.NewCredentialService(credentialRepo, kongClient, gatewayService, cfg.APIKeyHashSecret)
+	credentialService.SetApps(appService)
 	gatewayService.SetCredentialLookup(credentialService)
 	auditRepo := repository.NewAuditRepo(db)
 	auditService := service.NewAuditService(auditRepo)
@@ -86,6 +90,7 @@ func main() {
 	gatewayService.SetTenantReader(tenantRepo)
 	gatewayService.SetUsageIngest(cfg.UsageIngestURL, cfg.UsageIngestToken)
 	credentialService.SetAuditor(auditService)
+	appService.SetAuditor(auditService)
 	configService.SetAuditor(auditService)
 	clusterService.SetAuditor(auditService)
 	usageRepo := repository.NewUsageRepo(db)
@@ -119,6 +124,9 @@ func main() {
 	apiCatalogService.SetAuditor(auditService)
 	apiCatalogService.SetRelease(configRepo, deploymentRepo)
 	apiCatalogService.SetUsage(usageRepo)
+	subscriptionService := service.NewSubscriptionService(subscriptionRepo, appRepo, appService, apiCatalogRepo, routeRepo, kongClient, gatewayService)
+	subscriptionService.SetAuditor(auditService)
+	apiCatalogService.SetACLSync(subscriptionService)
 
 	r := gin.Default()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -185,6 +193,13 @@ func main() {
 			protected.GET("/release-approvals", handler.ListReleaseApprovals(configService))
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
+			protected.GET("/apps", handler.ListApps(appService))
+			protected.GET("/apps/:id", handler.GetApp(appService))
+			protected.GET("/apps/:id/subscriptions", handler.ListAppSubscriptions(subscriptionService))
+			protected.GET("/subscriptions", handler.ListSubscriptions(subscriptionService))
+			protected.GET("/subscriptions/enforcement", handler.GetSubscriptionEnforcement(subscriptionService))
+			protected.GET("/subscriptions/:id", handler.GetSubscription(subscriptionService))
+			protected.GET("/apis/:id/subscriptions", handler.ListAPISubscriptions(subscriptionService))
 
 			protected.GET("/mcp/capabilities", handler.GetMCPCapabilities())
 			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
@@ -253,6 +268,13 @@ func main() {
 			mutate.POST("/credentials", handler.CreateCredential(credentialService))
 			mutate.POST("/credentials/:id/rotate", handler.RotateCredential(credentialService))
 			mutate.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))
+			mutate.POST("/apps", handler.CreateApp(appService))
+			mutate.PUT("/apps/:id", handler.UpdateApp(appService))
+			mutate.DELETE("/apps/:id", handler.DeleteApp(appService))
+			mutate.POST("/subscriptions", handler.CreateSubscription(subscriptionService))
+			mutate.PUT("/subscriptions/:id", handler.UpdateSubscription(subscriptionService))
+			mutate.DELETE("/subscriptions/:id", handler.DeleteSubscription(subscriptionService))
+			mutate.POST("/apis/:id/subscriptions", handler.CreateAPISubscription(subscriptionService))
 		}
 	}
 

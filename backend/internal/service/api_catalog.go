@@ -62,6 +62,13 @@ type APICatalogService struct {
 	deployments DeploymentStore
 	usage       UsageBreakdownReader
 	auditor     Auditor
+	syncer      CatalogACLSync
+}
+
+// CatalogACLSync reapplies subscription ACL after API mappings change.
+type CatalogACLSync interface {
+	SyncCatalog(ctx context.Context, catalogID, tenantID string) error
+	SyncTenantEnv(ctx context.Context, tenantID, env string) error
 }
 
 func NewAPICatalogService(store APICatalogStore, services ServiceStore, routes RouteStore) *APICatalogService {
@@ -79,6 +86,17 @@ func (s *APICatalogService) SetRelease(configs ConfigStore, deployments Deployme
 
 func (s *APICatalogService) SetUsage(usage UsageBreakdownReader) {
 	s.usage = usage
+}
+
+func (s *APICatalogService) SetACLSync(syncer CatalogACLSync) {
+	s.syncer = syncer
+}
+
+func (s *APICatalogService) syncACL(ctx context.Context, catalogID, tenantID string) error {
+	if s.syncer == nil {
+		return nil
+	}
+	return s.syncer.SyncCatalog(ctx, catalogID, tenantID)
 }
 
 func (s *APICatalogService) List(ctx context.Context, tenantID, env string) ([]model.APICatalog, error) {
@@ -244,6 +262,11 @@ func (s *APICatalogService) Delete(ctx context.Context, id, callerTenant string)
 	}
 	if err := s.store.DeleteCatalog(ctx, id); err != nil {
 		return err
+	}
+	if s.syncer != nil {
+		if err := s.syncer.SyncTenantEnv(ctx, prev.TenantID, prev.Environment); err != nil {
+			return err
+		}
 	}
 	return recordChange(ctx, s.auditor, "api_catalog.delete", "api_catalog", prev.ID, prev.TenantID, prev, nil)
 }
@@ -425,6 +448,9 @@ func (s *APICatalogService) CreateMapping(ctx context.Context, catalogID, caller
 	if err := s.store.CreateMapping(ctx, &mapping); err != nil {
 		return nil, err
 	}
+	if err := s.syncACL(ctx, catalogID, item.TenantID); err != nil {
+		return nil, err
+	}
 	if err := recordChange(ctx, s.auditor, "api_mapping.create", "api_mapping", mapping.ID, mapping.TenantID, nil, mapping); err != nil {
 		return nil, err
 	}
@@ -453,6 +479,9 @@ func (s *APICatalogService) DeleteMapping(ctx context.Context, catalogID, mappin
 		return repository.ErrNotFound
 	}
 	if err := s.store.DeleteMapping(ctx, mappingID); err != nil {
+		return err
+	}
+	if err := s.syncACL(ctx, catalogID, item.TenantID); err != nil {
 		return err
 	}
 	return recordChange(ctx, s.auditor, "api_mapping.delete", "api_mapping", prev.ID, prev.TenantID, prev, nil)

@@ -88,6 +88,17 @@ func (m *memCredentials) list(tenantID string, allTenants bool) ([]model.Credent
 	}
 	return out, nil
 }
+func (m *memCredentials) CountActiveByApp(ctx context.Context, appID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, item := range m.items {
+		if item.AppID == appID && item.Status == "active" {
+			n++
+		}
+	}
+	return n, nil
+}
 func (m *memCredentials) ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

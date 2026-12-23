@@ -42,6 +42,7 @@ func CreateCredential(s *service.CredentialService) gin.HandlerFunc {
 		}
 		var req struct {
 			TenantID  string  `json:"tenant_id"`
+			AppID     string  `json:"app_id"`
 			Name      string  `json:"name"`
 			Type      string  `json:"type"`
 			ExpiresAt *string `json:"expires_at"`
@@ -64,7 +65,7 @@ func CreateCredential(s *service.CredentialService) gin.HandlerFunc {
 			}
 			exp = &parsed
 		}
-		issued, err := s.Create(requestContext(c), tenantID, req.Name, req.Type, userID, exp)
+		issued, err := s.CreateForApp(requestContext(c), tenantID, req.AppID, req.Name, req.Type, userID, exp)
 		if err != nil {
 			writeError(c, err)
 			return

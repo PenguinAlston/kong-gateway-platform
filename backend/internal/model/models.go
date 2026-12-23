@@ -427,6 +427,8 @@ type Deployment struct {
 type Credential struct {
 	ID               string     `json:"id"`
 	TenantID         string     `json:"tenant_id"`
+	AppID            string     `json:"app_id,omitempty"`
+	AppName          string     `json:"app_name,omitempty"`
 	Type             string     `json:"type"`
 	Name             string     `json:"name"`
 	KeyHash          string     `json:"-"`
@@ -441,6 +443,48 @@ type Credential struct {
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 	LastUsedAt       *time.Time `json:"last_used_at"`
+}
+
+// ConsumerApp is an application identity that owns credentials and Kong consumers.
+type ConsumerApp struct {
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenant_id"`
+	Name           string    `json:"name"`
+	Slug           string    `json:"slug"`
+	Description    string    `json:"description"`
+	Status         string    `json:"status"`
+	IsDefault      bool      `json:"is_default"`
+	KongConsumerID string    `json:"kong_consumer_id,omitempty"`
+	KongUsername   string    `json:"kong_username"`
+	ACLGroup       string    `json:"acl_group,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// APISubscription grants an App access to an API catalog entry and optional route set.
+type APISubscription struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	AppID       string    `json:"app_id"`
+	AppName     string    `json:"app_name,omitempty"`
+	CatalogID   string    `json:"catalog_id"`
+	CatalogName string    `json:"catalog_name,omitempty"`
+	Environment string    `json:"environment,omitempty"`
+	RouteIDs    []string  `json:"route_ids"`
+	Status      string    `json:"status"`
+	Enforcement string    `json:"enforcement,omitempty"`
+	CreatedBy   string    `json:"created_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// SubscriptionEnforcement describes how API subscriptions are applied on Kong.
+type SubscriptionEnforcement struct {
+	Mode        string `json:"mode"`
+	Plugin      string `json:"plugin,omitempty"`
+	Summary     string `json:"summary"`
+	TenantWide  bool   `json:"tenant_wide_without_subscription"`
+	ProdPending bool   `json:"prod_acl_follows_deploy"`
 }
 
 // MCPUpstream holds connection data for a Gateway Server: the backend MCP URL

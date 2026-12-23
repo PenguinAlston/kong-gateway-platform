@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Table, Tag, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
-import { credentials, errorMessage } from '../api/client'
+import { apps, credentials, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
@@ -25,6 +25,7 @@ function formatTime(value) {
 
 export default function CredentialsPage() {
   const [list, setList] = useState([])
+  const [appList, setAppList] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
@@ -43,9 +44,12 @@ export default function CredentialsPage() {
   const load = (isCancelled = () => false) => {
     setLoading(true)
     setError('')
-    credentials.list()
-      .then((rows) => {
-        if (!isCancelled()) setList(rows || [])
+    Promise.all([credentials.list(), apps.list()])
+      .then(([rows, appRows]) => {
+        if (!isCancelled()) {
+          setList(rows || [])
+          setAppList(appRows || [])
+        }
       })
       .catch((err) => {
         if (!isCancelled()) setError(errorMessage(err, '加载失败'))
@@ -57,7 +61,7 @@ export default function CredentialsPage() {
   useConsoleLoad(load, [reloadKey])
 
   const filtered = useMemo(
-    () => list.filter((row) => matchesQuery([row.name, row.type, row.key_prefix, row.status, row.id], debouncedQuery)),
+    () => list.filter((row) => matchesQuery([row.name, row.app_name, row.type, row.key_prefix, row.status, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
 
@@ -122,18 +126,19 @@ export default function CredentialsPage() {
 
   const openCreate = () => {
     setIssued(null)
+    form.setFieldsValue({ type: 'api_key', app_id: appList.find((item) => item.is_default)?.id })
     setOpen(true)
   }
 
   return (
     <div>
-      <PageHeader title="凭证管理" description="签发、轮换和吊销当前租户的 API Key 或 JWT。" />
+      <PageHeader title="凭证管理" description="签发、轮换和吊销当前租户应用下的 API Key 或 JWT。" />
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="凭证按租户隔离"
-        description="密钥只属于当前租户，不能跨租户使用。轮换后旧密钥会立即失效。凭证签发、轮换和吊销始终立即写入 Kong，不走草稿 Deploy。"
+        message="凭证属于应用，并按租户隔离"
+        description="签发时选择应用。未指定应用时写入默认应用。密钥不能跨租户使用。轮换后旧密钥会立即失效。凭证签发、轮换和吊销始终立即写入 Kong，不走草稿 Deploy。"
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
@@ -159,6 +164,7 @@ export default function CredentialsPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
+          { title: '应用', dataIndex: 'app_name', render: (value) => <EllipsisText value={value || '-'} maxWidth={140} /> },
           { title: '类型', dataIndex: 'type', width: 100 },
           { title: '前缀', dataIndex: 'key_prefix', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
@@ -195,7 +201,21 @@ export default function CredentialsPage() {
             <p className="muted-text">关闭后无法再次查看完整密钥。</p>
           </div>
         ) : (
-          <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onCreate} initialValues={{ type: 'api_key' }}>
+          <Form
+            form={form}
+            layout="vertical"
+            validateTrigger="onBlur"
+            onFinish={onCreate}
+            initialValues={{ type: 'api_key', app_id: appList.find((item) => item.is_default)?.id }}
+          >
+            <Form.Item name="app_id" label="应用" rules={[{ required: true, message: '请选择应用' }]}>
+              <Select
+                options={appList.filter((item) => item.status === 'active').map((item) => ({
+                  value: item.id,
+                  label: item.is_default ? `${item.name}（默认）` : item.name,
+                }))}
+              />
+            </Form.Item>
             <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入凭证名称' }]}><Input /></Form.Item>
             <Form.Item name="type" label="类型">
               <Select options={[{ value: 'api_key', label: 'API Key' }, { value: 'jwt', label: 'JWT' }]} />
