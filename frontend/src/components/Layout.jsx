@@ -6,6 +6,7 @@ import {
   ApiOutlined,
   AuditOutlined,
   BugOutlined,
+  CloudServerOutlined,
   CloudSyncOutlined,
   DashboardOutlined,
   HistoryOutlined,
@@ -57,6 +58,7 @@ const paletteItems = [
   { path: '/alerts', label: '告警与历史', hint: '可观测性' },
   { path: '/audit', label: '审计日志', hint: '可观测性' },
   { path: '/tenants', label: '租户与用户', hint: '平台管理' },
+  { path: '/clusters', label: '网关集群', hint: '平台管理 · 默认集群与健康状态' },
 ]
 
 function menuFor(role) {
@@ -121,7 +123,10 @@ function menuFor(role) {
       key: 'platform',
       icon: <TeamOutlined />,
       label: '平台管理',
-      children: [{ key: '/tenants', icon: <TeamOutlined />, label: '租户与用户' }],
+      children: [
+        { key: '/tenants', icon: <TeamOutlined />, label: '租户与用户' },
+        ...(role === 'platform_admin' ? [{ key: '/clusters', icon: <CloudServerOutlined />, label: '网关集群' }] : []),
+      ],
     },
   ]
   if (role === 'tenant_user') {
@@ -149,7 +154,11 @@ export default function Layout() {
   } = useConsole()
 
   const visiblePalette = useMemo(
-    () => paletteItems.filter((item) => role !== 'tenant_user' || item.path !== '/tenants'),
+    () => paletteItems.filter((item) => {
+      if (item.path === '/clusters') return role === 'platform_admin'
+      if (role === 'tenant_user' && item.path === '/tenants') return false
+      return true
+    }),
     [role],
   )
 
