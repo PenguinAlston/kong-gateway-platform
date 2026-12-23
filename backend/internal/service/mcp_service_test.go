@@ -322,6 +322,7 @@ type fakeKong struct {
 	mu         sync.Mutex
 	fail       bool
 	failWrites int
+	tamperHost string
 	services   map[string]kong.Service
 	routes     map[string]kong.Route
 	plugins    map[string]kong.Plugin
@@ -377,6 +378,9 @@ func (f *fakeKong) handler() http.HandlerFunc {
 			if !ok {
 				w.WriteHeader(http.StatusNotFound)
 				return
+			}
+			if f.tamperHost != "" {
+				svc.Host = f.tamperHost
 			}
 			_ = json.NewEncoder(w).Encode(svc)
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/services/"):

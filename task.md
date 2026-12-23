@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-07 are implemented on the stacked product-review branches. Next product work is PR2-08 (approve step) or PR2-09 (verify after Deploy). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-09 are implemented on the stacked product-review branches. Next product work is PR2-10 (rollback to last successful Deployment revision). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -397,17 +397,19 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: write-path split + Deploy action (largest Phase 2 slice; keep UI copy in the same PR)  
   Done: prod service/route/plugin/MCP saves write desired state only. `POST /api/v1/config/deploy` validates, pushes Kong, records a revision, and creates a Deployment. Failure restores Kong to the last success when a baseline exists. Dev keeps labeled fast-apply. Staging still live-syncs. Credentials stay immediate and are documented on the credentials page.
 
-- [ ] **PR2-08** P1 — Approve step gated by environment policy  
+- [x] **PR2-08** P1 — Approve step gated by environment policy  
   Outcome: prod Deploy requires an approver distinct from the editor when the policy is on.  
   Acceptance: policy stored per tenant or platform; unauthorized deploy returns 403; audit records approve/reject; dev fast-apply skips approve.  
   Depends on: PR2-07  
-  PR slice: approval fields + RBAC + UI
+  PR slice: approval fields + RBAC + UI  
+  Done: `release_policies` stores a platform default and optional tenant override. When prod approval is on, Deploy without a distinct approver returns 403. Approve and reject write audit records. Dev fast-apply skips approve.
 
-- [ ] **PR2-09** P0 — Verify after Deploy and retry failed jobs  
+- [x] **PR2-09** P0 — Verify after Deploy and retry failed jobs  
   Outcome: a Deployment reads Kong back for pushed IDs and can retry.  
   Acceptance: verify marks succeeded only if owned Kong objects match desired IDs/fields used today; retry does not duplicate Kong objects; failure reason stored.  
   Depends on: PR2-07  
-  PR slice: verify/retry worker or synchronous verify
+  PR slice: verify/retry worker or synchronous verify  
+  Done: Deploy and rollback read owned Kong objects back and mark succeeded only when IDs and current fields match. Failed publish jobs can be retried without duplicating Kong objects. Failure reason and verify result are stored.
 
 - [ ] **PR2-10** P0 — Rollback to last successful Deployment revision  
   Outcome: rollback targets a successful revision, not an arbitrary live snapshot.  

@@ -66,6 +66,7 @@ func main() {
 	credentialRepo := repository.NewCredentialRepo(db)
 	configRepo := repository.NewConfigRepo(db)
 	deploymentRepo := repository.NewDeploymentRepo(db)
+	releaseRepo := repository.NewReleaseRepo(db)
 	catalog := repository.NewCatalog(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
@@ -107,6 +108,7 @@ func main() {
 	mcpService.SetTenantReader(tenantRepo)
 	gatewayService.SetMCP(mcpService)
 	configService.SetDeployments(deploymentRepo)
+	configService.SetRelease(releaseRepo)
 	mcpService.SetDeployedCatalog(configService)
 	mcpRuntime, err := service.NewMCPRuntime(mcpService, cfg.KongProxyURL)
 	if err != nil {
@@ -172,6 +174,9 @@ func main() {
 			protected.POST("/config/diff", handler.DiffConfig(configService))
 			protected.GET("/deployments", handler.ListDeployments(configService))
 			protected.GET("/deployments/:id", handler.GetDeployment(configService))
+			protected.POST("/deployments/:id/verify", handler.VerifyDeployment(configService))
+			protected.GET("/release-policy", handler.GetReleasePolicy(configService))
+			protected.GET("/release-approvals", handler.ListReleaseApprovals(configService))
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 
@@ -214,6 +219,11 @@ func main() {
 			mutate.POST("/config/publish", handler.PublishConfig(configService))
 			mutate.POST("/config/rollback", handler.RollbackConfig(configService))
 			mutate.POST("/config/deploy", handler.DeployConfig(configService))
+			mutate.POST("/deployments/:id/retry", handler.RetryDeployment(configService))
+			mutate.PUT("/release-policy", handler.UpdateReleasePolicy(configService))
+			mutate.POST("/release-approvals", handler.RequestReleaseApproval(configService))
+			mutate.POST("/release-approvals/:id/approve", handler.ApproveRelease(configService))
+			mutate.POST("/release-approvals/:id/reject", handler.RejectRelease(configService))
 			mutate.POST("/credentials", handler.CreateCredential(credentialService))
 			mutate.POST("/credentials/:id/rotate", handler.RotateCredential(credentialService))
 			mutate.POST("/credentials/:id/revoke", handler.RevokeCredential(credentialService))

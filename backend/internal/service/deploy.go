@@ -25,6 +25,9 @@ func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summa
 	if err != nil {
 		return model.DeployResult{}, err
 	}
+	if err := s.ensureDeployApproved(ctx, tenantID, env); err != nil {
+		return model.DeployResult{}, err
+	}
 	desired, err := s.gateway.Snapshot(ctx, tenantID, env)
 	if err != nil {
 		return model.DeployResult{}, err
@@ -46,6 +49,10 @@ func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summa
 	if err != nil {
 		return model.DeployResult{Validate: checked}, err
 	}
+	return s.runDeploy(ctx, job, tenantID, env, userID, summary, previous, desired, checked)
+}
+
+func (s *ConfigService) runDeploy(ctx context.Context, job *model.Deployment, tenantID, env, userID, summary string, previous *model.Snapshot, desired model.Snapshot, checked model.ValidateResult) (model.DeployResult, error) {
 	s.appendDeploymentLog(ctx, job, "validated desired state")
 	s.appendDeploymentLog(ctx, job, "pushing desired state to kong")
 
@@ -61,15 +68,105 @@ func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summa
 	if err != nil {
 		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
 	}
+	s.appendDeploymentLog(ctx, job, "verifying kong objects")
+	verified, err := s.gateway.VerifyKong(ctx, recorded)
+	if err != nil {
+		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
+	}
+	s.storeVerify(ctx, job, verified)
+	if !verified.OK {
+		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, verifyFailure(verified))
+	}
 	version, err := s.recordRevision(ctx, tenantID, env, userID, summary, recorded)
 	if err != nil {
 		return s.failDeploy(ctx, job, tenantID, previous, desired, checked, err)
 	}
 	if err := s.finishDeployment(ctx, job, version.ID, nil); err != nil {
-		return model.DeployResult{Deployment: job, Revision: version, Validate: checked}, err
+		return model.DeployResult{Deployment: job, Revision: version, Validate: checked, Verify: verified}, err
 	}
 	s.appendDeploymentLog(ctx, job, "recorded revision "+version.ID)
-	return model.DeployResult{Deployment: job, Revision: version, Validate: checked}, nil
+	return model.DeployResult{Deployment: job, Revision: version, Validate: checked, Verify: verified}, nil
+}
+
+// RetryDeployment re-runs a failed publish job without creating duplicate Kong objects.
+func (s *ConfigService) RetryDeployment(ctx context.Context, tenantID, deploymentID, userID string) (model.DeployResult, error) {
+	if s.deployments == nil {
+		return model.DeployResult{}, fmt.Errorf("%w: deployments are not configured", ErrInvalid)
+	}
+	job, err := s.deployments.Get(ctx, deploymentID)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	if err := authorize(job.TenantID, tenantID); err != nil {
+		return model.DeployResult{}, err
+	}
+	if job.Status != model.DeploymentStatusFailed {
+		return model.DeployResult{}, fmt.Errorf("%w: only failed deployments can be retried", ErrInvalid)
+	}
+	if job.Action != model.DeploymentActionPublish {
+		return model.DeployResult{}, fmt.Errorf("%w: only failed Deploy jobs can be retried", ErrInvalid)
+	}
+	if err := s.ensureDeployApproved(ctx, job.TenantID, job.Environment); err != nil {
+		return model.DeployResult{}, err
+	}
+	desired, err := s.gateway.Snapshot(ctx, job.TenantID, job.Environment)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	checked := ValidateSnapshot(desired)
+	checked.Environment = job.Environment
+	if !checked.Valid {
+		return model.DeployResult{Validate: checked, Deployment: job}, fmt.Errorf("%w: deploy validation failed", ErrInvalid)
+	}
+	previous, err := s.deployBaseline(ctx, job.TenantID, job.Environment)
+	if err != nil {
+		return model.DeployResult{Validate: checked, Deployment: job}, err
+	}
+	now := time.Now().UTC()
+	job.Status = model.DeploymentStatusRunning
+	job.FailureReason = ""
+	job.FinishedAt = nil
+	job.StartedAt = &now
+	job.Logs += now.Format(time.RFC3339) + " retrying failed deploy\n"
+	if err := s.deployments.Update(ctx, job); err != nil {
+		return model.DeployResult{Deployment: job, Validate: checked}, err
+	}
+	return s.runDeploy(ctx, job, job.TenantID, job.Environment, userID, "retry deploy", previous, desired, checked)
+}
+
+// VerifyDeployment reads Kong back for a stored Deployment's current desired state.
+func (s *ConfigService) VerifyDeployment(ctx context.Context, tenantID, deploymentID string) (model.VerifyResult, error) {
+	job, err := s.GetDeployment(ctx, deploymentID, tenantID)
+	if err != nil {
+		return model.VerifyResult{}, err
+	}
+	snap, err := s.gateway.Snapshot(ctx, job.TenantID, job.Environment)
+	if err != nil {
+		return model.VerifyResult{}, err
+	}
+	result, err := s.gateway.VerifyKong(ctx, snap)
+	if err != nil {
+		return result, err
+	}
+	s.storeVerify(ctx, job, result)
+	return result, nil
+}
+
+func (s *ConfigService) storeVerify(ctx context.Context, job *model.Deployment, result model.VerifyResult) {
+	if job == nil || s.deployments == nil {
+		return
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		job.VerifyResult = err.Error()
+	} else {
+		job.VerifyResult = string(raw)
+	}
+	now := time.Now().UTC()
+	job.VerifiedAt = &now
+	if err := s.deployments.Update(ctx, job); err != nil {
+		job.Logs += time.Now().UTC().Format(time.RFC3339) + " verify persist failed: " + err.Error() + "\n"
+	}
 }
 
 func (s *ConfigService) failDeploy(ctx context.Context, job *model.Deployment, tenantID string, previous *model.Snapshot, desired model.Snapshot, checked model.ValidateResult, cause error) (model.DeployResult, error) {

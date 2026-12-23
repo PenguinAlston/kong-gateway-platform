@@ -288,11 +288,62 @@ type EnvironmentStatus struct {
 	Snapshots      string `json:"snapshots"`
 }
 
+const (
+	ApprovalStatusPending  = "pending"
+	ApprovalStatusApproved = "approved"
+	ApprovalStatusRejected = "rejected"
+	PlatformPolicyID       = "platform"
+)
+
+// ReleasePolicy is the tenant or platform gate for prod Deploy approval.
+type ReleasePolicy struct {
+	ID                  string    `json:"id"`
+	TenantID            string    `json:"tenant_id,omitempty"`
+	RequireProdApproval bool      `json:"require_prod_approval"`
+	Source              string    `json:"source"`
+	UpdatedBy           string    `json:"updated_by,omitempty"`
+	UpdatedAt           time.Time `json:"updated_at"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+// ReleaseApproval is one request to approve a prod desired-state hash.
+type ReleaseApproval struct {
+	ID          string     `json:"id"`
+	TenantID    string     `json:"tenant_id"`
+	Environment string     `json:"environment"`
+	Status      string     `json:"status"`
+	DesiredHash string     `json:"desired_hash"`
+	RequestedBy string     `json:"requested_by"`
+	DecidedBy   string     `json:"decided_by,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+}
+
+// VerifyMismatch is one Kong read-back difference against desired state.
+type VerifyMismatch struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Field   string `json:"field"`
+	Want    string `json:"want,omitempty"`
+	Got     string `json:"got,omitempty"`
+	Message string `json:"message"`
+}
+
+// VerifyResult is the Kong read-back of owned objects after Deploy.
+type VerifyResult struct {
+	OK         bool             `json:"ok"`
+	Checked    int              `json:"checked"`
+	Mismatches []VerifyMismatch `json:"mismatches"`
+}
+
 // DeployResult is the outcome of validating and deploying desired state.
 type DeployResult struct {
 	Deployment *Deployment    `json:"deployment,omitempty"`
 	Revision   *ConfigVersion `json:"revision,omitempty"`
 	Validate   ValidateResult `json:"validate"`
+	Verify     VerifyResult   `json:"verify"`
 }
 
 // Deployment is one publish or rollback job against a cluster environment.
@@ -306,9 +357,11 @@ type Deployment struct {
 	Status        string     `json:"status"`
 	Logs          string     `json:"logs"`
 	FailureReason string     `json:"failure_reason,omitempty"`
+	VerifyResult  string     `json:"verify_result,omitempty"`
 	CreatedBy     string     `json:"created_by,omitempty"`
 	StartedAt     *time.Time `json:"started_at,omitempty"`
 	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	VerifiedAt    *time.Time `json:"verified_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
 

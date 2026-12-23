@@ -31,21 +31,21 @@ func (r *DeploymentRepo) Create(ctx context.Context, d *model.Deployment) error 
 	}
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO deployments (
-			id, tenant_id, cluster_id, environment, revision_id, action, status, logs, failure_reason,
-			created_by, started_at, finished_at, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		d.ID, d.TenantID, nullable(d.ClusterID), d.Environment, nullable(d.RevisionID), d.Action, d.Status, d.Logs, d.FailureReason,
-		nullable(d.CreatedBy), d.StartedAt, d.FinishedAt, d.CreatedAt)
+			id, tenant_id, cluster_id, environment, revision_id, action, status, logs, failure_reason, verify_result,
+			created_by, started_at, finished_at, verified_at, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		d.ID, d.TenantID, nullable(d.ClusterID), d.Environment, nullable(d.RevisionID), d.Action, d.Status, d.Logs, d.FailureReason, d.VerifyResult,
+		nullable(d.CreatedBy), d.StartedAt, d.FinishedAt, d.VerifiedAt, d.CreatedAt)
 	return err
 }
 
 func (r *DeploymentRepo) Update(ctx context.Context, d *model.Deployment) error {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE deployments SET
-			cluster_id = $2, revision_id = $3, status = $4, logs = $5, failure_reason = $6,
-			started_at = $7, finished_at = $8
+			cluster_id = $2, revision_id = $3, status = $4, logs = $5, failure_reason = $6, verify_result = $7,
+			started_at = $8, finished_at = $9, verified_at = $10
 		WHERE id = $1`,
-		d.ID, nullable(d.ClusterID), nullable(d.RevisionID), d.Status, d.Logs, d.FailureReason, d.StartedAt, d.FinishedAt)
+		d.ID, nullable(d.ClusterID), nullable(d.RevisionID), d.Status, d.Logs, d.FailureReason, d.VerifyResult, d.StartedAt, d.FinishedAt, d.VerifiedAt)
 	if err != nil {
 		return err
 	}
@@ -102,16 +102,16 @@ func (r *DeploymentRepo) list(ctx context.Context, tenantID, env string, allTena
 }
 
 const deploymentSelect = `
-	SELECT id, tenant_id, cluster_id, environment, revision_id, action, status, logs, failure_reason,
-		created_by, started_at, finished_at, created_at
+	SELECT id, tenant_id, cluster_id, environment, revision_id, action, status, logs, failure_reason, verify_result,
+		created_by, started_at, finished_at, verified_at, created_at
 	FROM deployments`
 
 func scanDeployment(row rowScanner) (*model.Deployment, error) {
 	var d model.Deployment
 	var clusterID, revisionID, createdBy *string
 	if err := row.Scan(
-		&d.ID, &d.TenantID, &clusterID, &d.Environment, &revisionID, &d.Action, &d.Status, &d.Logs, &d.FailureReason,
-		&createdBy, &d.StartedAt, &d.FinishedAt, &d.CreatedAt,
+		&d.ID, &d.TenantID, &clusterID, &d.Environment, &revisionID, &d.Action, &d.Status, &d.Logs, &d.FailureReason, &d.VerifyResult,
+		&createdBy, &d.StartedAt, &d.FinishedAt, &d.VerifiedAt, &d.CreatedAt,
 	); err != nil {
 		return nil, err
 	}

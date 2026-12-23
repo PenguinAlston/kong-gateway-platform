@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
-import { configVersions, deployments as deploymentApi, environments, errorMessage, services as serviceApi } from '../api/client'
+import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, message } from 'antd'
+import { configVersions, currentUser, deployments as deploymentApi, environments, errorMessage, releaseApprovals, releasePolicy, services as serviceApi } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import DiffView from '../components/DiffView'
@@ -71,9 +71,14 @@ export default function ConfigVersionsPage() {
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const [policy, setPolicy] = useState(null)
+  const [approvals, setApprovals] = useState([])
   const [form] = Form.useForm()
   const [syncForm] = Form.useForm()
-  const { environment, canWrite, liveSync } = useConsole()
+  const { environment, canWrite, liveSync, fastApply, role } = useConsole()
+  const userID = currentUser()?.id || ''
+  const approvalRequired = environment === 'prod' && Boolean(policy?.require_prod_approval) && !fastApply
+  const latestApproval = (approvals || [])[0]
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -82,12 +87,16 @@ export default function ConfigVersionsPage() {
       configVersions.list(environment),
       serviceApi.list(environment).catch(() => []),
       deploymentApi.list(environment).catch(() => []),
+      releasePolicy.get().catch(() => null),
+      releaseApprovals.list(environment).catch(() => []),
     ])
-      .then(([rows, services, deployments]) => {
+      .then(([rows, services, deployments, nextPolicy, nextApprovals]) => {
         if (isCancelled()) return
         setList(rows || [])
         setSvcList(services || [])
         setJobs(deployments || [])
+        setPolicy(nextPolicy)
+        setApprovals(nextApprovals || [])
       })
       .catch((err) => {
         if (!isCancelled()) setError(errorMessage(err, '加载失败'))
@@ -170,7 +179,12 @@ export default function ConfigVersionsPage() {
         message.error('校验未通过，未执行 Deploy')
         return
       }
-      message.success('已 Deploy 到 Kong')
+      if (result?.verify && result.verify.ok === false) {
+        message.error('Deploy 后校验未通过')
+        load()
+        return
+      }
+      message.success('已 Deploy 到 Kong，并完成读回校验')
       setDeployDiff(null)
       setDeployCheck(null)
       load()
@@ -265,6 +279,87 @@ export default function ConfigVersionsPage() {
     }
   }
 
+  const onTogglePolicy = async (checked, platform = false) => {
+    setBusy(true)
+    try {
+      const next = await releasePolicy.update({ require_prod_approval: checked, platform })
+      setPolicy(platform ? await releasePolicy.get() : next)
+      message.success(checked ? '已开启 prod Deploy 审批' : '已关闭 prod Deploy 审批')
+    } catch (err) {
+      message.error(errorMessage(err, '更新审批策略失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onRequestApproval = async () => {
+    setBusy(true)
+    try {
+      await releaseApprovals.request({ environment })
+      message.success('已提交审批')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '提交审批失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onApprove = async () => {
+    if (!latestApproval) return
+    setBusy(true)
+    try {
+      await releaseApprovals.approve(latestApproval.id)
+      message.success('已批准')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '批准失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onReject = async () => {
+    if (!latestApproval) return
+    setBusy(true)
+    try {
+      await releaseApprovals.reject(latestApproval.id, { reason: 'console reject' })
+      message.success('已拒绝')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '拒绝失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onRetry = async (row) => {
+    setBusy(true)
+    try {
+      await deploymentApi.retry(row.id)
+      message.success('已重试 Deployment')
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '重试失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onVerify = async (row) => {
+    setPreviewing(`verify-${row.id}`)
+    try {
+      const result = await deploymentApi.verify(row.id)
+      if (result?.ok) message.success('Kong 读回与期望配置一致')
+      else message.error('Kong 读回与期望配置不一致')
+      setJobDetail(await deploymentApi.get(row.id))
+    } catch (err) {
+      message.error(errorMessage(err, '校验失败'))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
   const onPreviewSync = async (values) => {
     if (values.from === values.to) {
       message.error('源环境和目标环境不能相同')
@@ -302,11 +397,40 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，并记录修订与 Deployment。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，成功后记录修订与 Deployment。保存快照只记录当前期望配置，不会推 Kong。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
+      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      {environment === 'prod' ? (
+        <Alert
+          type={approvalRequired ? 'warning' : 'info'}
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={approvalRequired ? 'prod Deploy 已开启审批：编辑人提交后，须由另一位管理员批准才能 Deploy。' : 'prod Deploy 审批当前关闭。开启后，Deploy 需要与编辑人不同的审批人。'}
+          action={canWrite ? (
+            <Space>
+              <Switch checked={Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, false)} checkedChildren="租户审批开" unCheckedChildren="租户审批关" />
+              {role === 'platform_admin' ? <Switch checked={policy?.source === 'platform' && Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, true)} checkedChildren="平台默认开" unCheckedChildren="平台默认关" /> : null}
+            </Space>
+          ) : null}
+        />
+      ) : null}
+      {fastApply ? <Alert type="info" showIcon style={{ marginBottom: 16 }} message="dev 快速应用会跳过审批，保存仍立即同步到 Kong。" /> : null}
+      {approvalRequired ? (
+        <Space style={{ marginBottom: 16 }} wrap>
+          <Tag color={latestApproval?.status === 'approved' ? 'green' : latestApproval?.status === 'rejected' ? 'red' : 'gold'}>
+            审批状态：{latestApproval?.status || '未提交'}
+          </Tag>
+          {canWrite ? <Button loading={busy} onClick={onRequestApproval}>提交审批</Button> : null}
+          {canWrite && latestApproval?.status === 'pending' && latestApproval?.requested_by !== userID ? (
+            <>
+              <Button type="primary" loading={busy} onClick={onApprove}>批准</Button>
+              <Button danger loading={busy} onClick={onReject}>拒绝</Button>
+            </>
+          ) : null}
+        </Space>
+      ) : null}
       <Space id="deck" style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
-        {canWrite && <Button type="primary" loading={previewing === 'deploy'} onClick={onPreviewDeploy}>Deploy</Button>}
+        {canWrite && <Button type="primary" loading={previewing === 'deploy'} onClick={onPreviewDeploy} disabled={approvalRequired && latestApproval?.status !== 'approved'}>Deploy</Button>}
         {canWrite && <Button loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
         <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
         <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
@@ -335,7 +459,7 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
-      <PageHeader title="Deployment 任务" description="Deploy 和回滚会生成带状态、日志和失败原因的任务。保存版本快照只创建修订。" />
+      <PageHeader title="Deployment 任务" description="Deploy 和回滚会生成带状态、日志和失败原因的任务。成功前会读回 Kong 校验已推送对象。失败任务可重试。保存版本快照只创建修订。" />
       <Table
         rowKey="id"
         loading={loading}
@@ -348,14 +472,18 @@ export default function ConfigVersionsPage() {
           { title: '状态', dataIndex: 'status', width: 120, render: (value) => <Tag color={value === 'succeeded' ? 'green' : value === 'failed' ? 'red' : 'blue'}>{value}</Tag> },
           { title: '失败原因', dataIndex: 'failure_reason', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
           { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 100, render: (_, row) => (
-            <Button type="link" onClick={async () => {
-              try {
-                setJobDetail(await deploymentApi.get(row.id))
-              } catch (err) {
-                message.error(errorMessage(err, '加载任务失败'))
-              }
-            }}>日志</Button>
+          { title: '操作', width: 220, render: (_, row) => (
+            <Space size={0}>
+              <Button type="link" onClick={async () => {
+                try {
+                  setJobDetail(await deploymentApi.get(row.id))
+                } catch (err) {
+                  message.error(errorMessage(err, '加载任务失败'))
+                }
+              }}>日志</Button>
+              <Button type="link" loading={previewing === `verify-${row.id}`} onClick={() => onVerify(row)}>校验</Button>
+              {canWrite && row.status === 'failed' && row.action === 'publish' ? <Button type="link" loading={busy} onClick={() => onRetry(row)}>重试</Button> : null}
+            </Space>
           ) },
         ]}
       />
@@ -450,13 +578,13 @@ export default function ConfigVersionsPage() {
         confirmLoading={busy}
         width={860}
         okText="确认 Deploy"
-        okButtonProps={{ disabled: deployCheck ? !deployCheck.valid : false, danger: environment === 'prod' }}
+        okButtonProps={{ disabled: (deployCheck ? !deployCheck.valid : false) || (approvalRequired && latestApproval?.status !== 'approved'), danger: environment === 'prod' }}
       >
         <Alert
           type={environment === 'prod' ? 'warning' : 'info'}
           showIcon
           style={{ marginBottom: 12 }}
-          message={environment === 'prod' ? 'Deploy 会把当前期望配置推到生产 Kong，并记录修订与 Deployment。' : 'Deploy 会校验当前配置并推送到 Kong，同时记录修订与 Deployment。'}
+          message={environment === 'prod' ? (approvalRequired ? 'Deploy 会在审批通过后把当前期望配置推到生产 Kong，读回校验通过后才记为成功。' : 'Deploy 会把当前期望配置推到生产 Kong，读回校验通过后记录修订与 Deployment。') : 'Deploy 会校验当前配置并推送到 Kong，读回校验通过后记录修订与 Deployment。'}
         />
         <ValidateErrors result={deployCheck} />
         <DiffView diff={deployDiff} />
@@ -519,6 +647,7 @@ export default function ConfigVersionsPage() {
       >
         <p>状态：{jobDetail?.status || '-'}</p>
         {jobDetail?.failure_reason ? <Alert type="error" showIcon style={{ marginBottom: 12 }} message={jobDetail.failure_reason} /> : null}
+        {jobDetail?.verify_result ? <Input.TextArea rows={6} value={jobDetail.verify_result} readOnly style={{ marginBottom: 12 }} /> : null}
         <Input.TextArea rows={12} value={jobDetail?.logs || ''} readOnly />
       </Modal>
     </div>
