@@ -191,17 +191,23 @@ func PreviewRollback(s *service.ConfigService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			VersionID string `json:"version_id"`
+			VersionID    string `json:"version_id"`
+			DeploymentID string `json:"deployment_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
 			return
 		}
-		if req.VersionID == "" {
-			writeJSONError(c, http.StatusBadRequest, "invalid", "version_id is required")
+		if req.DeploymentID == "" && req.VersionID == "" {
+			writeJSONError(c, http.StatusBadRequest, "invalid", "deployment_id or version_id is required")
 			return
 		}
-		diff, err := s.PreviewRollback(requestContext(c), tenantID, req.VersionID)
+		var diff model.PreviewDiff
+		if req.DeploymentID != "" {
+			diff, err = s.PreviewRollbackDeployment(requestContext(c), tenantID, req.DeploymentID)
+		} else {
+			diff, err = s.PreviewRollback(requestContext(c), tenantID, req.VersionID)
+		}
 		if err != nil {
 			writeError(c, err)
 			return
@@ -470,17 +476,23 @@ func RollbackConfig(s *service.ConfigService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			VersionID string `json:"version_id"`
+			VersionID    string `json:"version_id"`
+			DeploymentID string `json:"deployment_id"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
 			return
 		}
-		if req.VersionID == "" {
-			writeJSONError(c, http.StatusBadRequest, "invalid", "version_id is required")
+		if req.DeploymentID == "" && req.VersionID == "" {
+			writeJSONError(c, http.StatusBadRequest, "invalid", "deployment_id or version_id is required")
 			return
 		}
-		version, err := s.Rollback(requestContext(c), tenantID, req.VersionID, userID)
+		var version *model.ConfigVersion
+		if req.DeploymentID != "" {
+			version, err = s.RollbackDeployment(requestContext(c), tenantID, req.DeploymentID, userID)
+		} else {
+			version, err = s.Rollback(requestContext(c), tenantID, req.VersionID, userID)
+		}
 		if err != nil {
 			writeError(c, err)
 			return

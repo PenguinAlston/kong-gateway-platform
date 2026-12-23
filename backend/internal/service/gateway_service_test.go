@@ -466,28 +466,20 @@ func TestDeleteServiceSucceedsWhenKongAlreadyGone(t *testing.T) {
 
 func TestConfigRollbackRestoresPlatformStateWhenKongFails(t *testing.T) {
 	store := &memDB{}
-	var fail bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail {
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = io.WriteString(w, `{"message":"down"}`)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":"kong-svc"}`)
-	}))
-	defer srv.Close()
-	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, kong.NewClient(srv.URL))
+	fake := newFakeKong()
+	mcp := newTestMCP(t, &memMCP{}, store, fake)
+	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, mcp.kong)
 	configs := &memConfigs{}
 	cfg := NewConfigService(gw, configs)
+	cfg.SetDeployments(&memDeployments{})
 
 	created := &model.Service{TenantID: "t1", Name: "api", Host: "a.example"}
 	if err := gw.CreateService(context.Background(), created); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	deployed, err := cfg.Deploy(context.Background(), "t1", "dev", "user-1", "initial")
 	if err != nil {
-		t.Fatalf("publish: %v", err)
+		t.Fatalf("deploy: %v", err)
 	}
 	if err := store.Update(context.Background(), &model.Service{
 		ID: created.ID, TenantID: "t1", Name: "api", Protocol: "http", Host: "b.example", Port: 80, Path: "/",
@@ -495,8 +487,8 @@ func TestConfigRollbackRestoresPlatformStateWhenKongFails(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	fail = true
-	if _, err := cfg.Rollback(context.Background(), "t1", published.ID, "user-1"); err == nil {
+	fake.fail = true
+	if _, err := cfg.RollbackDeployment(context.Background(), "t1", deployed.Deployment.ID, "user-1"); err == nil {
 		t.Fatal("expected rollback kong failure")
 	}
 	got, err := store.GetByID(context.Background(), created.ID)

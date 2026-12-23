@@ -357,23 +357,39 @@ func PreviewSync(gateway *service.GatewayService) gin.HandlerFunc {
 	}
 }
 
-func SyncEnvironment(gateway *service.GatewayService) gin.HandlerFunc {
+func SyncEnvironment(config *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		req, ok := bindSyncRequest(c)
 		if !ok {
 			return
 		}
-		tenantID, err := scopedTenant(c, req.TenantID)
+		tenantID, userID, err := caller(c)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
-		diff, err := gateway.SyncEnvironment(requestContext(c), tenantID, req.From, req.To, req.UpstreamOverrides)
+		tenantID, err = scopedTenant(c, req.TenantID)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "synced", "from": req.From, "to": req.To, "diff": diff})
+		result, err := config.PromoteEnvironment(requestContext(c), tenantID, req.From, req.To, userID, req.UpstreamOverrides)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"status":            result.Status,
+			"from":              result.From,
+			"to":                result.To,
+			"diff":              result.Diff,
+			"revision":          result.Revision,
+			"deployment":        result.Deployment,
+			"deploy_required":   result.DeployRequired,
+			"approval_required": result.ApprovalRequired,
+			"validate":          result.Validate,
+			"verify":            result.Verify,
+		})
 	}
 }
 
