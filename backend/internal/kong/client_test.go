@@ -194,6 +194,31 @@ func TestClientConfigureSwitchesAdminURL(t *testing.T) {
 	}
 }
 
+func TestClientListServicesFollowsPagination(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/services" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("offset") == "page-2" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"svc-2","name":"two"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"svc-1","name":"one"}],"next":"/services?offset=page-2"}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL)
+	list, err := client.ListServices(context.Background())
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != "svc-1" || list[1].ID != "svc-2" {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
 func TestClientDeleteTreatsNotFoundAsSuccess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

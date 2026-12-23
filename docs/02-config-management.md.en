@@ -21,7 +21,9 @@ The management platform's configuration center is responsible for:
 | Deploy | Validates desired state, pushes Kong, records a revision after read-back succeeds, and creates a Deployment |
 | Approval | When the policy is on, prod Deploy needs another admin to approve or reject; audit records approve / reject |
 | Rollback | Restores only a revision recorded by a successful Deployment, not an undeployed snapshot, and creates a new Deployment job |
-| Deployment | One Deploy, environment promotion, or rollback job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
+| Drift detection | Read-only comparison of the last successful revision with Kong services, routes, plugins, and MCP objects on the default cluster. Untagged foreign objects are reported and not auto-deleted. Tenant scope hides other tenants' objects |
+| Reconcile | Creates an explicit Deployment, re-applies the last successful revision to the default cluster, and writes audit. It does not silently overwrite Kong with the current prod draft. When approval is on, prod Reconcile needs a distinct approver the same way Deploy does |
+| Deployment | One Deploy, environment promotion, rollback, or Reconcile job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
 | Credentials | Issue, rotate, and revoke still sync to Kong immediately and do not wait for Deploy |
 
 If an old snapshot has no MCP section (`resource_kinds` does not include MCP), rollback treats MCP as **not managed**: services, routes, and plugins are restored, and live MCP Gateway Servers, Upstreams, and Tools stay unchanged.
@@ -90,4 +92,5 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 
 - **Platform-initiated push**: the management platform is the only source of configuration; the Kong DB is written by the platform
 - **Conflict detection**: before publishing, compare Kong's current state with the desired state
-- **Periodic verification**: a background job compares the two on a schedule and alerts when drift is found
+- **Drift detection**: `GET /api/v1/config/drift` is a read-only list of missing, extra, mismatched, and untagged foreign objects
+- **Reconcile**: `POST /api/v1/config/reconcile` explicitly re-applies the last successful revision to the default cluster and leaves untagged foreign objects in place

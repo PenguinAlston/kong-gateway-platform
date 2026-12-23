@@ -366,6 +366,27 @@ func (f *fakeKong) handler() http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/services":
+			list := make([]kong.Service, 0, len(f.services))
+			for _, item := range f.services {
+				if f.tamperHost != "" {
+					item.Host = f.tamperHost
+				}
+				list = append(list, item)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+		case r.Method == http.MethodGet && r.URL.Path == "/routes":
+			list := make([]kong.Route, 0, len(f.routes))
+			for _, item := range f.routes {
+				list = append(list, item)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+		case r.Method == http.MethodGet && r.URL.Path == "/plugins":
+			list := make([]kong.Plugin, 0, len(f.plugins))
+			for _, item := range f.plugins {
+				list = append(list, item)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
 		case r.Method == http.MethodPost && r.URL.Path == "/services":
 			var body kong.Service
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -385,6 +406,10 @@ func (f *fakeKong) handler() http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(svc)
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/services/"):
 			id := strings.TrimPrefix(r.URL.Path, "/services/")
+			if _, ok := f.services[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			var body kong.Service
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			body.ID = id
@@ -409,6 +434,10 @@ func (f *fakeKong) handler() http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(rt)
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/routes/"):
 			id := strings.TrimPrefix(r.URL.Path, "/routes/")
+			if _, ok := f.routes[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			var body kong.Route
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			body.ID = id
@@ -433,6 +462,10 @@ func (f *fakeKong) handler() http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(plugin)
 		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/plugins/"):
 			id := strings.TrimPrefix(r.URL.Path, "/plugins/")
+			if _, ok := f.plugins[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			var body kong.Plugin
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			body.ID = id

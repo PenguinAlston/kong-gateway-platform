@@ -21,7 +21,9 @@
 | Deploy | 校验当前期望配置，推送到 Kong，读回校验通过后记录修订，并创建一条 Deployment |
 | 审批 | 策略开启时，prod Deploy 需要另一位管理员批准或拒绝；审计记录 approve / reject |
 | 回滚（Rollback） | 只能恢复到成功 Deployment 记录的修订，不能回滚到未发布快照；同时创建一条新的 Deployment 任务 |
-| Deployment | 一次 Deploy、环境提升或回滚任务，含 `pending` / `running` / `succeeded` / `failed`、日志、读回校验和失败原因；失败任务可重试 |
+| 漂移检测 | 只读对比最近成功修订与默认集群上的 Kong 服务、路由、插件和 MCP 对象。未打平台标签的外来对象只报告，不自动删除。租户范围隔离其他租户对象 |
+| Reconcile | 显式创建 Deployment，把最近成功修订重新应用到默认集群，并写审计。不会把当前 prod 草稿静默覆盖到 Kong。开启审批时，prod Reconcile 与 Deploy 一样需要另一位审批人 |
+| Deployment | 一次 Deploy、环境提升、回滚或 Reconcile 任务，含 `pending` / `running` / `succeeded` / `failed`、日志、读回校验和失败原因；失败任务可重试 |
 | 凭证 | 签发、轮换、吊销仍立即同步 Kong，不进入草稿 Deploy |
 
 旧快照如果没有 MCP 段（`resource_kinds` 不含 MCP），回滚时视为 **MCP 未纳入管理**：只恢复服务、路由和插件，当前 MCP Gateway Server、Upstream 和 Tool 保持不变。
@@ -90,4 +92,5 @@
 
 - **主动下发**：管理平台是唯一配置源，Kong DB 由平台写入
 - **冲突检测**：发布前对比 Kong 当前状态与期望状态
-- **定期校验**：后台任务定期比对，发现漂移告警
+- **漂移检测**：`GET /api/v1/config/drift` 只读列出缺失、多余、字段差异和未标记外来对象
+- **Reconcile**：`POST /api/v1/config/reconcile` 显式把最近成功修订重新应用到默认集群，不删除未标记外来对象

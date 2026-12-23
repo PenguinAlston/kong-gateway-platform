@@ -114,6 +114,8 @@ export const configVersions = {
   diff: (data) => client.post('/config/diff', data).then((r) => r.data),
   rollback: (payload) => client.post('/config/rollback', payload).then((r) => r.data),
   deploy: (data) => client.post('/config/deploy', data).then((r) => r.data),
+  drift: (environment) => client.get('/config/drift', { params: { environment } }).then((r) => r.data),
+  reconcile: (data) => client.post('/config/reconcile', data).then((r) => r.data),
   previewRollback: (payload) => client.post('/config/rollback/preview', payload).then((r) => r.data),
   exportYaml: (environment) => client.get('/config/export', { params: { environment } }).then((r) => r.data),
   importYaml: (data, dryRun = false) => client.post('/config/import', data, { params: dryRun ? { dry_run: true } : {} }).then((r) => r.data),
@@ -134,6 +136,7 @@ export const releasePolicy = {
 export const releaseApprovals = {
   list: (environment) => client.get('/release-approvals', { params: { environment } }).then((r) => r.data),
   request: (data) => client.post('/release-approvals', data).then((r) => r.data),
+  requestReconcile: (data) => client.post('/release-approvals', { ...(data || {}), action: 'reconcile' }).then((r) => r.data),
   approve: (id) => client.post(`/release-approvals/${id}/approve`).then((r) => r.data),
   reject: (id, data) => client.post(`/release-approvals/${id}/reject`, data || {}).then((r) => r.data),
 }

@@ -69,6 +69,43 @@ func TestRollbackConfigRequiresTarget(t *testing.T) {
 	}
 }
 
+func TestDetectDriftRequiresTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("user_id", "user-1")
+		c.Next()
+	})
+	router.GET("/config/drift", DetectDrift(service.NewConfigService(nil, nil)))
+
+	req := httptest.NewRequest(http.MethodGet, "/config/drift?environment=prod", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReconcileConfigRequiresTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("user_id", "user-1")
+		c.Next()
+	})
+	router.POST("/config/reconcile", ReconcileConfig(service.NewConfigService(nil, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/config/reconcile", strings.NewReader(`{"environment":"prod"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDiffConfigRequiresTenantWithoutRevision(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

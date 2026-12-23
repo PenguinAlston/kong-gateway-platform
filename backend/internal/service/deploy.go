@@ -111,6 +111,9 @@ func (s *ConfigService) RetryDeployment(ctx context.Context, tenantID, deploymen
 	if job.Status != model.DeploymentStatusFailed {
 		return model.DeployResult{}, fmt.Errorf("%w: only failed deployments can be retried", ErrInvalid)
 	}
+	if job.Action == model.DeploymentActionReconcile {
+		return model.DeployResult{}, fmt.Errorf("%w: use reconcile retry for failed reconcile jobs", ErrInvalid)
+	}
 	if job.Action != model.DeploymentActionPublish {
 		return model.DeployResult{}, fmt.Errorf("%w: only failed Deploy jobs can be retried", ErrInvalid)
 	}

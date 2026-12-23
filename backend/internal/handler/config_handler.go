@@ -246,6 +246,55 @@ func PublishConfig(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func DetectDrift(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, err := scopedTenant(c, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		env := c.Query("environment")
+		report, err := s.DetectDrift(requestContext(c), tenantID, env)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, report)
+	}
+}
+
+func ReconcileConfig(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			TenantID    string `json:"tenant_id"`
+			Environment string `json:"environment"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if req.Environment == "" {
+			req.Environment = c.Query("environment")
+		}
+		result, err := s.ReconcileCluster(requestContext(c), tenantID, req.Environment, userID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 func DeployConfig(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, userID, err := caller(c)
@@ -306,6 +355,20 @@ func RetryDeployment(s *service.ConfigService) gin.HandlerFunc {
 		tenantID, err = scopedTenant(c, "")
 		if err != nil {
 			writeError(c, err)
+			return
+		}
+		job, err := s.GetDeployment(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if job.Action == model.DeploymentActionReconcile {
+			result, retryErr := s.RetryReconcile(requestContext(c), tenantID, c.Param("id"), userID)
+			if retryErr != nil {
+				writeError(c, retryErr)
+				return
+			}
+			c.JSON(http.StatusOK, result)
 			return
 		}
 		result, err := s.RetryDeployment(requestContext(c), tenantID, c.Param("id"), userID)
@@ -402,6 +465,7 @@ func RequestReleaseApproval(s *service.ConfigService) gin.HandlerFunc {
 		}
 		var req struct {
 			Environment string `json:"environment"`
+			Action      string `json:"action"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
 			writeBindError(c, err)
@@ -410,7 +474,12 @@ func RequestReleaseApproval(s *service.ConfigService) gin.HandlerFunc {
 		if req.Environment == "" {
 			req.Environment = c.Query("environment")
 		}
-		item, err := s.RequestApproval(requestContext(c), tenantID, req.Environment, userID)
+		var item *model.ReleaseApproval
+		if req.Action == model.DeploymentActionReconcile {
+			item, err = s.RequestReconcileApproval(requestContext(c), tenantID, req.Environment, userID)
+		} else {
+			item, err = s.RequestApproval(requestContext(c), tenantID, req.Environment, userID)
+		}
 		if err != nil {
 			writeError(c, err)
 			return

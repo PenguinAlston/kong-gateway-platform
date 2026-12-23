@@ -180,6 +180,66 @@ type Status struct {
 	} `json:"database"`
 }
 
+type listPage[T any] struct {
+	Data []T    `json:"data"`
+	Next string `json:"next"`
+}
+
+func (c *Client) ListServices(ctx context.Context) ([]Service, error) {
+	return listAll[Service](c, ctx, "/services")
+}
+
+func (c *Client) ListRoutes(ctx context.Context) ([]Route, error) {
+	return listAll[Route](c, ctx, "/routes")
+}
+
+func (c *Client) ListPlugins(ctx context.Context) ([]Plugin, error) {
+	return listAll[Plugin](c, ctx, "/plugins")
+}
+
+func listAll[T any](c *Client, ctx context.Context, path string) ([]T, error) {
+	out := make([]T, 0)
+	next := path + "?size=100"
+	seen := map[string]bool{}
+	for next != "" {
+		if seen[next] {
+			return nil, fmt.Errorf("kong list %s repeated page %s", path, next)
+		}
+		seen[next] = true
+		var page listPage[T]
+		if err := c.do(ctx, http.MethodGet, next, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Data...)
+		if len(page.Data) == 0 {
+			break
+		}
+		next = kongNextPath(page.Next)
+	}
+	return out, nil
+}
+
+func kongNextPath(next string) string {
+	next = strings.TrimSpace(next)
+	if next == "" {
+		return ""
+	}
+	if strings.HasPrefix(next, "http://") || strings.HasPrefix(next, "https://") {
+		parsed, err := url.Parse(next)
+		if err != nil {
+			return ""
+		}
+		if parsed.RawQuery != "" {
+			return parsed.Path + "?" + parsed.RawQuery
+		}
+		return parsed.Path
+	}
+	if strings.HasPrefix(next, "/") {
+		return next
+	}
+	return "/" + next
+}
+
 func (c *Client) GetService(ctx context.Context, id string) (*Service, error) {
 	var out Service
 	if err := c.do(ctx, http.MethodGet, "/services/"+url.PathEscape(id), nil, &out); err != nil {

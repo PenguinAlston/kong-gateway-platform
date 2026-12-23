@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-10 and PR2-13 are implemented on the stacked product-review branches. Next product work is PR2-11 (observed state and drift detection). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-13 are implemented on the stacked product-review branches, except optional PR2-14. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -418,17 +418,19 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: rollback source change + UI
   Done: rollback preview and apply accept a successful Deployment (or its revision). Undeployed snapshots are rejected. The console lists successful Deployments, keeps Diff preview, still requires prod name confirm, and rollback creates a new Deployment.
 
-- [ ] **PR2-11** P1 — Observed state and drift detection  
+- [x] **PR2-11** P1 — Observed state and drift detection  
   Outcome: platform can compare desired revision vs Kong for the default cluster.  
   Acceptance: read-only drift report for services/routes/plugins/MCP Kong objects; untagged foreign objects reported, not auto-deleted; tenant scope respected.  
   Depends on: PR2-09  
   PR slice: Kong list/read adapter + drift API + UI
+  Done: `GET /api/v1/config/drift` lists Kong services, routes, and plugins and compares them with the last successful revision. Untagged foreign objects are reported and left in place. Other tenants' tagged objects stay out of the report. The versions page can run the read-only check.
 
-- [ ] **PR2-12** P1 — Reconciler for the default cluster  
+- [x] **PR2-12** P1 — Reconciler for the default cluster  
   Outcome: drift can be repaired by re-applying the last successful revision.  
   Acceptance: reconcile is an explicit Deployment or job; does not run as a silent prod overwrite without audit; uses existing ownership tags.  
   Depends on: PR2-11  
   PR slice: reconcile action
+  Done: `POST /api/v1/config/reconcile` creates a reconcile Deployment, re-applies the last successful revision with existing ownership tags, writes audit, and leaves prod drafts unchanged. Untagged foreign objects are not deleted. When prod approval is on, Reconcile requires a distinct approver the same way Deploy does.
 
 - [x] **PR2-13** P1 — Environment promotion uses Deployment  
   Outcome: promoting dev → staging/prod creates a target revision and Deployment instead of live-copying into prod.  

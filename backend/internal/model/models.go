@@ -276,6 +276,7 @@ const (
 	DeploymentStatusFailed    = "failed"
 	DeploymentActionPublish   = "publish"
 	DeploymentActionRollback  = "rollback"
+	DeploymentActionReconcile = "reconcile"
 )
 
 // EnvironmentStatus describes save and deploy semantics for one environment.
@@ -343,6 +344,50 @@ type DeployResult struct {
 	Deployment *Deployment    `json:"deployment,omitempty"`
 	Revision   *ConfigVersion `json:"revision,omitempty"`
 	Validate   ValidateResult `json:"validate"`
+	Verify     VerifyResult   `json:"verify"`
+}
+
+const (
+	DriftStatusMissing  = "missing"
+	DriftStatusExtra    = "extra"
+	DriftStatusMismatch = "mismatch"
+	DriftStatusForeign  = "foreign"
+)
+
+// DriftItem is one observed difference between the desired revision and Kong.
+type DriftItem struct {
+	Kind    string   `json:"kind"`
+	ID      string   `json:"id,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	KongID  string   `json:"kong_id,omitempty"`
+	Field   string   `json:"field,omitempty"`
+	Want    string   `json:"want,omitempty"`
+	Got     string   `json:"got,omitempty"`
+	Status  string   `json:"status"`
+	Message string   `json:"message"`
+	Tags    []string `json:"tags,omitempty"`
+}
+
+// DriftReport compares the last successful revision with Kong observed state.
+// The report is read-only: foreign objects are listed and never deleted here.
+type DriftReport struct {
+	ClusterID   string      `json:"cluster_id"`
+	TenantID    string      `json:"tenant_id"`
+	Environment string      `json:"environment"`
+	RevisionID  string      `json:"revision_id,omitempty"`
+	InSync      bool        `json:"in_sync"`
+	Checked     int         `json:"checked"`
+	Missing     []DriftItem `json:"missing"`
+	Extra       []DriftItem `json:"extra"`
+	Mismatched  []DriftItem `json:"mismatched"`
+	Foreign     []DriftItem `json:"foreign"`
+}
+
+// ReconcileResult is the outcome of re-applying the last successful revision.
+type ReconcileResult struct {
+	Deployment *Deployment    `json:"deployment,omitempty"`
+	Revision   *ConfigVersion `json:"revision,omitempty"`
+	Drift      DriftReport    `json:"drift"`
 	Verify     VerifyResult   `json:"verify"`
 }
 
