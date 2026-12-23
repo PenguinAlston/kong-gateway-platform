@@ -30,9 +30,9 @@ func (r *PluginRepo) Create(ctx context.Context, p *model.Plugin) error {
 		p.Config = "{}"
 	}
 	_, err := r.db.Pool.Exec(ctx, `
-		INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, config, enabled, source, kong_id, environment, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13)`,
-		p.ID, p.TenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), p.Config, p.Enabled, p.Source, p.KongID, p.Environment, p.Status, p.CreatedAt)
+		INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, consumer_id, config, enabled, source, kong_id, environment, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)`,
+		p.ID, p.TenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), nullable(p.ConsumerID), p.Config, p.Enabled, p.Source, p.KongID, p.Environment, p.Status, p.CreatedAt)
 	return err
 }
 
@@ -42,9 +42,9 @@ func (r *PluginRepo) Update(ctx context.Context, p *model.Plugin) error {
 	}
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE plugins
-		SET name=$2, plugin_name=$3, service_id=$4, route_id=$5, config=$6::jsonb, enabled=$7, source=$8, kong_id=$9, environment=$10, status=$11
+		SET name=$2, plugin_name=$3, service_id=$4, route_id=$5, consumer_id=$6, config=$7::jsonb, enabled=$8, source=$9, kong_id=$10, environment=$11, status=$12
 		WHERE id=$1`,
-		p.ID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), p.Config, p.Enabled, p.Source, p.KongID, p.Environment, p.Status)
+		p.ID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), nullable(p.ConsumerID), p.Config, p.Enabled, p.Source, p.KongID, p.Environment, p.Status)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,11 @@ func (r *PluginRepo) ListAll(ctx context.Context, env string) ([]model.Plugin, e
 
 func (r *PluginRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.Plugin, error) {
 	rows, err := r.db.Pool.Query(ctx, pluginSelect+`
-		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
+		WHERE (
+			$3
+			OR tenant_id = $1
+			OR (service_id IS NULL AND route_id IS NULL AND consumer_id IS NULL)
+		) AND ($2 = '' OR environment = $2)
 		ORDER BY created_at DESC`, tenantID, env, allTenants)
 	if err != nil {
 		return nil, err
@@ -121,7 +125,7 @@ func (r *PluginRepo) ListByRoute(ctx context.Context, routeID string) ([]model.P
 }
 
 const pluginSelect = `
-	SELECT id, tenant_id, name, plugin_name, service_id, route_id, config, enabled, source, kong_id, environment, status, created_at, updated_at
+	SELECT id, tenant_id, name, plugin_name, service_id, route_id, consumer_id, config, enabled, source, kong_id, environment, status, created_at, updated_at
 	FROM plugins`
 
 func collectPlugins(rows pgx.Rows) ([]model.Plugin, error) {
@@ -141,13 +145,14 @@ func collectPlugins(rows pgx.Rows) ([]model.Plugin, error) {
 
 func scanPlugin(row rowScanner) (*model.Plugin, error) {
 	var p model.Plugin
-	var serviceID, routeID *string
+	var serviceID, routeID, consumerID *string
 	var config []byte
-	if err := row.Scan(&p.ID, &p.TenantID, &p.Name, &p.PluginName, &serviceID, &routeID, &config, &p.Enabled, &p.Source, &p.KongID, &p.Environment, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.TenantID, &p.Name, &p.PluginName, &serviceID, &routeID, &consumerID, &config, &p.Enabled, &p.Source, &p.KongID, &p.Environment, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
 	}
 	p.ServiceID = deref(serviceID)
 	p.RouteID = deref(routeID)
+	p.ConsumerID = deref(consumerID)
 	if len(config) == 0 {
 		p.Config = "{}"
 	} else {

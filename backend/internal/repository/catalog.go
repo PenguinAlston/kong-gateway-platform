@@ -20,7 +20,7 @@ func NewCatalog(db *DB) *Catalog {
 	return &Catalog{db: db}
 }
 
-func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin) (err error) {
+func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin, upstreams []model.GatewayUpstream, targets []model.GatewayTarget) (err error) {
 	tx, err := c.db.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -44,17 +44,47 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 	if _, err = tx.Exec(ctx, `DELETE FROM services WHERE tenant_id = $1 AND environment = $2`, tenantID, env); err != nil {
 		return err
 	}
+	if _, err = tx.Exec(ctx, `DELETE FROM gateway_targets WHERE tenant_id = $1 AND environment = $2`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM gateway_upstreams WHERE tenant_id = $1 AND environment = $2`, tenantID, env); err != nil {
+		return err
+	}
 
 	now := time.Now().UTC()
+	for i := range upstreams {
+		item := upstreams[i]
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO gateway_upstreams (id, tenant_id, name, algorithm, slots, hash_on, environment, status, kong_id, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			item.ID, tenantID, item.Name, item.Algorithm, item.Slots, item.HashOn, env, item.Status, item.KongID, item.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range targets {
+		item := targets[i]
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO gateway_targets (id, tenant_id, upstream_id, target, weight, environment, status, kong_id, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			item.ID, tenantID, item.UpstreamID, item.Target, item.Weight, env, item.Status, item.KongID, item.CreatedAt); err != nil {
+			return err
+		}
+	}
 	for i := range services {
 		svc := services[i]
 		if svc.CreatedAt.IsZero() {
 			svc.CreatedAt = now
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			svc.ID, tenantID, svc.Name, svc.Protocol, svc.Host, svc.Port, svc.Path, svc.Status, svc.KongID, env, svc.CreatedAt); err != nil {
+			INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			svc.ID, tenantID, svc.Name, svc.Protocol, svc.Host, svc.Port, svc.Path, svc.Status, svc.KongID, env, nullable(svc.UpstreamID), svc.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -79,9 +109,9 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 			p.Config = "{}"
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, config, enabled, source, kong_id, environment, status, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13)`,
-			p.ID, tenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), p.Config, p.Enabled, p.Source, p.KongID, env, p.Status, p.CreatedAt); err != nil {
+			INSERT INTO plugins (id, tenant_id, name, plugin_name, service_id, route_id, consumer_id, config, enabled, source, kong_id, environment, status, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)`,
+			p.ID, tenantID, p.Name, p.PluginName, nullable(p.ServiceID), nullable(p.RouteID), nullable(p.ConsumerID), p.Config, p.Enabled, p.Source, p.KongID, env, p.Status, p.CreatedAt); err != nil {
 			return err
 		}
 	}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Card, Col, Row, Skeleton, Space, Statistic, Table, Tag } from 'antd'
-import { dashboard, environments, errorMessage } from '../api/client'
+import { Alert, Button, Card, Col, DatePicker, Row, Skeleton, Space, Statistic, Table, Tag, message } from 'antd'
+import { dashboard, environments, errorMessage, usage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import PageHeader from '../components/PageHeader'
@@ -52,7 +52,10 @@ function liveSyncCopy(environment, liveSync, fastApply) {
 }
 
 export default function Dashboard() {
-  const { environment } = useConsole()
+  const { environment, role } = useConsole()
+  const canExport = role === 'platform_admin' || role === 'tenant_admin'
+  const [exportRange, setExportRange] = useState(null)
+  const [exporting, setExporting] = useState(false)
   const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [], trend: [], service_usage: [], route_usage: [], mcp_usage_series: [], mcp_server_usage: [], recent_alerts: [] })
   const [envRows, setEnvRows] = useState([])
   const [loading, setLoading] = useState(true)
@@ -89,6 +92,28 @@ export default function Dashboard() {
   const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : environment !== 'prod'
   const fastApply = currentEnv ? Boolean(currentEnv.fast_apply) : environment === 'dev'
   const isEmpty = !loading && !error && Number(data.service_count || 0) === 0 && Number(data.route_count || 0) === 0
+
+  const onExport = async () => {
+    setExporting(true)
+    try {
+      const params = {}
+      if (exportRange?.[0]) params.from = exportRange[0].format('YYYY-MM-DD')
+      if (exportRange?.[1]) params.to = exportRange[1].format('YYYY-MM-DD')
+      const doc = await usage.export(params)
+      const blob = new Blob([doc.content || ''], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = doc.filename || 'usage.csv'
+      link.click()
+      URL.revokeObjectURL(url)
+      message.success('已导出用量 CSV')
+    } catch (err) {
+      message.error(errorMessage(err, '导出失败'))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div>
@@ -130,6 +155,15 @@ export default function Dashboard() {
           </Col>
         ))}
       </Row>
+      {canExport ? (
+        <Card title="用量导出" style={{ marginBottom: 24 }}>
+          <Space wrap>
+            <DatePicker.RangePicker value={exportRange} onChange={setExportRange} />
+            <Button type="primary" loading={exporting} onClick={onExport}>导出 CSV</Button>
+          </Space>
+          <p className="muted-text" style={{ marginBottom: 0, marginTop: 12 }}>按日期范围导出 usage_stats 与 MCP 用量。仅平台管理员和租户管理员可导出，文件不含密钥。</p>
+        </Card>
+      ) : null}
       <Row gutter={16} style={{ marginBottom: 24 }}>
         <Col span={12}>
           <Card

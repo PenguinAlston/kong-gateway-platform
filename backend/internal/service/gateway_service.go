@@ -42,7 +42,7 @@ type PluginStore interface {
 }
 
 type EnvironmentReplacer interface {
-	Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin) error
+	Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin, upstreams []model.GatewayUpstream, targets []model.GatewayTarget) error
 }
 
 type KongGateway interface {
@@ -61,6 +61,33 @@ type KongGateway interface {
 	ListServices(ctx context.Context) ([]kong.Service, error)
 	ListRoutes(ctx context.Context) ([]kong.Route, error)
 	ListPlugins(ctx context.Context) ([]kong.Plugin, error)
+	GetUpstream(ctx context.Context, id string) (*kong.Upstream, error)
+	CreateUpstream(ctx context.Context, body kong.Upstream) (*kong.Upstream, error)
+	UpdateUpstream(ctx context.Context, id string, body kong.Upstream) (*kong.Upstream, error)
+	DeleteUpstream(ctx context.Context, id string) error
+	ListUpstreams(ctx context.Context) ([]kong.Upstream, error)
+	GetTarget(ctx context.Context, upstreamID, targetID string) (*kong.Target, error)
+	CreateTarget(ctx context.Context, upstreamID string, body kong.Target) (*kong.Target, error)
+	DeleteTarget(ctx context.Context, upstreamID, targetID string) error
+	ListTargets(ctx context.Context, upstreamID string) ([]kong.Target, error)
+}
+
+// UpstreamStore persists Kong Upstream and Target rows.
+type UpstreamStore interface {
+	CreateUpstream(ctx context.Context, item *model.GatewayUpstream) error
+	UpdateUpstream(ctx context.Context, item *model.GatewayUpstream) error
+	DeleteUpstream(ctx context.Context, id string) error
+	GetUpstream(ctx context.Context, id string) (*model.GatewayUpstream, error)
+	ListUpstreams(ctx context.Context, tenantID, env string) ([]model.GatewayUpstream, error)
+	ListAllUpstreams(ctx context.Context, env string) ([]model.GatewayUpstream, error)
+	CountServicesByUpstream(ctx context.Context, upstreamID string) (int, error)
+	CreateTarget(ctx context.Context, item *model.GatewayTarget) error
+	UpdateTarget(ctx context.Context, item *model.GatewayTarget) error
+	DeleteTarget(ctx context.Context, id string) error
+	GetTarget(ctx context.Context, id string) (*model.GatewayTarget, error)
+	ListTargets(ctx context.Context, tenantID, env string) ([]model.GatewayTarget, error)
+	ListAllTargets(ctx context.Context, env string) ([]model.GatewayTarget, error)
+	ListTargetsByUpstream(ctx context.Context, upstreamID string) ([]model.GatewayTarget, error)
 }
 
 type CredentialLookup interface {
@@ -79,6 +106,14 @@ type GatewayService struct {
 	auditor     Auditor
 	usageIngest string
 	usageToken  string
+	apps        PluginConsumerResolver
+	upstreams   UpstreamStore
+}
+
+// PluginConsumerResolver looks up an App and ensures its Kong consumer exists.
+type PluginConsumerResolver interface {
+	PluginConsumerTenant(ctx context.Context, appID string) (string, error)
+	ResolvePluginConsumer(ctx context.Context, appID, tenantID string) (kongConsumerID string, err error)
 }
 
 type TenantReader interface {
@@ -91,6 +126,10 @@ func NewGatewayService(services ServiceStore, routes RouteStore, plugins PluginS
 
 func (s *GatewayService) SetCredentialLookup(lookup CredentialLookup) {
 	s.lookup = lookup
+}
+
+func (s *GatewayService) SetApps(apps PluginConsumerResolver) {
+	s.apps = apps
 }
 
 func (s *GatewayService) SetTenantReader(tenants TenantReader) {
@@ -108,6 +147,14 @@ func (s *GatewayService) SetUsageIngest(endpoint, token string) {
 
 func (s *GatewayService) SetMCP(mcp *MCPService) {
 	s.mcp = mcp
+}
+
+func (s *GatewayService) SetUpstreams(store UpstreamStore) {
+	s.upstreams = store
+}
+
+func (s *GatewayService) ManagesGatewayUpstreams() bool {
+	return s.upstreams != nil
 }
 
 func (s *GatewayService) ManagesMCP() bool {
@@ -480,7 +527,23 @@ func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (mo
 		Routes:        routes,
 		Plugins:       plugins,
 	}
+	if s.upstreams != nil {
+		gatewayUpstreams, err := s.upstreams.ListUpstreams(ctx, tenantID, env)
+		if err != nil {
+			return model.Snapshot{}, err
+		}
+		gatewayTargets, err := s.upstreams.ListTargets(ctx, tenantID, env)
+		if err != nil {
+			return model.Snapshot{}, err
+		}
+		snap.GatewayUpstreams = gatewayUpstreams
+		snap.GatewayTargets = gatewayTargets
+		snap.ResourceKinds = append(snap.ResourceKinds, "gateway_upstreams", "gateway_targets")
+	}
 	if s.mcp == nil {
+		if s.upstreams != nil {
+			snap.ResourceKinds = snapshotKinds(true, false)
+		}
 		return snap, nil
 	}
 	upstreams, servers, tools, err := s.mcp.Snapshot(ctx, tenantID, env)
@@ -491,7 +554,25 @@ func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (mo
 	snap.MCPUpstreams = upstreams
 	snap.MCPServers = servers
 	snap.MCPTools = tools
+	resources, prompts, bindings, err := s.mcp.SnapshotCatalog(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	snap.MCPResources = resources
+	snap.MCPPrompts = prompts
+	snap.MCPServerUpstreams = bindings
 	return snap, nil
+}
+
+func snapshotKinds(upstreams, mcp bool) []string {
+	kinds := append([]string(nil), model.LegacySnapshotResourceKinds...)
+	if upstreams {
+		kinds = append(kinds, "gateway_upstreams", "gateway_targets")
+	}
+	if mcp {
+		kinds = append(kinds, "mcp_upstreams", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_prompts", "mcp_server_upstreams")
+	}
+	return kinds
 }
 
 func (s *GatewayService) Replace(ctx context.Context, tenantID, env string, snap model.Snapshot) error {
@@ -503,7 +584,21 @@ func (s *GatewayService) Replace(ctx context.Context, tenantID, env string, snap
 		}
 		preservedTools = tools
 	}
-	if err := s.catalog.Replace(ctx, tenantID, env, snap.Services, snap.Routes, snap.Plugins); err != nil {
+	upstreams := snap.GatewayUpstreams
+	targets := snap.GatewayTargets
+	if s.upstreams != nil && !model.SnapshotManagesGatewayUpstreams(snap) {
+		currentUpstreams, err := s.upstreams.ListUpstreams(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		currentTargets, err := s.upstreams.ListTargets(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		upstreams = currentUpstreams
+		targets = currentTargets
+	}
+	if err := s.catalog.Replace(ctx, tenantID, env, snap.Services, snap.Routes, snap.Plugins, upstreams, targets); err != nil {
 		return err
 	}
 	if s.mcp == nil {
@@ -538,6 +633,22 @@ func (s *GatewayService) RefreshKongIDs(ctx context.Context, snap model.Snapshot
 		}
 		snap.Plugins[i].KongID = current.KongID
 	}
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(snap) {
+		for i := range snap.GatewayUpstreams {
+			current, err := s.upstreams.GetUpstream(ctx, snap.GatewayUpstreams[i].ID)
+			if err != nil {
+				return snap, err
+			}
+			snap.GatewayUpstreams[i].KongID = current.KongID
+		}
+		for i := range snap.GatewayTargets {
+			current, err := s.upstreams.GetTarget(ctx, snap.GatewayTargets[i].ID)
+			if err != nil {
+				return snap, err
+			}
+			snap.GatewayTargets[i].KongID = current.KongID
+		}
+	}
 	if s.mcp == nil || !model.SnapshotManagesMCP(snap) {
 		return snap, nil
 	}
@@ -557,6 +668,11 @@ func (s *GatewayService) RefreshKongIDs(ctx context.Context, snap model.Snapshot
 }
 
 func (s *GatewayService) Reconcile(ctx context.Context, snap model.Snapshot) error {
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(snap) {
+		if err := s.reconcileGatewayUpstreams(ctx, snap); err != nil {
+			return err
+		}
+	}
 	for i := range snap.Services {
 		if err := s.pushService(ctx, &snap.Services[i]); err != nil {
 			return err
@@ -612,6 +728,11 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 			}
 		}
 	}
+	if s.upstreams != nil && model.SnapshotManagesGatewayUpstreams(desired) {
+		if err := s.deleteGatewayUpstreamExtras(ctx, previous, desired); err != nil {
+			return err
+		}
+	}
 	if s.mcp == nil || !model.SnapshotManagesMCP(desired) {
 		return nil
 	}
@@ -619,10 +740,14 @@ func (s *GatewayService) DeleteExtras(ctx context.Context, previous, desired mod
 }
 
 func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) error {
+	host, err := s.kongServiceHost(ctx, svc)
+	if err != nil {
+		return err
+	}
 	body := kong.Service{
 		Name:     KongObjectName(svc.TenantID, svc.Environment, svc.Name),
 		Protocol: svc.Protocol,
-		Host:     svc.Host,
+		Host:     host,
 		Port:     svc.Port,
 		Path:     svc.Path,
 		Tags:     ownershipTags(svc.TenantID, svc.Environment, svc.ID, svc.UpdatedAt),
@@ -743,6 +868,16 @@ func (s *GatewayService) pushPlugin(ctx context.Context, p *model.Plugin) error 
 			return fmt.Errorf("%w: route is not synced to kong", ErrInvalid)
 		}
 		body.Route = &kong.Ref{ID: rt.KongID}
+	}
+	if p.ConsumerID != "" {
+		if s.apps == nil {
+			return fmt.Errorf("%w: consumer apps are required", ErrInvalid)
+		}
+		consumerID, err := s.apps.ResolvePluginConsumer(ctx, p.ConsumerID, p.TenantID)
+		if err != nil {
+			return err
+		}
+		body.Consumer = &kong.Ref{ID: consumerID}
 	}
 	if p.KongID == "" {
 		created, err := s.kong.CreatePlugin(ctx, body)
@@ -959,8 +1094,10 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	if p.Name == "" || p.PluginName == "" {
 		return fmt.Errorf("%w: name and plugin_name are required", ErrInvalid)
 	}
-	if p.ServiceID == "" && p.RouteID == "" {
-		return fmt.Errorf("%w: plugin must target a service or route", ErrInvalid)
+	p.ConsumerID = strings.TrimSpace(p.ConsumerID)
+	scope := pluginScope(p)
+	if scope == "" {
+		return fmt.Errorf("%w: plugin must target a service, route, consumer, or global scope", ErrInvalid)
 	}
 	if _, err := parseConfig(p.Config); err != nil {
 		return err
@@ -973,6 +1110,38 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	}
 	if p.Status == "" {
 		p.Status = "active"
+	}
+	if scope == pluginScopeGlobal {
+		if ActorFrom(ctx).Role != "platform_admin" {
+			return ErrForbidden
+		}
+		if p.TenantID == "" {
+			return fmt.Errorf("%w: tenant_id is required", ErrInvalid)
+		}
+		normalized, err := NormalizeEnv(p.Environment)
+		if err != nil {
+			return err
+		}
+		p.Environment = normalized
+		p.ServiceID = ""
+		p.RouteID = ""
+		p.ConsumerID = ""
+		return nil
+	}
+	if p.ConsumerID != "" {
+		if s.apps == nil {
+			return fmt.Errorf("%w: consumer apps are required", ErrInvalid)
+		}
+		appTenant, err := s.apps.PluginConsumerTenant(ctx, p.ConsumerID)
+		if err != nil {
+			return err
+		}
+		if p.TenantID == "" {
+			p.TenantID = appTenant
+		}
+		if appTenant != p.TenantID {
+			return ErrForbidden
+		}
 	}
 	var env string
 	if p.ServiceID != "" {
@@ -1007,6 +1176,14 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 			p.ServiceID = rt.ServiceID
 		}
 	}
+	if env == "" && p.ConsumerID != "" {
+		normalized, err := NormalizeEnv(p.Environment)
+		if err != nil {
+			return err
+		}
+		p.Environment = normalized
+		return nil
+	}
 	if p.Environment == "" {
 		p.Environment = env
 	}
@@ -1014,12 +1191,38 @@ func (s *GatewayService) preparePlugin(ctx context.Context, p *model.Plugin) err
 	if err != nil {
 		return err
 	}
-	if normalized != env {
+	if env != "" && normalized != env {
 		return fmt.Errorf("%w: plugin environment must match its target", ErrInvalid)
 	}
 	p.Environment = normalized
 	return nil
 }
+
+func pluginScope(p *model.Plugin) string {
+	if p == nil {
+		return ""
+	}
+	if strings.TrimSpace(p.ConsumerID) != "" {
+		return pluginScopeConsumer
+	}
+	if strings.TrimSpace(p.RouteID) != "" {
+		return pluginScopeRoute
+	}
+	if strings.TrimSpace(p.ServiceID) != "" {
+		return pluginScopeService
+	}
+	if strings.TrimSpace(p.ServiceID) == "" && strings.TrimSpace(p.RouteID) == "" && strings.TrimSpace(p.ConsumerID) == "" {
+		return pluginScopeGlobal
+	}
+	return ""
+}
+
+const (
+	pluginScopeGlobal   = "global"
+	pluginScopeService  = "service"
+	pluginScopeRoute    = "route"
+	pluginScopeConsumer = "consumer"
+)
 
 func prepareService(svc *model.Service) error {
 	svc.Name = strings.TrimSpace(svc.Name)
@@ -1144,6 +1347,9 @@ func mergePlugin(prev, incoming *model.Plugin) *model.Plugin {
 	}
 	if incoming.RouteID != "" {
 		next.RouteID = incoming.RouteID
+	}
+	if incoming.ConsumerID != "" {
+		next.ConsumerID = incoming.ConsumerID
 	}
 	if incoming.Config != "" {
 		next.Config = incoming.Config

@@ -54,7 +54,29 @@ type MCPStore interface {
 	ListToolsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPTool, error)
 	ListEnabledTools(ctx context.Context, serverID string) ([]model.MCPTool, error)
 	GetToolByName(ctx context.Context, serverID, name string) (*model.MCPTool, error)
-	ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) error
+	CreateResource(ctx context.Context, item *model.MCPResource) error
+	UpdateResource(ctx context.Context, item *model.MCPResource) error
+	DeleteResource(ctx context.Context, id string) error
+	GetResource(ctx context.Context, id string) (*model.MCPResource, error)
+	ListResources(ctx context.Context, tenantID, serverID string) ([]model.MCPResource, error)
+	ListResourcesByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPResource, error)
+	ListEnabledResources(ctx context.Context, serverID string) ([]model.MCPResource, error)
+	GetResourceByURI(ctx context.Context, serverID, uri string) (*model.MCPResource, error)
+	CreatePrompt(ctx context.Context, item *model.MCPPrompt) error
+	UpdatePrompt(ctx context.Context, item *model.MCPPrompt) error
+	DeletePrompt(ctx context.Context, id string) error
+	GetPrompt(ctx context.Context, id string) (*model.MCPPrompt, error)
+	ListPrompts(ctx context.Context, tenantID, serverID string) ([]model.MCPPrompt, error)
+	ListPromptsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPPrompt, error)
+	ListEnabledPrompts(ctx context.Context, serverID string) ([]model.MCPPrompt, error)
+	GetPromptByName(ctx context.Context, serverID, name string) (*model.MCPPrompt, error)
+	CreateServerUpstream(ctx context.Context, item *model.MCPServerUpstream) error
+	DeleteServerUpstream(ctx context.Context, id string) error
+	GetServerUpstream(ctx context.Context, id string) (*model.MCPServerUpstream, error)
+	ListServerUpstreams(ctx context.Context, serverID string) ([]model.MCPServerUpstream, error)
+	ListServerUpstreamsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPServerUpstream, error)
+	CountServerUpstreams(ctx context.Context, serverID string) (int, error)
+	ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool, resources []model.MCPResource, prompts []model.MCPPrompt, bindings []model.MCPServerUpstream) error
 }
 
 type MCPService struct {
@@ -70,6 +92,7 @@ type MCPService struct {
 	deployed       DeployedCatalog
 	usageIngest    string
 	usageToken     string
+	plugins        PluginStore
 }
 
 func NewMCPService(store MCPStore, services ServiceStore, routes RouteStore, kongClient KongGateway, platformInternalURL, publicProxyURL, runtimeSecret string) (*MCPService, error) {
@@ -97,6 +120,10 @@ func (s *MCPService) SetDeployedCatalog(catalog DeployedCatalog) {
 func (s *MCPService) SetUsageIngest(endpoint, token string) {
 	s.usageIngest = endpoint
 	s.usageToken = token
+}
+
+func (s *MCPService) SetPlugins(plugins PluginStore) {
+	s.plugins = plugins
 }
 
 func (s *MCPService) RuntimeSecret() string { return s.runtimeSecret }
@@ -194,6 +221,14 @@ func (s *MCPService) CreateServer(ctx context.Context, server *model.MCPServer) 
 	if err := s.store.CreateServer(ctx, server); err != nil {
 		return rolledBack(err, s.store.DeleteUpstream(ctx, upstream.ID))
 	}
+	if err := s.ensurePrimaryBinding(ctx, server); err != nil {
+		delServer := s.store.DeleteServer(ctx, server.ID)
+		delUpstream := s.store.DeleteUpstream(ctx, upstream.ID)
+		if delServer != nil {
+			return rolledBack(err, delServer)
+		}
+		return rolledBack(err, delUpstream)
+	}
 	if LiveSync(server.Env) {
 		if err := s.pushServer(ctx, server); err != nil {
 			if cleanupErr := s.cleanupKong(ctx, server); cleanupErr != nil {
@@ -267,6 +302,9 @@ func (s *MCPService) DeleteServer(ctx context.Context, id, callerTenant string) 
 	if err := authorize(prev.TenantID, callerTenant); err != nil {
 		return err
 	}
+	if err := s.collectServerUpstreamIDs(ctx, prev); err != nil {
+		return err
+	}
 	if LiveSync(prev.Env) {
 		previousStatus := prev.Status
 		if prev.Status != statusKongDeleted {
@@ -291,14 +329,14 @@ func (s *MCPService) DeleteServer(ctx context.Context, id, callerTenant string) 
 		if err := s.store.DeleteServer(ctx, id); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
-		if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
+		if err := s.deleteCollectedUpstreams(ctx, prev); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
 	} else {
 		if err := s.store.DeleteServer(ctx, id); err != nil {
 			return err
 		}
-		if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
+		if err := s.deleteCollectedUpstreams(ctx, prev); err != nil {
 			return err
 		}
 	}
@@ -331,6 +369,9 @@ func (s *MCPService) CreateTool(ctx context.Context, tool *model.MCPTool, caller
 	if err := s.prepareTool(ctx, tool, server); err != nil {
 		return err
 	}
+	if err := s.rejectToolNameConflict(ctx, server, tool); err != nil {
+		return err
+	}
 	if err := s.store.CreateTool(ctx, tool); err != nil {
 		return err
 	}
@@ -354,6 +395,9 @@ func (s *MCPService) UpdateTool(ctx context.Context, incoming *model.MCPTool, ca
 	}
 	next := mergeMCPTool(prev, incoming)
 	if err := s.prepareTool(ctx, next, server); err != nil {
+		return err
+	}
+	if err := s.rejectToolNameConflict(ctx, server, next); err != nil {
 		return err
 	}
 	if err := s.store.UpdateTool(ctx, next); err != nil {
@@ -475,9 +519,34 @@ func (s *MCPService) prepareTool(ctx context.Context, tool *model.MCPTool, serve
 	tool.Description = strings.TrimSpace(tool.Description)
 	tool.HTTPMethod = strings.ToUpper(strings.TrimSpace(tool.HTTPMethod))
 	tool.PathTemplate = strings.TrimSpace(tool.PathTemplate)
-	if !mcpToolPattern.MatchString(tool.Name) {
-		return fmt.Errorf("%w: tool name must match %s", ErrInvalid, mcpToolPattern.String())
+	if err := s.ensurePrimaryBinding(ctx, server); err != nil {
+		return err
 	}
+	aggregated, err := s.serverAggregated(ctx, server)
+	if err != nil {
+		return err
+	}
+	if tool.UpstreamID == "" {
+		tool.UpstreamID = server.UpstreamID
+	}
+	binding, err := s.bindingForTool(ctx, server, tool.UpstreamID)
+	if err != nil {
+		return err
+	}
+	sourceName := strings.TrimSpace(tool.SourceName)
+	if sourceName == "" {
+		sourceName = tool.Name
+	}
+	published, err := publishedToolName(binding.Namespace, sourceName, aggregated)
+	if err != nil {
+		return err
+	}
+	tool.SourceName = strings.TrimPrefix(sourceName, binding.Namespace+".")
+	if tool.SourceName == "" {
+		tool.SourceName = sourceName
+	}
+	tool.Name = published
+	tool.UpstreamID = binding.UpstreamID
 	switch tool.HTTPMethod {
 	case "GET", "POST", "PUT", "PATCH", "DELETE":
 	default:
@@ -571,7 +640,23 @@ func (s *MCPService) decorateServer(ctx context.Context, server *model.MCPServer
 	}
 	server.GatewayURL = s.publicProxyURL + server.GatewayPath
 	server.ToolAuthMode = toolAuthMode(server.ToolAuthMode)
-	return s.attachUpstream(ctx, server)
+	if err := s.attachUpstream(ctx, server); err != nil {
+		return err
+	}
+	if err := s.ensurePrimaryBinding(ctx, server); err != nil {
+		return err
+	}
+	bindings, err := s.store.ListServerUpstreams(ctx, server.ID)
+	if err != nil {
+		return err
+	}
+	decorated, err := s.decorateBindings(ctx, bindings)
+	if err != nil {
+		return err
+	}
+	server.Upstreams = decorated
+	server.Aggregated = len(decorated) > 1
+	return nil
 }
 
 func (s *MCPService) attachUpstream(ctx context.Context, server *model.MCPServer) error {
@@ -643,6 +728,67 @@ func (s *MCPService) persistResolvedUpstream(ctx context.Context, server *model.
 	return s.store.UpdateServer(ctx, server)
 }
 
+func (s *MCPService) collectServerUpstreamIDs(ctx context.Context, server *model.MCPServer) error {
+	if server == nil {
+		return nil
+	}
+	bindings, err := s.store.ListServerUpstreams(ctx, server.ID)
+	if err != nil {
+		return err
+	}
+	server.Upstreams = append([]model.MCPServerUpstream(nil), bindings...)
+	return nil
+}
+
+func (s *MCPService) deleteCollectedUpstreams(ctx context.Context, server *model.MCPServer) error {
+	if server == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	if server.UpstreamID != "" {
+		seen[server.UpstreamID] = true
+	}
+	for _, binding := range server.Upstreams {
+		if binding.UpstreamID != "" {
+			seen[binding.UpstreamID] = true
+		}
+	}
+	for upstreamID := range seen {
+		if err := s.deleteUnusedUpstream(ctx, upstreamID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *MCPService) bindingForTool(ctx context.Context, server *model.MCPServer, upstreamID string) (*model.MCPServerUpstream, error) {
+	list, err := s.store.ListServerUpstreams(ctx, server.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].UpstreamID == upstreamID {
+			copy := list[i]
+			return &copy, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: tool upstream is not attached to this Gateway Server", ErrInvalid)
+}
+
+func (s *MCPService) rejectToolNameConflict(ctx context.Context, server *model.MCPServer, tool *model.MCPTool) error {
+	existing, err := s.store.GetToolByName(ctx, server.ID, tool.Name)
+	if err != nil {
+		if err == repository.ErrNotFound {
+			return nil
+		}
+		return err
+	}
+	if existing.ID != tool.ID {
+		return fmt.Errorf("%w: tool name %s already exists on this Gateway Server", ErrInvalid, tool.Name)
+	}
+	return nil
+}
+
 func (s *MCPService) deleteUnusedUpstream(ctx context.Context, upstreamID string) error {
 	if upstreamID == "" {
 		return nil
@@ -683,17 +829,24 @@ func (s *MCPService) pushServer(ctx context.Context, server *model.MCPServer) er
 	if s.kong == nil {
 		return fmt.Errorf("%w: kong client is required", ErrInvalid)
 	}
-	if server.Mode == mcpModeRestAdapter {
-		server.UpstreamURL = s.runtimeUpstream(server.ID)
-		if err := s.persistResolvedUpstream(ctx, server); err != nil {
-			return err
-		}
-	}
-	resolved, err := s.resolvedUpstreamURL(ctx, server)
+	runtime, err := s.usesRuntime(ctx, server)
 	if err != nil {
 		return err
 	}
-	server.UpstreamURL = resolved
+	if runtime {
+		server.UpstreamURL = s.runtimeUpstream(server.ID)
+		if server.Mode == mcpModeRestAdapter {
+			if err := s.persistResolvedUpstream(ctx, server); err != nil {
+				return err
+			}
+		}
+	} else {
+		resolved, err := s.resolvedUpstreamURL(ctx, server)
+		if err != nil {
+			return err
+		}
+		server.UpstreamURL = resolved
+	}
 	upstream, err := parseMCPUpstream(server.UpstreamURL)
 	if err != nil {
 		return err
@@ -768,6 +921,7 @@ func (s *MCPService) pushMCPService(ctx context.Context, server *model.MCPServer
 
 func (s *MCPService) pushMCPRoute(ctx context.Context, server *model.MCPServer, tags []string) error {
 	strip := true
+	// Streamable HTTP uses POST for JSON-RPC, GET for the optional SSE stream, and DELETE to end a session.
 	methods := []string{"GET", "POST", "DELETE"}
 	body := kong.Route{
 		Name:      KongObjectName(server.TenantID, server.Env, "mcp-"+server.Slug+"-route"),
@@ -821,7 +975,11 @@ func (s *MCPService) syncRatePlugin(ctx context.Context, server *model.MCPServer
 }
 
 func (s *MCPService) syncTransformPlugin(ctx context.Context, server *model.MCPServer, tags []string) error {
-	if server.Mode != mcpModeRestAdapter {
+	runtime, err := s.usesRuntime(ctx, server)
+	if err != nil {
+		return err
+	}
+	if !runtime {
 		return s.deletePluginIfPresent(ctx, server, &server.KongTransformPluginID)
 	}
 	if strings.TrimSpace(s.runtimeSecret) == "" {
@@ -1001,6 +1159,12 @@ func mergeMCPTool(prev, incoming *model.MCPTool) *model.MCPTool {
 	if incoming.Name != "" {
 		next.Name = incoming.Name
 	}
+	if incoming.SourceName != "" {
+		next.SourceName = incoming.SourceName
+	}
+	if incoming.UpstreamID != "" {
+		next.UpstreamID = incoming.UpstreamID
+	}
 	next.Description = incoming.Description
 	if incoming.HTTPMethod != "" {
 		next.HTTPMethod = incoming.HTTPMethod
@@ -1178,6 +1342,35 @@ func (s *MCPService) Snapshot(ctx context.Context, tenantID, env string) ([]mode
 	return upstreams, servers, tools, nil
 }
 
+// SnapshotCatalog captures resources, prompts, and upstream bindings for one tenant environment.
+func (s *MCPService) SnapshotCatalog(ctx context.Context, tenantID, env string) ([]model.MCPResource, []model.MCPPrompt, []model.MCPServerUpstream, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, nil, nil, err
+	}
+	resources, err := s.store.ListResourcesByTenantEnv(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	prompts, err := s.store.ListPromptsByTenantEnv(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	bindings, err := s.store.ListServerUpstreamsByTenantEnv(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if resources == nil {
+		resources = []model.MCPResource{}
+	}
+	if prompts == nil {
+		prompts = []model.MCPPrompt{}
+	}
+	if bindings == nil {
+		bindings = []model.MCPServerUpstream{}
+	}
+	return resources, prompts, bindings, nil
+}
+
 // RestoreToolLinks puts service_id and route_id back on tools after an unmanaged
 // MCP rollback replaced services and routes. Catalog deletes SET NULL those FKs.
 func (s *MCPService) RestoreToolLinks(ctx context.Context, tools []model.MCPTool) error {
@@ -1217,14 +1410,51 @@ func (s *MCPService) ReplaceEnvironment(ctx context.Context, tenantID, env strin
 	for i := range tools {
 		tools[i].TenantID = tenantID
 	}
-	return s.store.ReplaceEnvironment(ctx, tenantID, env, upstreams, servers, tools)
+	resources := append([]model.MCPResource(nil), snap.MCPResources...)
+	prompts := append([]model.MCPPrompt(nil), snap.MCPPrompts...)
+	bindings := append([]model.MCPServerUpstream(nil), snap.MCPServerUpstreams...)
+	if !snapshotHasKind(snap, "mcp_resources") {
+		live, _, _, err := s.SnapshotCatalog(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		resources = live
+	}
+	if !snapshotHasKind(snap, "mcp_prompts") {
+		_, live, _, err := s.SnapshotCatalog(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		prompts = live
+	}
+	if !snapshotHasKind(snap, "mcp_server_upstreams") {
+		_, _, live, err := s.SnapshotCatalog(ctx, tenantID, env)
+		if err != nil {
+			return err
+		}
+		bindings = live
+	}
+	for i := range resources {
+		resources[i].TenantID = tenantID
+	}
+	for i := range prompts {
+		prompts[i].TenantID = tenantID
+	}
+	for i := range bindings {
+		bindings[i].TenantID = tenantID
+	}
+	return s.store.ReplaceEnvironment(ctx, tenantID, env, upstreams, servers, tools, resources, prompts, bindings)
 }
 
 // Reconcile pushes snapshot MCP servers to Kong and retags owned objects.
 func (s *MCPService) Reconcile(ctx context.Context, snap model.Snapshot) error {
 	for i := range snap.MCPServers {
 		server := snap.MCPServers[i]
-		if server.Mode == mcpModeRestAdapter {
+		runtime, err := s.usesRuntime(ctx, &server)
+		if err != nil {
+			return err
+		}
+		if runtime {
 			server.UpstreamURL = s.runtimeUpstream(server.ID)
 		}
 		if err := s.pushServer(ctx, &server); err != nil {

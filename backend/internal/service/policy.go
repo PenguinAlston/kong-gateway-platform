@@ -12,6 +12,8 @@ import (
 const (
 	policyScopeService            = "service"
 	policyScopeRoute              = "route"
+	policyScopeGlobal             = "global"
+	policyScopeConsumer           = "consumer"
 	conflictDuplicateRateLimiting = "duplicate_rate_limiting"
 	conflictDuplicatePlugin       = "duplicate_plugin"
 )
@@ -24,6 +26,7 @@ type EffectivePlugin struct {
 	Scope         string `json:"scope"`
 	ServiceID     string `json:"service_id,omitempty"`
 	RouteID       string `json:"route_id,omitempty"`
+	ConsumerID    string `json:"consumer_id,omitempty"`
 	Enabled       bool   `json:"enabled"`
 	Source        string `json:"source"`
 	SystemManaged bool   `json:"system_managed"`
@@ -52,11 +55,13 @@ type EffectiveRoutePolicies struct {
 
 // EffectiveServicePolicies groups plugins for one mapped service.
 type EffectiveServicePolicies struct {
-	ServiceID      string                   `json:"service_id"`
-	ServiceName    string                   `json:"service_name"`
-	ServicePlugins []EffectivePlugin        `json:"service_plugins"`
-	Routes         []EffectiveRoutePolicies `json:"routes"`
-	Conflicts      []PolicyConflict         `json:"conflicts"`
+	ServiceID       string                   `json:"service_id"`
+	ServiceName     string                   `json:"service_name"`
+	ServicePlugins  []EffectivePlugin        `json:"service_plugins"`
+	GlobalPlugins   []EffectivePlugin        `json:"global_plugins"`
+	ConsumerPlugins []EffectivePlugin        `json:"consumer_plugins"`
+	Routes          []EffectiveRoutePolicies `json:"routes"`
+	Conflicts       []PolicyConflict         `json:"conflicts"`
 }
 
 // EffectivePolicyView is the read-only API, service, or MCP policies payload.
@@ -83,6 +88,7 @@ func toEffectivePlugin(plugin model.Plugin, scope string) EffectivePlugin {
 		Scope:         scope,
 		ServiceID:     plugin.ServiceID,
 		RouteID:       plugin.RouteID,
+		ConsumerID:    plugin.ConsumerID,
 		Enabled:       plugin.Enabled,
 		Source:        plugin.Source,
 		SystemManaged: pluginSystemManaged(plugin.Source),
@@ -201,14 +207,15 @@ func detectPolicyConflicts(routeID, routeName string, enabled []EffectivePlugin)
 	return conflicts
 }
 
-func buildRoutePolicies(route model.Route, servicePlugins, allPlugins []EffectivePlugin) EffectiveRoutePolicies {
+func buildRoutePolicies(route model.Route, servicePlugins, allPlugins, globalPlugins []EffectivePlugin) EffectiveRoutePolicies {
 	routePlugins := make([]EffectivePlugin, 0)
 	for _, plugin := range allPlugins {
-		if plugin.RouteID == route.ID {
+		if plugin.RouteID == route.ID && plugin.ConsumerID == "" {
 			routePlugins = append(routePlugins, plugin)
 		}
 	}
-	enabled := append(enabledPlugins(servicePlugins), enabledPlugins(routePlugins)...)
+	enabled := append(enabledPlugins(globalPlugins), enabledPlugins(servicePlugins)...)
+	enabled = append(enabled, enabledPlugins(routePlugins)...)
 	if enabled == nil {
 		enabled = []EffectivePlugin{}
 	}
@@ -267,6 +274,9 @@ func (s *GatewayService) servicePolicyView(ctx context.Context, svc model.Servic
 		if plugin.TenantID != "" && plugin.TenantID != svc.TenantID {
 			continue
 		}
+		if plugin.ConsumerID != "" {
+			continue
+		}
 		scope := policyScopeService
 		if plugin.RouteID != "" {
 			scope = policyScopeRoute
@@ -277,6 +287,10 @@ func (s *GatewayService) servicePolicyView(ctx context.Context, svc model.Servic
 			servicePlugins = append(servicePlugins, item)
 		}
 	}
+	globalPlugins, consumerPlugins, err := s.scopedPolicyPlugins(ctx, svc.TenantID, svc.Environment)
+	if err != nil {
+		return nil, err
+	}
 	routeViews := make([]EffectiveRoutePolicies, 0)
 	for _, route := range routes {
 		if route.TenantID != "" && route.TenantID != svc.TenantID {
@@ -285,15 +299,36 @@ func (s *GatewayService) servicePolicyView(ctx context.Context, svc model.Servic
 		if routeFilter != nil && !routeFilter[route.ID] {
 			continue
 		}
-		routeViews = append(routeViews, buildRoutePolicies(route, servicePlugins, all))
+		routeViews = append(routeViews, buildRoutePolicies(route, servicePlugins, all, globalPlugins))
 	}
 	return &EffectiveServicePolicies{
-		ServiceID:      svc.ID,
-		ServiceName:    svc.Name,
-		ServicePlugins: servicePlugins,
-		Routes:         routeViews,
-		Conflicts:      collectConflicts(routeViews),
+		ServiceID:       svc.ID,
+		ServiceName:     svc.Name,
+		ServicePlugins:  servicePlugins,
+		GlobalPlugins:   globalPlugins,
+		ConsumerPlugins: consumerPlugins,
+		Routes:          routeViews,
+		Conflicts:       collectConflicts(routeViews),
 	}, nil
+}
+
+func (s *GatewayService) scopedPolicyPlugins(ctx context.Context, tenantID, env string) ([]EffectivePlugin, []EffectivePlugin, error) {
+	listed, err := s.plugins.List(ctx, tenantID, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	globalPlugins := make([]EffectivePlugin, 0)
+	consumerPlugins := make([]EffectivePlugin, 0)
+	for _, plugin := range listed {
+		if plugin.ConsumerID != "" {
+			consumerPlugins = append(consumerPlugins, toEffectivePlugin(plugin, policyScopeConsumer))
+			continue
+		}
+		if plugin.ServiceID == "" && plugin.RouteID == "" {
+			globalPlugins = append(globalPlugins, toEffectivePlugin(plugin, policyScopeGlobal))
+		}
+	}
+	return globalPlugins, consumerPlugins, nil
 }
 
 func (s *APICatalogService) SetPlugins(plugins PluginStore) {
@@ -377,7 +412,24 @@ func (s *MCPService) EffectivePolicies(ctx context.Context, serverID, callerTena
 		return nil, err
 	}
 	routePlugins := s.mcpRoutePlugins(server)
-	enabled := enabledPlugins(routePlugins)
+	globalPlugins := []EffectivePlugin{}
+	consumerPlugins := []EffectivePlugin{}
+	if s.plugins != nil {
+		listed, err := s.plugins.List(ctx, server.TenantID, server.Env)
+		if err != nil {
+			return nil, err
+		}
+		for _, plugin := range listed {
+			if plugin.ConsumerID != "" {
+				consumerPlugins = append(consumerPlugins, toEffectivePlugin(plugin, policyScopeConsumer))
+				continue
+			}
+			if plugin.ServiceID == "" && plugin.RouteID == "" {
+				globalPlugins = append(globalPlugins, toEffectivePlugin(plugin, policyScopeGlobal))
+			}
+		}
+	}
+	enabled := append(enabledPlugins(globalPlugins), enabledPlugins(routePlugins)...)
 	routeName := server.Name
 	conflicts := detectPolicyConflicts(server.KongRouteID, routeName, enabled)
 	routeView := EffectiveRoutePolicies{
@@ -389,11 +441,13 @@ func (s *MCPService) EffectivePolicies(ctx context.Context, serverID, callerTena
 		Conflicts:      conflicts,
 	}
 	serviceView := EffectiveServicePolicies{
-		ServiceID:      server.KongServiceID,
-		ServiceName:    server.Name,
-		ServicePlugins: []EffectivePlugin{},
-		Routes:         []EffectiveRoutePolicies{routeView},
-		Conflicts:      conflicts,
+		ServiceID:       server.KongServiceID,
+		ServiceName:     server.Name,
+		ServicePlugins:  []EffectivePlugin{},
+		GlobalPlugins:   globalPlugins,
+		ConsumerPlugins: consumerPlugins,
+		Routes:          []EffectiveRoutePolicies{routeView},
+		Conflicts:       conflicts,
 	}
 	return &EffectivePolicyView{
 		Kind:           "mcp",

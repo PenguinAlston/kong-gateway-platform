@@ -3,7 +3,20 @@ package service
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 )
+
+var mcpSSEEnabled atomic.Bool
+
+// SetMCPSSEEnabled records whether the built-in runtime implements GET SSE and DELETE sessions.
+func SetMCPSSEEnabled(enabled bool) {
+	mcpSSEEnabled.Store(enabled)
+}
+
+// MCPSSEEnabled reports the process-wide optional SSE switch.
+func MCPSSEEnabled() bool {
+	return mcpSSEEnabled.Load()
+}
 
 const (
 	mcpTransportStreamableHTTP = "streamable_http"
@@ -38,8 +51,9 @@ type MCPModeCapabilities struct {
 
 // MCPCapabilityMatrix is the server-side source of truth for MCP protocol claims.
 type MCPCapabilityMatrix struct {
-	Runtime string                         `json:"runtime"`
-	Modes   map[string]MCPModeCapabilities `json:"modes"`
+	Runtime    string                         `json:"runtime"`
+	SSEEnabled bool                           `json:"sse_enabled"`
+	Modes      map[string]MCPModeCapabilities `json:"modes"`
 }
 
 func supportedCapability(detail string) MCPCapability {
@@ -57,37 +71,57 @@ func upstreamCapability(detail string) MCPCapability {
 // MCPCapabilities reports what the current runtime actually implements.
 // Save validation and the console both read this matrix.
 func MCPCapabilities() MCPCapabilityMatrix {
+	enabled := MCPSSEEnabled()
+	restAdapter := MCPModeCapabilities{
+		Mode:              mcpModeRestAdapter,
+		AllowedTransports: []string{mcpTransportStreamableHTTP},
+		StreamableHTTP: supportedCapability(
+			"POST JSON-RPC is supported. GET on the built-in runtime returns 405 because SSE is not enabled. DELETE session teardown is not registered.",
+		),
+		SSE: unsupportedCapability(mcpRuntimeGETSSEDisabledMessage),
+		JSONRPCPost: supportedCapability(
+			"Clients send JSON-RPC with POST /mcp/runtime/:server_id through Kong.",
+		),
+		Initialize: supportedCapability(
+			"initialize is implemented and advertises tools, resources, and prompts.",
+		),
+		Tools: supportedCapability(
+			"tools/list and tools/call are implemented by the rest_adapter runtime.",
+		),
+		Resources: supportedCapability(
+			"resources/list, resources/read, and resources/templates/list are implemented by the rest_adapter runtime.",
+		),
+		Prompts: supportedCapability(
+			"prompts/list and prompts/get are implemented by the rest_adapter runtime.",
+		),
+	}
+	proxySSE := upstreamCapability(
+		"Kong forwards GET to the upstream MCP URL. The platform runtime does not implement SSE and does not probe the upstream. Saving transport=sse stores a client hint only.",
+	)
+	if enabled {
+		restAdapter.AllowedTransports = []string{mcpTransportStreamableHTTP, mcpTransportSSE}
+		restAdapter.StreamableHTTP = supportedCapability(
+			"POST JSON-RPC is supported. GET opens an SSE stream and DELETE ends the session. Kong still authenticates the caller and injects the runtime secret.",
+		)
+		restAdapter.SSE = supportedCapability(
+			"GET /mcp/runtime/:server_id opens a text/event-stream. DELETE ends the session. Direct runtime access without the Kong-injected secret is rejected.",
+		)
+		proxySSE = upstreamCapability(
+			"Single-upstream proxy still forwards GET to the upstream. Aggregated proxy servers use the platform runtime GET stream when MCP_SSE_ENABLED is on. The platform does not probe the upstream.",
+		)
+	}
 	return MCPCapabilityMatrix{
-		Runtime: "mcp-gateway",
+		Runtime:    "mcp-gateway",
+		SSEEnabled: enabled,
 		Modes: map[string]MCPModeCapabilities{
-			mcpModeRestAdapter: {
-				Mode:              mcpModeRestAdapter,
-				AllowedTransports: []string{mcpTransportStreamableHTTP},
-				StreamableHTTP: supportedCapability(
-					"POST JSON-RPC is supported. GET on the built-in runtime returns 405 because SSE is not enabled. DELETE session teardown is not registered.",
-				),
-				SSE: unsupportedCapability(mcpRuntimeGETSSEDisabledMessage),
-				JSONRPCPost: supportedCapability(
-					"Clients send JSON-RPC with POST /mcp/runtime/:server_id through Kong.",
-				),
-				Initialize: supportedCapability(
-					"initialize is implemented and advertises tools only.",
-				),
-				Tools: supportedCapability(
-					"tools/list and tools/call are implemented by the rest_adapter runtime.",
-				),
-				Resources: unsupportedCapability("resources/* returns method not found."),
-				Prompts:   unsupportedCapability("prompts/* returns method not found."),
-			},
+			mcpModeRestAdapter: restAdapter,
 			mcpModeProxy: {
 				Mode:              mcpModeProxy,
 				AllowedTransports: []string{mcpTransportStreamableHTTP, mcpTransportSSE},
 				StreamableHTTP: upstreamCapability(
 					"Kong forwards GET, POST, and DELETE to the upstream MCP URL. The platform does not implement Streamable HTTP and does not probe the upstream.",
 				),
-				SSE: upstreamCapability(
-					"Kong forwards GET to the upstream MCP URL. The platform runtime does not implement SSE and does not probe the upstream. Saving transport=sse stores a client hint only.",
-				),
+				SSE: proxySSE,
 				JSONRPCPost: upstreamCapability(
 					"Kong forwards POST to the upstream MCP URL. Protocol success depends on the upstream and is not probed.",
 				),

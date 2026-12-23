@@ -24,6 +24,7 @@ import {
   UserOutlined,
   AppstoreOutlined,
   ClusterOutlined,
+  BookOutlined,
 } from '@ant-design/icons'
 import { auth, clearSession } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -46,6 +47,7 @@ const environments = [
 const paletteItems = [
   { path: '/', label: '工作台', hint: '工作台 · 用量、告警与接入入口' },
   { path: '/apis', label: 'API 列表', hint: 'API 管理 · 目录、定义与网关映射' },
+  { path: '/portal', label: '开发者门户', hint: 'API 管理 · 只读文档、入口与凭证用法' },
   { path: '/guide', label: 'API 接入向导', hint: 'API 管理 · 名称、后端、路径、认证与测试' },
   { path: '/services', label: '服务（高级）', hint: 'API 管理 · Kong Service' },
   { path: '/routes', label: '全部路由（高级）', hint: 'API 管理 · Kong Route' },
@@ -82,6 +84,7 @@ function menuFor(role) {
       label: 'API 管理',
       children: [
         { key: '/apis', icon: <ApiOutlined />, label: 'API 列表' },
+        { key: '/portal', icon: <BookOutlined />, label: '开发者门户' },
         { key: '/guide', icon: <RocketOutlined />, label: 'API 接入向导' },
         { key: '/services', icon: <ApiOutlined />, label: '服务（高级）' },
         { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由（高级）' },
@@ -147,6 +150,7 @@ function menuFor(role) {
 
 function selectedMenuKey(pathname, hash) {
   if (pathname === '/apis' || pathname.startsWith('/apis/')) return '/apis'
+  if (pathname === '/portal' || pathname.startsWith('/portal/')) return '/portal'
   if (pathname === '/apps' || pathname.startsWith('/apps/')) return '/apps'
   if (pathname.startsWith('/services')) return '/services'
   if (pathname === '/mcp/new') return '/mcp/new'

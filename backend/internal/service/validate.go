@@ -117,10 +117,7 @@ func ValidateSnapshot(snap model.Snapshot) model.ValidateResult {
 		if strings.TrimSpace(plugin.PluginName) == "" {
 			addFieldError(&result, "plugin", label, "plugin_name", "plugin_name is required")
 		}
-		if plugin.ServiceID == "" && plugin.RouteID == "" {
-			addFieldError(&result, "plugin", label, "target", "plugin must target a service or route")
-			continue
-		}
+		// Empty service, route, and consumer is a Kong global plugin.
 		if plugin.ServiceID != "" {
 			if _, ok := services[plugin.ServiceID]; !ok {
 				addFieldError(&result, "plugin", label, "service_id", "service "+plugin.ServiceID+" is missing")
@@ -142,10 +139,49 @@ func ValidateSnapshot(snap model.Snapshot) model.ValidateResult {
 		}
 	}
 
+	if model.SnapshotManagesGatewayUpstreams(snap) {
+		validateGatewayUpstreams(&result, snap, services)
+	}
 	if model.SnapshotManagesMCP(snap) {
 		validateMCPSnapshot(&result, snap, services, routes)
 	}
 	return result
+}
+
+func validateGatewayUpstreams(result *model.ValidateResult, snap model.Snapshot, services map[string]model.Service) {
+	upstreams := map[string]model.GatewayUpstream{}
+	names := map[string]string{}
+	for _, upstream := range snap.GatewayUpstreams {
+		label := nameOrID(strings.TrimSpace(upstream.Name), upstream.ID)
+		if strings.TrimSpace(upstream.Name) == "" {
+			addFieldError(result, "gateway_upstream", upstream.ID, "name", "name is required")
+		} else if prev, ok := names[upstream.Name]; ok {
+			addFieldError(result, "gateway_upstream", upstream.Name, "name", "duplicate upstream name also used by "+prev)
+		} else {
+			names[upstream.Name] = upstream.ID
+		}
+		if snap.Environment != "" && upstream.Environment != "" && upstream.Environment != snap.Environment {
+			addFieldError(result, "gateway_upstream", label, "environment", "environment must match the revision")
+		}
+		upstreams[upstream.ID] = upstream
+	}
+	for _, target := range snap.GatewayTargets {
+		label := nameOrID(strings.TrimSpace(target.Target), target.ID)
+		if strings.TrimSpace(target.Target) == "" {
+			addFieldError(result, "gateway_target", target.ID, "target", "target is required")
+		}
+		if _, ok := upstreams[target.UpstreamID]; !ok {
+			addFieldError(result, "gateway_target", label, "upstream_id", "upstream "+target.UpstreamID+" is missing")
+		}
+	}
+	for _, svc := range services {
+		if strings.TrimSpace(svc.UpstreamID) == "" {
+			continue
+		}
+		if _, ok := upstreams[svc.UpstreamID]; !ok {
+			addFieldError(result, "service", nameOrID(svc.Name, svc.ID), "upstream_id", "upstream "+svc.UpstreamID+" is missing")
+		}
+	}
 }
 
 func validateMCPSnapshot(result *model.ValidateResult, snap model.Snapshot, services map[string]model.Service, routes map[string]model.Route) {

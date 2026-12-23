@@ -1,104 +1,212 @@
 # 前端控制台模块划分
 
+本文描述当前仓库里真实运行的控制台。页面使用 React JSX，状态保存在 `ConsoleContext`。
+
 ## 1. 技术选型
 
-- React 18 + TypeScript + Vite
-- Ant Design 5.x 组件库
-- React Router 6 路由
-- Zustand 状态管理
-- Axios + 请求拦截（Token 注入、错误统一处理）
-- ECharts 图表
+- React 18 + JSX + Vite
+- Ant Design 5.x 与 `@ant-design/icons`
+- React Router 6
+- React Context：`frontend/src/context/ConsoleContext.jsx` 保存登录用户、角色、租户、环境和写权限
+- Axios：全部请求走 `frontend/src/api/client.js`，注入 `Authorization` 与 `X-Tenant-ID`，401 时清理会话，超时 15 秒
+- dayjs：凭证过期时间等日期选择
+- 工作台用量趋势用页面内的柱状条渲染
+
+开发服务器端口 `5173`，`/api/` 代理到后端 `8080`。生产构建命令是 `npm run build`。
 
 ## 2. 目录结构
 
 ```
-src/
-├── api/              # 接口定义（按模块拆分）
-├── components/       # 通用组件
-│   ├── ProTable/     # 增强表格
-│   ├── ProForm/      # 增强表单
-│   ├── CodeEditor/   # JSON/YAML 编辑器
-│   └── StatusTag/    # 状态标签
-├── layouts/          # 布局（侧边栏 + 顶栏）
-├── pages/
-│   ├── dashboard/    # 仪表盘
-│   ├── services/     # 服务管理
-│   ├── routes/       # 路由管理
-│   ├── plugins/      # 插件管理
-│   ├── credentials/  # 凭证管理
-│   ├── policies/     # 策略管理
-│   ├── tenants/      # 租户管理
-│   ├── users/        # 用户与权限
-│   ├── environments/ # 环境管理
-│   ├── versions/     # 版本与发布
-│   ├── audit/        # 审计日志
-│   ├── monitoring/   # 监控告警
-│   └── settings/     # 系统设置
-├── stores/           # 状态管理
-├── hooks/            # 自定义 Hooks
-├── utils/            # 工具函数
-└── types/            # TypeScript 类型定义
+frontend/src/
+├── api/client.js              # 唯一 API 客户端
+├── components/                # 布局、调试、MCP 面板、表格与确认组件
+│   ├── Layout.jsx             # 侧栏 + 顶栏
+│   ├── CommandPalette.jsx     # Ctrl/Cmd+K 快速跳转
+│   ├── DebugPanel.jsx         # API 在线调试
+│   ├── McpDebugPanel.jsx      # MCP 在线调试
+│   ├── EffectivePoliciesPanel.jsx
+│   ├── ServiceUpstreamPanel.jsx
+│   ├── OpenAPIImportModal.jsx
+│   └── PluginFields.jsx
+├── context/ConsoleContext.jsx
+├── hooks/                     # useConsoleLoad、useDebouncedValue
+├── pages/                     # 每个路由对应一个 JSX 页面
+├── utils/                     # 生命周期文案、MCP 能力、搜索、格式化
+├── styles/console.css
+├── App.jsx                    # 路由表
+└── main.jsx
 ```
 
-## 3. 页面模块详情
+页面文件：`Login.jsx`、`Dashboard.jsx`、`Apis.jsx`、`ApiDetail.jsx`、`Portal.jsx`、`PortalDetail.jsx`、`Guide.jsx`、`Services.jsx`、`ServiceDetail.jsx`、`Routes.jsx`、`Debug.jsx`、`McpGateway.jsx`、`McpOnboard.jsx`、`McpServerDetail.jsx`、`McpConsumers.jsx`、`Apps.jsx`、`Credentials.jsx`、`Quotas.jsx`、`Plugins.jsx`、`ConfigVersions.jsx`、`Alerts.jsx`、`RequestLogs.jsx`、`AuditLogs.jsx`、`Tenants.jsx`、`Clusters.jsx`。
 
-### 3.1 仪表盘
-- 全局 QPS / 错误率 / 延迟卡片
-- 租户数量、路由数量、凭证数量统计
-- 最近发布记录
-- 告警列表（未处理）
+## 3. 导航与角色
 
-### 3.2 服务管理
-- 服务列表（名称、上游地址、状态）
-- 创建/编辑服务（表单：名称、协议、主机、端口、路径）
-- 服务详情（关联路由、插件、健康状态）
+侧栏按七个业务域分组：工作台、API 管理、MCP 管理、流量治理、发布中心、可观测性、平台管理。
 
-### 3.3 路由管理
-- 路由列表（路径、方法、绑定服务、启用插件）
-- 创建/编辑路由（路径、方法、Header 匹配、上游服务）
-- 路由详情（插件配置、流量统计）
-- 导入 OpenAPI / Swagger：选择服务、粘贴或上传文档 → 预览识别出的路由并勾选（新建 / 更新 / 无变化）→ 导入到该服务，超配额时预览标红并整体拒绝
+| 分组 | 路由 |
+|------|------|
+| 工作台 | `/` |
+| API 管理 | `/apis`、`/apis/:id`、`/portal`、`/portal/:id`、`/guide`、`/services`、`/services/:id`、`/routes`、`/debug` |
+| MCP 管理 | `/mcp`、`/mcp/new`、`/mcp/:id`、`/mcp/consumers` |
+| 流量治理 | `/apps`、`/credentials`、`/quotas`、`/plugins` |
+| 发布中心 | `/versions`（含 `#sync`、`#deck`、`#drift`） |
+| 可观测性 | `/alerts`、`/request-logs`、`/audit` |
+| 平台管理 | `/tenants`、`/clusters`（仅 `platform_admin`） |
 
-### 3.4 插件管理
-- 按服务/路由维度的插件列表
-- 插件市场（可用插件目录 + 启用/禁用）
-- 插件配置表单（每种插件独立表单）
+角色：
 
-### 3.5 凭证管理
-- API Key 列表（名称、绑定实体、状态、过期时间、最后使用）
-- 签发向导（选择类型 → 绑定实体 → 设置权限/过期）
-- 吊销/轮换操作（二次确认）
+- `platform_admin`：顶栏选择租户；未选租户时列表是跨租户只读视图，写操作被禁用。可管理默认网关集群，并可创建 Global 插件。
+- `tenant_admin`：管理本租户资源。
+- `tenant_user`：只读。看不到平台管理。创建、修改、删除、发布、回滚、同步、吊销和 MCP 调试返回拒绝。
 
-### 3.6 策略管理
-- 策略列表（类型、范围、目标、状态）
-- 策略编辑器（限流/配额/IP 控制等表单）
-- 策略冲突检测提示
+顶栏还有环境切换 `dev | staging | prod`、接入向导、告警角标、用户菜单和快速跳转。`prod` 有醒目警告。`dev` 标明快速应用：服务、路由、插件和 MCP 保存会立即同步到 Kong。`prod` 保存只写期望配置，需到发布中心 Deploy。凭证签发、轮换和吊销始终立即生效。
 
-### 3.7 租户管理
-- 租户列表（名称、状态、套餐、配额使用）
-- 租户详情（用户、配置、用量、审计）
-- 开通/停用/配额调整
+## 4. 保存语义
 
-### 3.8 版本与发布
-- 版本列表（版本号、状态、发布时间、操作人）
-- 版本对比（diff 视图）
-- 发布/回滚操作（确认 + 目标环境选择）
+`frontend/src/utils/lifecycle.js` 按当前环境给出保存/删除提示：
 
-### 3.9 审计日志
-- 时间线视图
-- 多维筛选（操作人、动作、资源、时间）
-- 变更前后对比
-- 导出
+- `dev`：快速应用，保存后立即同步到 Kong
+- `staging`：保存后立即同步到 Kong
+- `prod`：保存只写入期望配置，需校验并 Deploy 后才作用到 Kong
 
-### 3.10 监控告警
-- Grafana 嵌入或自建图表
-- 告警规则配置
-- 告警历史
+删除服务前会展示级联的路由和插件数量。`prod` 下删除或回滚需要输入资源名确认。
 
-## 4. 交互规范
+## 5. 页面模块详情
 
-- 所有列表页：搜索 + 筛选 + 分页 + 批量操作
-- 所有写操作：二次确认（危险操作用 Modal 明确提示）
-- 长操作：进度提示 + 结果通知
-- 表单：实时校验 + 提交 loading
-- 空状态：引导文案 + 快捷创建入口
+### 5.1 登录 `/login`
+
+用户名密码登录。成功后写入 token 与用户信息；租户用户同时写入 `tenant_id`。已登录访问 `/login` 会回到工作台。
+
+### 5.2 工作台 `/`
+
+- 接入入口：API 接入向导、API 列表、服务（高级）、MCP Server
+- 当前环境保存状态（快速应用 / 保存即同步 / 期望配置）
+- 租户、服务、路由、凭证计数
+- 近 7 日 REST 调用与 MCP 调用分开展示
+- 按服务、按路由、按 MCP Server 的用量
+- 最近告警
+- `platform_admin` 与 `tenant_admin` 可按日期范围导出用量 CSV（不含密钥）
+
+### 5.3 API 列表 `/apis` 与 API 详情 `/apis/:id`
+
+业务用户从 API 目录开始浏览。
+
+- 列表：名称、标识、状态、当前版本；可新建、编辑、删除
+- 详情页签：定义、版本、映射、生效策略、订阅、发布历史、流量
+- 定义可保存元数据，并上传/下载 OpenAPI
+- 映射指向已有服务和路由
+- 订阅把应用授权到该 API 及可选路由集合。没有订阅时 key-auth 仍按租户放行；出现订阅后映射路由使用 Kong OSS ACL
+- 发布历史读取修订与 Deployment；流量读取仪表盘用量。未映射时显示空状态
+
+### 5.4 开发者门户 `/portal`、`/portal/:id`
+
+已登录租户用户可查看只读文档。文档优先使用定义上的 OpenAPI，否则使用映射路由列表。页面展示网关入口、curl 示例和 API Key / JWT 用法。不提供匿名公开门户，也不显示密钥。
+
+### 5.5 API 接入向导 `/guide`
+
+步骤：API 名称 → 后端 → 对外路径 → 认证 → 测试。保存时创建 Service 与 Route，可选签发凭证，并尽量写入 API 目录映射。内置毕昇（BISHENG）预设。成功后链接到 API 详情、服务详情和在线调试。
+
+### 5.6 服务（高级）`/services` 与服务详情 `/services/:id`
+
+`/services` 管理 Kong Service：名称、协议、主机、端口、路径。列表可搜索，删除前展示级联影响。
+
+`/services/:id` 是当前 API 映射的工作区，页签包括：
+
+- 路由：创建、编辑、删除该服务下的路由
+- 插件：挂到当前服务或该服务的路由；结构化表单覆盖 `rate-limiting`、`key-auth`、`jwt`、`cors`、`ip-restriction`、`request-transformer`，可切换高级 JSON
+- 负载均衡：可选绑定 Kong Upstream / Target。绑定后 Service.host 使用 Upstream 名称。算法默认 round-robin。健康检查、Cookie/Header 哈希和 Certificate / SNI 不在本页表单中
+- 生效策略：只读列出服务与路由插件、系统托管徽章，并提示重复的 rate-limiting
+- 限流配额
+- 在线测试：与 `/debug` 共用 `DebugPanel`
+
+### 5.7 全部路由 `/routes`
+
+跨服务的高级路由列表。显示服务名、路径 Tag、方法和 `strip_path`。支持「导入 OpenAPI」：选择服务，粘贴或上传 Swagger 2.0 / OpenAPI 3，预览新建 / 更新 / 无变化后勾选导入；超配额时预览标红并整体拒绝。导入可附到 API 定义。
+
+### 5.8 在线调试 `/debug`
+
+高级入口。请求只打到平台配置的 Kong 数据面代理，沿用顶栏租户与环境。未选择租户，或路径在当前租户与环境下匹配不到路由时不能发送。结果包含状态码、耗时、响应头、响应体预览、匹配路由、`X-Request-ID` 和可复制 curl。
+
+### 5.9 插件中心 `/plugins`
+
+用于发现和高级管理。日常策略在服务详情或 MCP 详情编辑。插件可挂到服务、路由、Consumer 或 Global。Global 仅 `platform_admin` 可创建，因为共享集群上的全局插件作用于所有租户和环境。系统托管插件有徽章，不能从本页删除。
+
+### 5.10 应用 `/apps` 与凭证 `/credentials`
+
+应用是凭证所属的调用方身份。默认应用承接迁移前的租户凭证，Kong Consumer 名为 `{tenant}--consumer--default`；新建应用使用 `{tenant}--app--{slug}`。
+
+凭证页签发、轮换、吊销当前租户应用下的 API Key 或 JWT。签发时选择应用，可设置 `expires_at`。密钥明文只展示一次。轮换后旧密钥立即失效，操作需二次确认。凭证变更始终立即写入 Kong。
+
+### 5.11 配额与限流 `/quotas`
+
+查看租户路由数 / QPS 配额，并把路由限流同步到 Kong `rate-limiting` 插件。
+
+### 5.12 配置版本与回滚 `/versions`
+
+发布中心页面，包含：
+
+- 保存版本快照：记录当前服务、路由、插件、MCP 与 Upstream/Target，并创建供后续 Diff 使用的修订
+- 校验与 Diff
+- Deploy：先校验，再推 Kong，读回校验通过后记为成功。失败任务可重试，且不会重复创建 Kong 对象
+- prod 审批：策略开启时，Deploy 与 Reconcile 需要与编辑人不同的审批人
+- 成功 Deployment 列表与回滚：只能回滚到成功 Deployment 的修订
+- 漂移检测：只读对比最近成功修订与默认集群；未打平台标签的外来对象只报告
+- Reconcile：显式创建 Deployment，重新应用最近成功修订
+- 环境提升：预览后写入目标环境并创建 Deployment；可覆盖上游 Host/Port
+- decK YAML 导出，以及导入前 dry-run 预览
+
+### 5.13 告警 `/alerts`、请求日志 `/request-logs`、审计 `/audit`
+
+- 告警：错误率与延迟阈值、Webhook、规则启用开关、历史页签
+- 请求日志：按租户、路由、状态、类型（API / MCP）和 Request ID 检索。保留 7 天。Authorization、API Key、Cookie 和运行时密钥不入库
+- 审计：按动作、资源类型和用户筛选，展示字段级 before/after，可导出 JSON 或 CSV
+
+### 5.14 租户与用户 `/tenants`、网关集群 `/clusters`
+
+- 平台管理员可创建租户（套餐、路由配额、QPS 配额、初始租户管理员）。租户管理员可为本租户添加用户。当前页面提供开通和列表，没有停用/删除流程
+- `/clusters` 仅平台管理员可编辑默认 Gateway Cluster 的 Admin URL、认证和状态，并查看 Control Plane / Data Plane 健康。当前仍是单集群
+
+## 6. MCP 管理
+
+协议细节以 `docs/12-mcp-gateway.md` 和服务端 `GET /api/v1/mcp/capabilities` 为准。控制台读取该矩阵，不把未实现的传输写成已支持。
+
+### 6.1 MCP 网关列表 `/mcp`
+
+列出当前环境的 Gateway Server：名称、模式、传输、网关地址、认证、限流、状态。名称链接到详情。可写角色可编辑或删除。新建跳转到 `/mcp/new`。
+
+`rest_adapter` 的传输选项读取能力矩阵。`MCP_SSE_ENABLED` 关闭时只提供 Streamable HTTP；若历史数据仍是 `sse`，列表显示「SSE（运行时未启用）」。开启后可选 SSE。`proxy` 可保留 SSE 作为客户端提示，文案写明取决于上游、平台未探测。
+
+### 6.2 MCP 接入向导 `/mcp/new`
+
+步骤：模式 → 连接 → 认证与限流 → 保存。传输选项读取能力矩阵。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。保存后打开 `/mcp/:id?tab=client`。`rest_adapter` 随后可在详情中添加 Tools 并调试。
+
+### 6.3 MCP Server 详情 `/mcp/:id`
+
+页签：
+
+- 概览：Gateway Server 字段与网关地址
+- 上游：展示 MCP Upstream；可附加多个同模式 Upstream 并设置 namespace。`proxy` 提供「测试上游连接」，只访问已存储 URL
+- Tools / Resources / Prompts：仅当能力矩阵对应项 `supported=true` 时显示。当前 `rest_adapter` 支持这三项；`proxy` 不由平台实现
+- 策略：编辑认证、每分钟限流和 Tool 授权默认（`allow` / `deny`）
+- 生效策略：只读
+- 在线调试：仅当 `tools.supported=true`。覆盖 `tools/list` 与 `tools/call`。未选择租户，或 Server 环境与顶栏不一致时不能发送
+- 客户端配置：可选择 MCP Consumer，复制 Cursor / BISHENG / Claude Desktop 片段
+
+`rest_adapter` 的 Streamable HTTP 使用 POST JSON-RPC。`MCP_SSE_ENABLED` 默认关闭，此时内置运行时 `GET /mcp/runtime/:server_id` 返回 405。开启后 GET 打开 SSE 流，DELETE 结束会话，控制台按能力矩阵提供 SSE 选项。
+
+### 6.4 MCP Consumer `/mcp/consumers`
+
+MCP 客户端是具名身份，绑定一个应用。可签发 API Key 或 JWT，并按 Gateway Server 配置 Tool 授权子集。`rest_adapter` 运行时执行授权；默认 `allow`，`deny` 为显式拒绝。被拒绝的调用写入审计。
+
+## 7. 交互规范
+
+当前控制台实际遵循：
+
+- 列表页：防抖搜索、加载骨架、空状态引导、失败可重试
+- 写操作：`tenant_user` 与未选租户的平台管理员看不到或不能提交写按钮
+- 危险操作：`DangerConfirm`；prod 删除/回滚需输入资源名
+- 表单：失焦校验、提交 loading、关闭未保存表单时确认丢弃
+- 长文本：省略号 + Tooltip
+- 数字列：等宽数字
+- 键盘：跳到主要内容、Ctrl/Cmd+K 快速跳转
+- 空状态：说明下一步，并在可写时提供创建入口

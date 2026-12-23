@@ -17,11 +17,13 @@ import (
 )
 
 type memDB struct {
-	mu       sync.Mutex
-	services []model.Service
-	routes   []model.Route
-	plugins  []model.Plugin
-	versions []model.ConfigVersion
+	mu        sync.Mutex
+	services  []model.Service
+	routes    []model.Route
+	plugins   []model.Plugin
+	versions  []model.ConfigVersion
+	upstreams []model.GatewayUpstream
+	targets   []model.GatewayTarget
 }
 
 func (m *memDB) Create(ctx context.Context, s *model.Service) error {
@@ -119,7 +121,7 @@ func (m *memDB) listServices(tenantID, env string, allTenants bool) ([]model.Ser
 	return out, nil
 }
 
-func (m *memDB) Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin) error {
+func (m *memDB) Replace(ctx context.Context, tenantID, env string, services []model.Service, routes []model.Route, plugins []model.Plugin, upstreams []model.GatewayUpstream, targets []model.GatewayTarget) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	kept := make([]model.Service, 0, len(m.services))
@@ -130,6 +132,22 @@ func (m *memDB) Replace(ctx context.Context, tenantID, env string, services []mo
 		kept = append(kept, svc)
 	}
 	m.services = append(kept, services...)
+	keptUpstreams := make([]model.GatewayUpstream, 0, len(m.upstreams))
+	for _, item := range m.upstreams {
+		if item.TenantID == tenantID && item.Environment == env {
+			continue
+		}
+		keptUpstreams = append(keptUpstreams, item)
+	}
+	m.upstreams = append(keptUpstreams, upstreams...)
+	keptTargets := make([]model.GatewayTarget, 0, len(m.targets))
+	for _, item := range m.targets {
+		if item.TenantID == tenantID && item.Environment == env {
+			continue
+		}
+		keptTargets = append(keptTargets, item)
+	}
+	m.targets = append(keptTargets, targets...)
 	return nil
 }
 
@@ -288,7 +306,8 @@ func (a pluginAdapter) listPlugins(tenantID, env string, allTenants bool) ([]mod
 	defer a.mu.Unlock()
 	out := make([]model.Plugin, 0)
 	for _, plugin := range a.plugins {
-		if (allTenants || plugin.TenantID == tenantID) && (env == "" || plugin.Environment == env) {
+		global := plugin.ServiceID == "" && plugin.RouteID == "" && plugin.ConsumerID == ""
+		if (allTenants || plugin.TenantID == tenantID || global) && (env == "" || plugin.Environment == env) {
 			out = append(out, plugin)
 		}
 	}
@@ -563,4 +582,191 @@ func (m *memConfigs) NextVersion(ctx context.Context, tenantID, env string) (int
 }
 func (m *memConfigs) DefaultClusterID(ctx context.Context) (string, error) {
 	return "cluster-1", nil
+}
+
+func (m *memDB) CreateUpstream(ctx context.Context, item *model.GatewayUpstream) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if item.ID == "" {
+		item.ID = fmt.Sprintf("up-%d", len(m.upstreams)+1)
+	}
+	m.upstreams = append(m.upstreams, *item)
+	return nil
+}
+
+func (m *memDB) UpdateUpstream(ctx context.Context, item *model.GatewayUpstream) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.upstreams {
+		if m.upstreams[i].ID == item.ID {
+			m.upstreams[i] = *item
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+
+func (m *memDB) DeleteUpstream(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.upstreams[:0]
+	found := false
+	for _, item := range m.upstreams {
+		if item.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, item)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	m.upstreams = next
+	targets := m.targets[:0]
+	for _, item := range m.targets {
+		if item.UpstreamID != id {
+			targets = append(targets, item)
+		}
+	}
+	m.targets = targets
+	return nil
+}
+
+func (m *memDB) GetUpstream(ctx context.Context, id string) (*model.GatewayUpstream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, item := range m.upstreams {
+		if item.ID == id {
+			copy := item
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (m *memDB) ListUpstreams(ctx context.Context, tenantID, env string) ([]model.GatewayUpstream, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return m.listUpstreams(tenantID, env, false)
+}
+
+func (m *memDB) ListAllUpstreams(ctx context.Context, env string) ([]model.GatewayUpstream, error) {
+	return m.listUpstreams("", env, true)
+}
+
+func (m *memDB) listUpstreams(tenantID, env string, allTenants bool) ([]model.GatewayUpstream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.GatewayUpstream, 0)
+	for _, item := range m.upstreams {
+		if (allTenants || item.TenantID == tenantID) && (env == "" || item.Environment == env) {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (m *memDB) CountServicesByUpstream(ctx context.Context, upstreamID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, svc := range m.services {
+		if svc.UpstreamID == upstreamID {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *memDB) CreateTarget(ctx context.Context, item *model.GatewayTarget) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if item.ID == "" {
+		item.ID = fmt.Sprintf("tg-%d", len(m.targets)+1)
+	}
+	m.targets = append(m.targets, *item)
+	return nil
+}
+
+func (m *memDB) UpdateTarget(ctx context.Context, item *model.GatewayTarget) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.targets {
+		if m.targets[i].ID == item.ID {
+			m.targets[i] = *item
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+
+func (m *memDB) DeleteTarget(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.targets[:0]
+	found := false
+	for _, item := range m.targets {
+		if item.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, item)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	m.targets = next
+	return nil
+}
+
+func (m *memDB) GetTarget(ctx context.Context, id string) (*model.GatewayTarget, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, item := range m.targets {
+		if item.ID == id {
+			copy := item
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (m *memDB) ListTargets(ctx context.Context, tenantID, env string) ([]model.GatewayTarget, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.GatewayTarget, 0)
+	for _, item := range m.targets {
+		if item.TenantID == tenantID && (env == "" || item.Environment == env) {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (m *memDB) ListAllTargets(ctx context.Context, env string) ([]model.GatewayTarget, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.GatewayTarget, 0)
+	for _, item := range m.targets {
+		if env == "" || item.Environment == env {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (m *memDB) ListTargetsByUpstream(ctx context.Context, upstreamID string) ([]model.GatewayTarget, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.GatewayTarget, 0)
+	for _, item := range m.targets {
+		if item.UpstreamID == upstreamID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
 }

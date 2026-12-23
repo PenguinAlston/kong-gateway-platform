@@ -49,6 +49,15 @@ export const dashboard = {
   get: () => client.get('/dashboard').then((r) => r.data),
 }
 
+export const usage = {
+  export: (params) => client.get('/usage/export', { params }).then((r) => r.data),
+}
+
+export const portal = {
+  list: (environment) => client.get('/portal', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/portal/apis/${id}`).then((r) => r.data),
+}
+
 export const requestLogs = {
   list: (params) => client.get('/request-logs', { params }).then((r) => r.data),
 }
@@ -108,6 +117,21 @@ export const services = {
   create: (data) => client.post('/services', data).then((r) => r.data),
   update: (id, data) => client.put(`/services/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/services/${id}`).then((r) => r.data),
+  attachUpstream: (id, data) => client.post(`/services/${id}/upstream`, data).then((r) => r.data),
+  detachUpstream: (id) => client.delete(`/services/${id}/upstream`).then((r) => r.data),
+  enableLoadBalance: (id) => client.post(`/services/${id}/load-balance`).then((r) => r.data),
+}
+
+export const gatewayUpstreams = {
+  list: (environment) => client.get('/upstreams', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/upstreams/${id}`).then((r) => r.data),
+  create: (data) => client.post('/upstreams', data).then((r) => r.data),
+  update: (id, data) => client.put(`/upstreams/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/upstreams/${id}`).then((r) => r.data),
+  listTargets: (id) => client.get(`/upstreams/${id}/targets`).then((r) => r.data),
+  createTarget: (id, data) => client.post(`/upstreams/${id}/targets`, data).then((r) => r.data),
+  updateTarget: (id, targetId, data) => client.put(`/upstreams/${id}/targets/${targetId}`, data).then((r) => r.data),
+  removeTarget: (id, targetId) => client.delete(`/upstreams/${id}/targets/${targetId}`).then((r) => r.data),
 }
 
 export const routes = {
@@ -233,6 +257,17 @@ export const mcp = {
   createTool: (id, data) => client.post(`/mcp/servers/${id}/tools`, data).then((r) => r.data),
   updateTool: (id, toolId, data) => client.put(`/mcp/servers/${id}/tools/${toolId}`, data).then((r) => r.data),
   removeTool: (id, toolId) => client.delete(`/mcp/servers/${id}/tools/${toolId}`).then((r) => r.data),
+  listResources: (id) => client.get(`/mcp/servers/${id}/resources`).then((r) => r.data),
+  createResource: (id, data) => client.post(`/mcp/servers/${id}/resources`, data).then((r) => r.data),
+  updateResource: (id, resourceId, data) => client.put(`/mcp/servers/${id}/resources/${resourceId}`, data).then((r) => r.data),
+  removeResource: (id, resourceId) => client.delete(`/mcp/servers/${id}/resources/${resourceId}`).then((r) => r.data),
+  listPrompts: (id) => client.get(`/mcp/servers/${id}/prompts`).then((r) => r.data),
+  createPrompt: (id, data) => client.post(`/mcp/servers/${id}/prompts`, data).then((r) => r.data),
+  updatePrompt: (id, promptId, data) => client.put(`/mcp/servers/${id}/prompts/${promptId}`, data).then((r) => r.data),
+  removePrompt: (id, promptId) => client.delete(`/mcp/servers/${id}/prompts/${promptId}`).then((r) => r.data),
+  listServerUpstreams: (id) => client.get(`/mcp/servers/${id}/upstreams`).then((r) => r.data),
+  attachUpstream: (id, data) => client.post(`/mcp/servers/${id}/upstreams`, data).then((r) => r.data),
+  detachUpstream: (id, bindingId) => client.delete(`/mcp/servers/${id}/upstreams/${bindingId}`).then((r) => r.data),
   test: (id, data) => client.post(`/mcp/servers/${id}/test`, data, { timeout: 60000 }).then((r) => r.data),
   clientConfig: (id, consumerId) => client.get(`/mcp/servers/${id}/client-config`, { params: consumerId ? { consumer_id: consumerId } : {} }).then((r) => r.data),
   toolAuth: (id) => client.get(`/mcp/servers/${id}/tool-auth`).then((r) => r.data),

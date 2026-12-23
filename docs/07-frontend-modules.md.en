@@ -1,104 +1,212 @@
 # Frontend Console Module Breakdown
 
+This document describes the console that actually runs in this repository. Pages use React JSX, and state lives in `ConsoleContext`.
+
 ## 1. Technology Choices
 
-- React 18 + TypeScript + Vite
-- Ant Design 5.x component library
-- React Router 6 for routing
-- Zustand for state management
-- Axios + request interceptors (token injection and unified error handling)
-- ECharts for charts
+- React 18 + JSX + Vite
+- Ant Design 5.x and `@ant-design/icons`
+- React Router 6
+- React Context: `frontend/src/context/ConsoleContext.jsx` holds the signed-in user, role, tenant, environment, and write access
+- Axios: every request goes through `frontend/src/api/client.js`, which injects `Authorization` and `X-Tenant-ID`, clears the session on 401, and uses a 15-second timeout
+- dayjs: date pickers such as credential expiry
+- Workbench usage trends are in-page bars
+
+The dev server listens on `5173` and proxies `/api/` to backend `8080`. The production build command is `npm run build`.
 
 ## 2. Directory Structure
 
 ```
-src/
-├── api/              # API definitions (split by module)
-├── components/       # Shared components
-│   ├── ProTable/     # Enhanced table
-│   ├── ProForm/      # Enhanced form
-│   ├── CodeEditor/   # JSON/YAML editor
-│   └── StatusTag/    # Status tag
-├── layouts/          # Layout (sidebar + top bar)
-├── pages/
-│   ├── dashboard/    # Dashboard
-│   ├── services/     # Service management
-│   ├── routes/       # Route management
-│   ├── plugins/      # Plugin management
-│   ├── credentials/  # Credential management
-│   ├── policies/     # Policy management
-│   ├── tenants/      # Tenant management
-│   ├── users/        # Users and permissions
-│   ├── environments/ # Environment management
-│   ├── versions/     # Versions and publishing
-│   ├── audit/        # Audit logs
-│   ├── monitoring/   # Monitoring and alerts
-│   └── settings/     # System settings
-├── stores/           # State management
-├── hooks/            # Custom Hooks
-├── utils/            # Utility functions
-└── types/            # TypeScript type definitions
+frontend/src/
+├── api/client.js              # The only API client
+├── components/                # Layout, debug, MCP panels, table and confirm helpers
+│   ├── Layout.jsx             # Sidebar + top bar
+│   ├── CommandPalette.jsx     # Ctrl/Cmd+K jump
+│   ├── DebugPanel.jsx         # API online debug
+│   ├── McpDebugPanel.jsx      # MCP online debug
+│   ├── EffectivePoliciesPanel.jsx
+│   ├── ServiceUpstreamPanel.jsx
+│   ├── OpenAPIImportModal.jsx
+│   └── PluginFields.jsx
+├── context/ConsoleContext.jsx
+├── hooks/                     # useConsoleLoad, useDebouncedValue
+├── pages/                     # One JSX page per route
+├── utils/                     # Lifecycle copy, MCP capabilities, search, formatting
+├── styles/console.css
+├── App.jsx                    # Route table
+└── main.jsx
 ```
 
-## 3. Page Module Details
+Page files: `Login.jsx`, `Dashboard.jsx`, `Apis.jsx`, `ApiDetail.jsx`, `Portal.jsx`, `PortalDetail.jsx`, `Guide.jsx`, `Services.jsx`, `ServiceDetail.jsx`, `Routes.jsx`, `Debug.jsx`, `McpGateway.jsx`, `McpOnboard.jsx`, `McpServerDetail.jsx`, `McpConsumers.jsx`, `Apps.jsx`, `Credentials.jsx`, `Quotas.jsx`, `Plugins.jsx`, `ConfigVersions.jsx`, `Alerts.jsx`, `RequestLogs.jsx`, `AuditLogs.jsx`, `Tenants.jsx`, `Clusters.jsx`.
 
-### 3.1 Dashboard
-- Global QPS / error rate / latency cards
-- Counts of tenants, routes, and credentials
-- Recent publish records
-- Alert list (unhandled)
+## 3. Navigation and Roles
 
-### 3.2 Service Management
-- Service list (name, upstream address, status)
-- Create/edit a service (form: name, protocol, host, port, path)
-- Service detail (associated routes, plugins, health status)
+The sidebar is grouped into seven business domains: Workbench, API management, MCP management, Traffic policy, Release, Observability, and Platform.
 
-### 3.3 Route Management
-- Route list (path, methods, bound service, enabled plugins)
-- Create/edit a route (path, methods, header matching, upstream service)
-- Route detail (plugin configuration, traffic statistics)
-- OpenAPI / Swagger import: pick a service, paste or upload a document → preview the recognized routes and select them (create / update / unchanged) → import onto the service; when the route quota is exceeded the preview turns red and the import is rejected as a whole
+| Group | Routes |
+|------|------|
+| Workbench | `/` |
+| API management | `/apis`, `/apis/:id`, `/portal`, `/portal/:id`, `/guide`, `/services`, `/services/:id`, `/routes`, `/debug` |
+| MCP management | `/mcp`, `/mcp/new`, `/mcp/:id`, `/mcp/consumers` |
+| Traffic policy | `/apps`, `/credentials`, `/quotas`, `/plugins` |
+| Release | `/versions` (including `#sync`, `#deck`, `#drift`) |
+| Observability | `/alerts`, `/request-logs`, `/audit` |
+| Platform | `/tenants`, `/clusters` (`platform_admin` only) |
 
-### 3.4 Plugin Management
-- Plugin list scoped by service or route
-- Plugin marketplace (catalog of available plugins, plus enable/disable)
-- Plugin configuration forms (a dedicated form for each plugin)
+Roles:
 
-### 3.5 Credential Management
-- API Key list (name, bound entity, status, expiry time, last used)
-- Issuance wizard (choose a type → bind an entity → set permissions/expiry)
-- Revoke/rotate actions (confirmation required)
+- `platform_admin`: picks a tenant in the top bar. With no tenant selected, lists are a cross-tenant read-only view and writes are disabled. Can manage the default gateway cluster and create Global plugins.
+- `tenant_admin`: manages resources in the current tenant.
+- `tenant_user`: read-only. Cannot see Platform. Create, update, delete, publish, rollback, sync, revoke, and MCP debug are rejected.
 
-### 3.6 Policy Management
-- Policy list (type, scope, target, status)
-- Policy editor (forms for rate limiting, quotas, IP control, and so on)
-- Hints when a policy conflict is detected
+The top bar also has the `dev | staging | prod` switcher, the onboarding guide, an alert badge, the user menu, and quick jump. `prod` shows a prominent warning. `dev` labels fast-apply: saving a service, route, plugin, or MCP server syncs to Kong immediately. `prod` saves write desired state only and need Deploy in the release center. Credential issue, rotate, and revoke always take effect immediately.
 
-### 3.7 Tenant Management
-- Tenant list (name, status, plan, quota usage)
-- Tenant detail (users, configuration, usage, audit)
-- Provision / suspend / adjust quota
+## 4. Save Semantics
 
-### 3.8 Versions and Publishing
-- Version list (version number, status, publish time, operator)
-- Version comparison (diff view)
-- Publish/rollback actions (confirmation + target-environment selection)
+`frontend/src/utils/lifecycle.js` supplies save and delete copy for the current environment:
 
-### 3.9 Audit Logs
-- Timeline view
-- Multi-dimensional filters (operator, action, resource, time)
-- Before-and-after comparison of a change
-- Export
+- `dev`: fast-apply; save syncs to Kong immediately
+- `staging`: save syncs to Kong immediately
+- `prod`: save writes desired state only; validate and Deploy before Kong changes
 
-### 3.10 Monitoring and Alerting
-- Embedded Grafana, or charts built in-house
-- Alert rule configuration
-- Alert history
+Deleting a service shows the cascaded route and plugin counts. In `prod`, delete and rollback require typing the resource name.
 
-## 4. Interaction Guidelines
+## 5. Page Module Details
 
-- Every list page: search + filters + pagination + bulk actions
-- Every write operation: confirmation required (dangerous operations use a Modal that states the warning explicitly)
-- Long-running operations: a progress indicator + a result notification
-- Forms: live validation + a loading state on submit
-- Empty states: guidance copy + a shortcut to create
+### 5.1 Login `/login`
+
+Username and password. On success the console stores the token and user; tenant users also store `tenant_id`. A signed-in visit to `/login` returns to the workbench.
+
+### 5.2 Workbench `/`
+
+- Onboarding links: API guide, API list, Services (advanced), MCP Server
+- Current-environment save status (fast-apply / live-sync / desired state)
+- Counts of tenants, services, routes, and credentials
+- Separate 7-day REST and MCP call series
+- Usage by service, route, and MCP Server
+- Recent alerts
+- `platform_admin` and `tenant_admin` can export a usage CSV for a date range (no secrets)
+
+### 5.3 API list `/apis` and API detail `/apis/:id`
+
+Business users start from the API catalog.
+
+- List: name, slug, status, current version; create, edit, delete
+- Detail tabs: definition, versions, mappings, effective policies, subscriptions, publish history, traffic
+- A definition stores metadata and can upload or download OpenAPI
+- Mappings point at existing services and routes
+- A subscription grants an App access to the API and an optional route set. With no subscription, key-auth stays tenant-wide; after the first subscription, mapped routes use Kong OSS ACL
+- Publish history reads revisions and Deployments; traffic reads dashboard usage. Unmapped APIs show empty states
+
+### 5.4 Developer portal `/portal`, `/portal/:id`
+
+Signed-in tenant users can open read-only docs. Docs come from definition OpenAPI when present, otherwise the mapped route list. The page shows the gateway endpoint, a curl sample, and how to send an API key or JWT. There is no anonymous public portal, and secrets are not displayed.
+
+### 5.5 API onboarding guide `/guide`
+
+Steps: API name → backend → public path → auth → test. Save creates a Service and Route, optionally issues a credential, and tries to write an API catalog mapping. A BISHENG preset is included. Success links to API detail, service detail, and online debug.
+
+### 5.6 Services (advanced) `/services` and service detail `/services/:id`
+
+`/services` manages Kong Services: name, protocol, host, port, path. The list is searchable, and delete shows cascade impact first.
+
+`/services/:id` is the workspace for the current API mapping. Tabs:
+
+- Routes: create, edit, and delete routes on that service
+- Plugins: attach to the current service or one of its routes. Structured forms cover `rate-limiting`, `key-auth`, `jwt`, `cors`, `ip-restriction`, and `request-transformer`, with an advanced JSON mode
+- Load balancing: optionally bind a Kong Upstream / Target. A bound service uses the Upstream name as `Service.host`. The algorithm defaults to round-robin. Health checks, cookie/header hashing, and Certificate / SNI are not on this form
+- Effective policies: read-only service vs route plugins, system-managed badges, and duplicate rate-limiting warnings
+- Rate-limit quota
+- Online test: shares `DebugPanel` with `/debug`
+
+### 5.7 All routes `/routes`
+
+Cross-service advanced route list. Shows the service name, path tags, methods, and `strip_path`. “Import OpenAPI” lets the operator pick a service, paste or upload Swagger 2.0 / OpenAPI 3, preview create / update / unchanged, then import the selected rows. When the route quota is exceeded, the preview turns red and the import is rejected as a whole. Import can attach to an API definition.
+
+### 5.8 Online debug `/debug`
+
+Advanced entry. Requests go only to the configured Kong data-plane proxy and reuse the top-bar tenant and environment. Send is blocked without a tenant, or when the path matches no route in the current tenant and environment. The result includes status, latency, headers, body preview, matched route, `X-Request-ID`, and copyable curl.
+
+### 5.9 Plugin center `/plugins`
+
+Discovery and advanced management. Day-to-day policy is edited on service detail or MCP detail. Plugins can attach to a service, route, Consumer, or Global. Only `platform_admin` can create Global plugins, because a shared cluster applies them to every tenant and environment. System-managed plugins are badged and cannot be deleted here.
+
+### 5.10 Apps `/apps` and credentials `/credentials`
+
+An App is the caller identity that owns credentials. The default App keeps credentials that existed before Apps, with Kong Consumer name `{tenant}--consumer--default`. New Apps use `{tenant}--app--{slug}`.
+
+The credentials page issues, rotates, and revokes API keys or JWTs for Apps in the current tenant. Issue selects an App and can set `expires_at`. The secret is shown once. After rotate, the old key stops working immediately, and the action needs confirmation. Credential changes always write Kong immediately.
+
+### 5.11 Quotas and rate limits `/quotas`
+
+Shows the tenant route-count / QPS quota and syncs per-route limits to the Kong `rate-limiting` plugin.
+
+### 5.12 Config versions and rollback `/versions`
+
+The release-center page includes:
+
+- Save version snapshot: records current services, routes, plugins, MCP, and Upstream/Target objects and creates a revision for later Diff
+- Validate and Diff
+- Deploy: validate, push Kong, and mark succeeded only after read-back. Failed jobs can be retried without duplicating Kong objects
+- Prod approval: when the policy is on, Deploy and Reconcile need an approver distinct from the editor
+- Successful Deployment list and rollback: rollback can target only a successful Deployment revision
+- Drift detection: read-only compare of the last successful revision with the default cluster; untagged foreign objects are reported only
+- Reconcile: explicitly creates a Deployment and re-applies the last successful revision
+- Environment promotion: preview, write the target environment, and create a Deployment; upstream Host/Port can be overridden
+- decK YAML export, plus dry-run preview before import
+
+### 5.13 Alerts `/alerts`, request logs `/request-logs`, audit `/audit`
+
+- Alerts: error-rate and latency thresholds, webhook, enable switch, history tab
+- Request logs: filter by tenant, route, status, kind (API / MCP), and Request ID. Retention is 7 days. Authorization, API keys, cookies, and runtime secrets are not stored
+- Audit: filter by action, resource type, and user; show field-level before/after; export JSON or CSV
+
+### 5.14 Tenants and users `/tenants`, gateway clusters `/clusters`
+
+- A platform admin can create a tenant (plan, route quota, QPS quota, initial tenant admin). A tenant admin can add users to the current tenant. The page supports provision and listing; it has no suspend/delete flow
+- `/clusters` lets only a platform admin edit the default Gateway Cluster Admin URL, auth, and status, and view Control Plane / Data Plane health. The product is still single-cluster
+
+## 6. MCP Management
+
+Protocol details follow `docs/12-mcp-gateway.md` and the server-side `GET /api/v1/mcp/capabilities` matrix. The console reads that matrix for transport options.
+
+### 6.1 MCP gateway list `/mcp`
+
+Lists Gateway Servers in the current environment: name, mode, transport, gateway URL, auth, rate limit, status. The name links to detail. Writers can edit or delete. Create goes to `/mcp/new`.
+
+`rest_adapter` transport options come from the capability matrix. When `MCP_SSE_ENABLED` is off, the console offers Streamable HTTP only. If historical data is still `sse`, the list shows “SSE (runtime not enabled)”. When the switch is on, SSE can be selected. `proxy` may keep SSE as a client hint, with copy that it depends on the upstream and is not probed.
+
+### 6.2 MCP onboarding `/mcp/new`
+
+Steps: mode → connection → auth and rate limit → save. Transport options come from the capability matrix. `proxy` requires an upstream URL; `rest_adapter` skips an external address. After save the console opens `/mcp/:id?tab=client`. `rest_adapter` can then add Tools and debug on detail.
+
+### 6.3 MCP Server detail `/mcp/:id`
+
+Tabs:
+
+- Overview: Gateway Server fields and gateway URL
+- Upstream: shows the MCP Upstream; extra Upstreams of the same mode can be attached with a namespace. `proxy` offers “Test upstream connection”, which calls only the stored URL
+- Tools / Resources / Prompts: shown only when the capability matrix marks the item `supported=true`. Current `rest_adapter` supports all three; `proxy` is not implemented by the platform
+- Policy: edit auth, requests-per-minute, and the Tool authorization default (`allow` / `deny`)
+- Effective policies: read-only
+- Online debug: only when `tools.supported=true`. Covers `tools/list` and `tools/call`. Send is blocked without a tenant, or when the Server environment does not match the top bar
+- Client config: pick an MCP Consumer and copy a Cursor / BISHENG / Claude Desktop snippet
+
+`rest_adapter` Streamable HTTP uses POST JSON-RPC. `MCP_SSE_ENABLED` defaults to off, and the built-in runtime then returns 405 for `GET /mcp/runtime/:server_id`. When enabled, GET opens an SSE stream, DELETE ends the session, and the console offers SSE from the capability matrix.
+
+### 6.4 MCP Consumer `/mcp/consumers`
+
+An MCP client is a named identity bound to an App. Operators can issue an API key or JWT and grant a Tool subset per Gateway Server. The `rest_adapter` runtime enforces grants. Default is `allow`; `deny` is explicit. Denied calls write audit records.
+
+## 7. Interaction Guidelines
+
+The current console actually follows:
+
+- List pages: debounced search, loading skeletons, empty-state guidance, retry on failure
+- Writes: `tenant_user` and a platform admin with no tenant selected cannot submit write actions
+- Dangerous actions: `DangerConfirm`; prod delete/rollback requires typing the resource name
+- Forms: blur validation, submit loading, confirm discard when closing an unsaved form
+- Long text: ellipsis plus tooltip
+- Numeric columns: tabular figures
+- Keyboard: skip to main content, Ctrl/Cmd+K quick jump
+- Empty states: explain the next step and, when writable, offer a create action

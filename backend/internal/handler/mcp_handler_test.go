@@ -62,13 +62,57 @@ func TestMCPRuntimeRequiresSecret(t *testing.T) {
 
 func TestMCPRuntimeGETReturns405(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	service.SetMCPSSEEnabled(false)
+	t.Cleanup(func() { service.SetMCPSSEEnabled(false) })
 	router := gin.New()
-	router.GET("/mcp/runtime/:server_id", MCPRuntimeGET())
+	router.GET("/mcp/runtime/:server_id", MCPRuntimeGET(nil, "runtime-secret"))
 	req := httptest.NewRequest(http.MethodGet, "/mcp/runtime/s1", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestMCPRuntimeDELETEReturns405WhenDisabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.SetMCPSSEEnabled(false)
+	t.Cleanup(func() { service.SetMCPSSEEnabled(false) })
+	router := gin.New()
+	router.DELETE("/mcp/runtime/:server_id", MCPRuntimeDELETE(nil, "runtime-secret"))
+	req := httptest.NewRequest(http.MethodDelete, "/mcp/runtime/s1", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPRuntimeGETRequiresSecretWhenEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.SetMCPSSEEnabled(true)
+	t.Cleanup(func() { service.SetMCPSSEEnabled(false) })
+	router := gin.New()
+	router.GET("/mcp/runtime/:server_id", MCPRuntimeGET(nil, "runtime-secret"))
+	req := httptest.NewRequest(http.MethodGet, "/mcp/runtime/s1", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPRuntimeDELETERequiresSecretWhenEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.SetMCPSSEEnabled(true)
+	t.Cleanup(func() { service.SetMCPSSEEnabled(false) })
+	router := gin.New()
+	router.DELETE("/mcp/runtime/:server_id", MCPRuntimeDELETE(nil, "runtime-secret"))
+	req := httptest.NewRequest(http.MethodDelete, "/mcp/runtime/s1", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -93,11 +137,14 @@ func TestMCPCapabilitiesEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &matrix); err != nil {
 		t.Fatal(err)
 	}
-	rest := matrix.Modes["rest_adapter"]
-	if rest.SSE.Supported || rest.Resources.Supported || rest.Prompts.Supported {
-		t.Fatalf("rest_adapter unsupported flags = %+v", rest)
+	if matrix.SSEEnabled {
+		t.Fatal("default capability matrix should keep sse disabled")
 	}
-	if !rest.StreamableHTTP.Supported || !rest.JSONRPCPost.Supported || !rest.Initialize.Supported || !rest.Tools.Supported {
+	rest := matrix.Modes["rest_adapter"]
+	if rest.SSE.Supported {
+		t.Fatalf("rest_adapter sse should stay unsupported: %+v", rest)
+	}
+	if !rest.StreamableHTTP.Supported || !rest.JSONRPCPost.Supported || !rest.Initialize.Supported || !rest.Tools.Supported || !rest.Resources.Supported || !rest.Prompts.Supported {
 		t.Fatalf("rest_adapter supported flags = %+v", rest)
 	}
 	proxy := matrix.Modes["proxy"]
@@ -130,5 +177,46 @@ func TestCreateMCPServerRejectsRestAdapterSSE(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "sse") {
 		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestMCPCapabilitiesEndpointWhenSSEEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.SetMCPSSEEnabled(true)
+	t.Cleanup(func() { service.SetMCPSSEEnabled(false) })
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_user")
+		c.Set("tenant_id", "t1")
+		c.Set("user_id", "user-1")
+		c.Set("active_tenant_id", "t1")
+		c.Next()
+	})
+	router.GET("/mcp/capabilities", GetMCPCapabilities())
+	req := httptest.NewRequest(http.MethodGet, "/mcp/capabilities", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var matrix service.MCPCapabilityMatrix
+	if err := json.Unmarshal(rec.Body.Bytes(), &matrix); err != nil {
+		t.Fatal(err)
+	}
+	if !matrix.SSEEnabled {
+		t.Fatal("expected sse_enabled")
+	}
+	rest := matrix.Modes["rest_adapter"]
+	if !rest.SSE.Supported {
+		t.Fatalf("rest_adapter sse should be supported when enabled: %+v", rest.SSE)
+	}
+	found := false
+	for _, transport := range rest.AllowedTransports {
+		if transport == "sse" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("allowed transports = %v", rest.AllowedTransports)
 	}
 }

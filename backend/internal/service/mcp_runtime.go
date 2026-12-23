@@ -30,6 +30,7 @@ type MCPRuntime struct {
 	consumers *MCPConsumerService
 	proxy     *url.URL
 	client    *http.Client
+	sessions  *mcpSessionStore
 }
 
 type jsonRPCRequest struct {
@@ -84,7 +85,7 @@ func NewMCPRuntime(mcp *MCPService, kongProxyURL string) (*MCPRuntime, error) {
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
-	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup)}, nil
+	return &MCPRuntime{mcp: mcp, proxy: parsed, client: newDebugHTTPClient(parsed, defaultLookup), sessions: newMCPSessionStore()}, nil
 }
 
 func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
@@ -92,26 +93,30 @@ func (r *MCPRuntime) SetConsumers(consumers *MCPConsumerService) {
 }
 
 func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials) (int, any) {
+	status, payload, _ := r.HandleRPC(ctx, serverID, raw, creds, "")
+	return status, payload
+}
+
+// HandleRPC processes a JSON-RPC POST and, when SSE is enabled, binds a session.
+func (r *MCPRuntime) HandleRPC(ctx context.Context, serverID string, raw []byte, creds MCPCallCredentials, sessionID string) (int, any, string) {
 	ctx, _ = EnsureRequestID(ctx)
-	server, err := r.mcp.store.GetServer(ctx, serverID)
-	if err != nil {
-		return http.StatusNotFound, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32004, Message: "mcp server not found"}}
-	}
-	if server.Mode != mcpModeRestAdapter {
-		return http.StatusBadRequest, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not a rest_adapter runtime"}}
-	}
-	if server.Status != "active" {
-		return http.StatusConflict, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32000, Message: "mcp server is not active"}}
+	server, status, payload := r.lookupRuntimeServer(ctx, serverID)
+	if server == nil {
+		return status, payload, ""
 	}
 	var req jsonRPCRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32700, Message: "parse error"}}
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", Error: &jsonRPCError{Code: -32700, Message: "parse error"}}, ""
 	}
 	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
-		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: &jsonRPCError{Code: -32600, Message: "invalid json-rpc version"}}
+		return http.StatusOK, jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Error: &jsonRPCError{Code: -32600, Message: "invalid json-rpc version"}}, ""
+	}
+	issued, sessionStatus, sessionPayload := r.bindPOSTSession(server, req.Method, sessionID)
+	if sessionStatus != 0 {
+		return sessionStatus, sessionPayload, ""
 	}
 	if req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
-		return http.StatusAccepted, nil
+		return http.StatusAccepted, nil, issued
 	}
 	result, rpcErr := r.dispatch(ctx, server, req, creds)
 	resp := jsonRPCResponse{JSONRPC: "2.0", ID: req.ID}
@@ -120,7 +125,7 @@ func (r *MCPRuntime) Handle(ctx context.Context, serverID string, raw []byte, cr
 	} else {
 		resp.Result = result
 	}
-	return http.StatusOK, resp
+	return http.StatusOK, resp, issued
 }
 
 func (r *MCPRuntime) Test(ctx context.Context, serverID, callerTenant string, req model.MCPTestRequest, creds MCPCallCredentials) (*model.MCPTestResult, error) {
@@ -197,6 +202,31 @@ func (r *MCPRuntime) dispatch(ctx context.Context, server *model.MCPServer, req 
 		return r.listTools(ctx, server, creds)
 	case "tools/call":
 		return r.callTool(ctx, server, req.Params, creds)
+	case "resources/list":
+		if server.Mode != mcpModeRestAdapter {
+			return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+		}
+		return r.listResources(ctx, server)
+	case "resources/read":
+		if server.Mode != mcpModeRestAdapter {
+			return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+		}
+		return r.readResource(ctx, server, req.Params)
+	case "resources/templates/list":
+		if server.Mode != mcpModeRestAdapter {
+			return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+		}
+		return map[string]any{"resourceTemplates": []any{}}, nil
+	case "prompts/list":
+		if server.Mode != mcpModeRestAdapter {
+			return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+		}
+		return r.listPrompts(ctx, server)
+	case "prompts/get":
+		if server.Mode != mcpModeRestAdapter {
+			return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
+		}
+		return r.getPrompt(ctx, server, req.Params)
 	default:
 		return nil, &jsonRPCError{Code: -32601, Message: "method not found"}
 	}
@@ -215,14 +245,26 @@ func (r *MCPRuntime) initialize(server *model.MCPServer, params json.RawMessage)
 	}
 	return map[string]any{
 		"protocolVersion": version,
-		"capabilities":    map[string]any{"tools": map[string]any{}},
+		"capabilities":    r.initializeCapabilities(server),
 		"serverInfo":      map[string]any{"name": server.Name, "version": mcpRuntimeVersion},
 	}
+}
+
+func (r *MCPRuntime) initializeCapabilities(server *model.MCPServer) map[string]any {
+	caps := map[string]any{"tools": map[string]any{}}
+	if server != nil && server.Mode == mcpModeRestAdapter {
+		caps["resources"] = map[string]any{}
+		caps["prompts"] = map[string]any{}
+	}
+	return caps
 }
 
 func (r *MCPRuntime) listTools(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials) (any, *jsonRPCError) {
 	if server == nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
+	}
+	if server.Mode == mcpModeProxy {
+		return r.listAggregatedTools(ctx, server)
 	}
 	tools, err := r.mcp.runtimeTools(ctx, server)
 	if err != nil {
@@ -256,6 +298,9 @@ func (r *MCPRuntime) callTool(ctx context.Context, server *model.MCPServer, para
 	}
 	if strings.TrimSpace(body.Name) == "" {
 		return nil, &jsonRPCError{Code: -32602, Message: "tool name is required"}
+	}
+	if server.Mode == mcpModeProxy {
+		return r.callAggregatedTool(ctx, server, body)
 	}
 	tool, err := r.mcp.runtimeToolByName(ctx, server, body.Name)
 	if err != nil {
@@ -539,4 +584,258 @@ func readPreviewLimit(body io.Reader, limit int) (string, bool, error) {
 		return string(raw[:limit]), true, nil
 	}
 	return string(raw), false, nil
+}
+
+func (r *MCPRuntime) listResources(ctx context.Context, server *model.MCPServer) (any, *jsonRPCError) {
+	items, err := r.mcp.runtimeResources(ctx, server)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list resources"}
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		out = append(out, map[string]any{
+			"uri":         item.URI,
+			"name":        item.Name,
+			"description": item.Description,
+			"mimeType":    item.MIMEType,
+		})
+	}
+	return map[string]any{"resources": out}, nil
+}
+
+func (r *MCPRuntime) readResource(ctx context.Context, server *model.MCPServer, params json.RawMessage) (any, *jsonRPCError) {
+	var body struct {
+		URI string `json:"uri"`
+	}
+	if len(params) > 0 {
+		if err := json.Unmarshal(params, &body); err != nil {
+			return nil, &jsonRPCError{Code: -32602, Message: "invalid resources/read params"}
+		}
+	}
+	if strings.TrimSpace(body.URI) == "" {
+		return nil, &jsonRPCError{Code: -32602, Message: "resource uri is required"}
+	}
+	item, err := r.mcp.runtimeResourceByURI(ctx, server, body.URI)
+	if err != nil {
+		if err == repository.ErrNotFound {
+			return nil, &jsonRPCError{Code: -32002, Message: "resource not found"}
+		}
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to load resource"}
+	}
+	return map[string]any{
+		"contents": []map[string]any{{
+			"uri":      item.URI,
+			"mimeType": item.MIMEType,
+			"text":     item.Content,
+		}},
+	}, nil
+}
+
+func (r *MCPRuntime) listPrompts(ctx context.Context, server *model.MCPServer) (any, *jsonRPCError) {
+	items, err := r.mcp.runtimePrompts(ctx, server)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list prompts"}
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		args := make([]map[string]any, 0, len(item.Arguments))
+		for _, arg := range item.Arguments {
+			args = append(args, map[string]any{
+				"name":        arg.Name,
+				"description": arg.Description,
+				"required":    arg.Required,
+			})
+		}
+		out = append(out, map[string]any{
+			"name":        item.Name,
+			"description": item.Description,
+			"arguments":   args,
+		})
+	}
+	return map[string]any{"prompts": out}, nil
+}
+
+func (r *MCPRuntime) getPrompt(ctx context.Context, server *model.MCPServer, params json.RawMessage) (any, *jsonRPCError) {
+	var body struct {
+		Name      string            `json:"name"`
+		Arguments map[string]string `json:"arguments"`
+	}
+	if len(params) > 0 {
+		if err := json.Unmarshal(params, &body); err != nil {
+			return nil, &jsonRPCError{Code: -32602, Message: "invalid prompts/get params"}
+		}
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		return nil, &jsonRPCError{Code: -32602, Message: "prompt name is required"}
+	}
+	item, err := r.mcp.runtimePromptByName(ctx, server, body.Name)
+	if err != nil {
+		if err == repository.ErrNotFound {
+			return nil, &jsonRPCError{Code: -32602, Message: "prompt not found"}
+		}
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to load prompt"}
+	}
+	if body.Arguments == nil {
+		body.Arguments = map[string]string{}
+	}
+	for _, arg := range item.Arguments {
+		if arg.Required && strings.TrimSpace(body.Arguments[arg.Name]) == "" {
+			return nil, &jsonRPCError{Code: -32602, Message: "missing prompt argument " + arg.Name}
+		}
+	}
+	text := item.Template
+	for key, value := range body.Arguments {
+		text = strings.ReplaceAll(text, "{{"+key+"}}", value)
+	}
+	return map[string]any{
+		"description": item.Description,
+		"messages": []map[string]any{{
+			"role":    "user",
+			"content": map[string]any{"type": "text", "text": text},
+		}},
+	}, nil
+}
+
+func (r *MCPRuntime) listAggregatedTools(ctx context.Context, server *model.MCPServer) (any, *jsonRPCError) {
+	bindings, err := r.mcp.runtimeBindings(ctx, server)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list upstreams"}
+	}
+	out := make([]map[string]any, 0)
+	seen := map[string]bool{}
+	for _, binding := range bindings {
+		tools, rpcErr := r.fetchUpstreamTools(ctx, server, binding)
+		if rpcErr != nil {
+			continue
+		}
+		for _, tool := range tools {
+			name, _ := tool["name"].(string)
+			published, err := publishedToolName(binding.Namespace, name, true)
+			if err != nil || seen[published] {
+				continue
+			}
+			seen[published] = true
+			tool["name"] = published
+			out = append(out, tool)
+		}
+	}
+	return map[string]any{"tools": out}, nil
+}
+
+func (r *MCPRuntime) callAggregatedTool(ctx context.Context, server *model.MCPServer, body mcpCallParams) (any, *jsonRPCError) {
+	bindings, err := r.mcp.runtimeBindings(ctx, server)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to load upstreams"}
+	}
+	namespace, sourceName, ok := splitNamespacedTool(body.Name)
+	if !ok {
+		return toolError("tool name must be namespaced as namespace.tool"), nil
+	}
+	var match *model.MCPServerUpstream
+	for i := range bindings {
+		if bindings[i].Namespace == namespace {
+			copy := bindings[i]
+			match = &copy
+			break
+		}
+	}
+	if match == nil {
+		return toolError("tool not found"), nil
+	}
+	params := map[string]any{"name": sourceName, "arguments": body.Arguments}
+	result, rpcErr := r.callUpstream(ctx, server, *match, "tools/call", params)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	return result, nil
+}
+
+func splitNamespacedTool(name string) (string, string, bool) {
+	name = strings.TrimSpace(name)
+	idx := strings.Index(name, ".")
+	if idx <= 0 || idx == len(name)-1 {
+		return "", "", false
+	}
+	return name[:idx], name[idx+1:], true
+}
+
+func (r *MCPRuntime) fetchUpstreamTools(ctx context.Context, server *model.MCPServer, binding model.MCPServerUpstream) ([]map[string]any, *jsonRPCError) {
+	result, rpcErr := r.callUpstream(ctx, server, binding, "tools/list", map[string]any{})
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to decode upstream tools"}
+	}
+	var decoded struct {
+		Tools []map[string]any `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to decode upstream tools"}
+	}
+	return decoded.Tools, nil
+}
+
+func (r *MCPRuntime) callUpstream(ctx context.Context, server *model.MCPServer, binding model.MCPServerUpstream, method string, params any) (any, *jsonRPCError) {
+	upstream, err := r.mcp.store.GetUpstream(ctx, binding.UpstreamID)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "source upstream not found"}
+	}
+	if err := validateMCPUpstream(upstream.URL, mcpModeProxy); err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "source upstream url is invalid"}
+	}
+	target, err := parseMCPUpstream(upstream.URL)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "source upstream url is invalid"}
+	}
+	if err := validateProxyURL(ctx, target, defaultLookup); err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: err.Error()}
+	}
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  method,
+		"params":  params,
+	})
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to encode upstream request"}
+	}
+	timeout := time.Duration(server.ReadTimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	if timeout > 60*time.Second {
+		timeout = 60 * time.Second
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, target.String(), bytes.NewReader(payload))
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to create upstream request"}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if requestID := RequestIDFrom(ctx); requestID != "" {
+		req.Header.Set("X-Request-ID", requestID)
+	}
+	client := newPinnedHTTPClient(target, defaultLookup)
+	client.Timeout = timeout
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "source upstream call failed"}
+	}
+	defer resp.Body.Close()
+	raw, _, err := readPreviewLimit(resp.Body, mcpCallBodyLimit)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to read upstream response"}
+	}
+	var decoded jsonRPCResponse
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "source upstream returned invalid JSON-RPC"}
+	}
+	if decoded.Error != nil {
+		return nil, decoded.Error
+	}
+	return decoded.Result, nil
 }

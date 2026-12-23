@@ -27,18 +27,18 @@ func (r *ServiceRepo) Create(ctx context.Context, s *model.Service) error {
 		s.CreatedAt = time.Now().UTC()
 	}
 	_, err := r.db.Pool.Exec(ctx, `
-		INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		s.ID, s.TenantID, s.Name, s.Protocol, s.Host, s.Port, s.Path, s.Status, s.KongID, s.Environment, s.CreatedAt)
+		INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		s.ID, s.TenantID, s.Name, s.Protocol, s.Host, s.Port, s.Path, s.Status, s.KongID, s.Environment, nullable(s.UpstreamID), s.CreatedAt)
 	return err
 }
 
 func (r *ServiceRepo) Update(ctx context.Context, s *model.Service) error {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE services
-		SET name=$2, protocol=$3, host=$4, port=$5, path=$6, status=$7, kong_id=$8, environment=$9
+		SET name=$2, protocol=$3, host=$4, port=$5, path=$6, status=$7, kong_id=$8, environment=$9, upstream_id=$10
 		WHERE id=$1`,
-		s.ID, s.Name, s.Protocol, s.Host, s.Port, s.Path, s.Status, s.KongID, s.Environment)
+		s.ID, s.Name, s.Protocol, s.Host, s.Port, s.Path, s.Status, s.KongID, s.Environment, nullable(s.UpstreamID))
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (r *ServiceRepo) Delete(ctx context.Context, id string) error {
 
 func (r *ServiceRepo) GetByID(ctx context.Context, id string) (*model.Service, error) {
 	row := r.db.Pool.QueryRow(ctx, `
-		SELECT id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, created_at, updated_at
+		SELECT id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, created_at, updated_at
 		FROM services WHERE id = $1`, id)
 	s, err := scanService(row)
 	if err != nil {
@@ -87,7 +87,7 @@ func (r *ServiceRepo) ListAll(ctx context.Context, env string) ([]model.Service,
 
 func (r *ServiceRepo) list(ctx context.Context, tenantID, env string, allTenants bool) ([]model.Service, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, created_at, updated_at
+		SELECT id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, created_at, updated_at
 		FROM services
 		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR environment = $2)
 		ORDER BY created_at DESC`, tenantID, env, allTenants)
@@ -115,8 +115,10 @@ type rowScanner interface {
 
 func scanService(row rowScanner) (*model.Service, error) {
 	var s model.Service
-	if err := row.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Host, &s.Port, &s.Path, &s.Status, &s.KongID, &s.Environment, &s.CreatedAt, &s.UpdatedAt); err != nil {
+	var upstreamID *string
+	if err := row.Scan(&s.ID, &s.TenantID, &s.Name, &s.Protocol, &s.Host, &s.Port, &s.Path, &s.Status, &s.KongID, &s.Environment, &upstreamID, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, err
 	}
+	s.UpstreamID = deref(upstreamID)
 	return &s, nil
 }

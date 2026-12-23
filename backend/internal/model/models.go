@@ -37,6 +37,36 @@ type Service struct {
 	Status      string    `json:"status"`
 	KongID      string    `json:"kong_id"`
 	Environment string    `json:"environment"`
+	UpstreamID  string    `json:"upstream_id,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// GatewayUpstream is a Kong Upstream used to load-balance a Service.
+type GatewayUpstream struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	Name        string    `json:"name"`
+	Algorithm   string    `json:"algorithm"`
+	Slots       int       `json:"slots"`
+	HashOn      string    `json:"hash_on"`
+	Environment string    `json:"environment"`
+	Status      string    `json:"status"`
+	KongID      string    `json:"kong_id"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// GatewayTarget is one backend address on a GatewayUpstream.
+type GatewayTarget struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	UpstreamID  string    `json:"upstream_id"`
+	Target      string    `json:"target"`
+	Weight      int       `json:"weight"`
+	Environment string    `json:"environment"`
+	Status      string    `json:"status"`
+	KongID      string    `json:"kong_id"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -63,6 +93,7 @@ type Plugin struct {
 	PluginName  string    `json:"plugin_name"`
 	ServiceID   string    `json:"service_id,omitempty"`
 	RouteID     string    `json:"route_id,omitempty"`
+	ConsumerID  string    `json:"consumer_id,omitempty"`
 	Config      string    `json:"config"`
 	Enabled     bool      `json:"enabled"`
 	Source      string    `json:"source"`
@@ -295,18 +326,35 @@ type RateLimit struct {
 var LegacySnapshotResourceKinds = []string{"services", "routes", "plugins"}
 
 // SnapshotResourceKinds are the kinds captured by a new revision.
-var SnapshotResourceKinds = []string{"services", "routes", "plugins", "mcp_upstreams", "mcp_servers", "mcp_tools"}
+var SnapshotResourceKinds = []string{"services", "routes", "plugins", "gateway_upstreams", "gateway_targets", "mcp_upstreams", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_prompts", "mcp_server_upstreams"}
 
 type Snapshot struct {
-	Environment   string        `json:"environment"`
-	ClusterID     string        `json:"cluster_id,omitempty"`
-	ResourceKinds []string      `json:"resource_kinds,omitempty"`
-	Services      []Service     `json:"services"`
-	Routes        []Route       `json:"routes"`
-	Plugins       []Plugin      `json:"plugins"`
-	MCPUpstreams  []MCPUpstream `json:"mcp_upstreams,omitempty"`
-	MCPServers    []MCPServer   `json:"mcp_servers,omitempty"`
-	MCPTools      []MCPTool     `json:"mcp_tools,omitempty"`
+	Environment        string              `json:"environment"`
+	ClusterID          string              `json:"cluster_id,omitempty"`
+	ResourceKinds      []string            `json:"resource_kinds,omitempty"`
+	Services           []Service           `json:"services"`
+	Routes             []Route             `json:"routes"`
+	Plugins            []Plugin            `json:"plugins"`
+	GatewayUpstreams   []GatewayUpstream   `json:"gateway_upstreams,omitempty"`
+	GatewayTargets     []GatewayTarget     `json:"gateway_targets,omitempty"`
+	MCPUpstreams       []MCPUpstream       `json:"mcp_upstreams,omitempty"`
+	MCPServers         []MCPServer         `json:"mcp_servers,omitempty"`
+	MCPTools           []MCPTool           `json:"mcp_tools,omitempty"`
+	MCPResources       []MCPResource       `json:"mcp_resources,omitempty"`
+	MCPPrompts         []MCPPrompt         `json:"mcp_prompts,omitempty"`
+	MCPServerUpstreams []MCPServerUpstream `json:"mcp_server_upstreams,omitempty"`
+}
+
+// SnapshotManagesGatewayUpstreams reports whether a snapshot owns Kong
+// Upstream and Target objects. Old revisions without that section return
+// false so rollback leaves live load-balancer objects unchanged.
+func SnapshotManagesGatewayUpstreams(snap Snapshot) bool {
+	for _, kind := range snap.ResourceKinds {
+		if kind == "gateway_upstreams" || kind == "gateway_targets" {
+			return true
+		}
+	}
+	return false
 }
 
 // SnapshotManagesMCP reports whether a snapshot owns MCP Gateway Servers,
@@ -315,7 +363,7 @@ type Snapshot struct {
 func SnapshotManagesMCP(snap Snapshot) bool {
 	for _, kind := range snap.ResourceKinds {
 		switch kind {
-		case "mcp_upstreams", "mcp_servers", "mcp_tools":
+		case "mcp_upstreams", "mcp_servers", "mcp_tools", "mcp_resources", "mcp_prompts", "mcp_server_upstreams":
 			return true
 		}
 	}
@@ -555,34 +603,36 @@ type MCPUpstream struct {
 }
 
 type MCPServer struct {
-	ID                    string       `json:"id"`
-	TenantID              string       `json:"tenant_id"`
-	Env                   string       `json:"env"`
-	Name                  string       `json:"name"`
-	Slug                  string       `json:"slug"`
-	Description           string       `json:"description"`
-	Mode                  string       `json:"mode"`
-	Transport             string       `json:"transport"`
-	UpstreamID            string       `json:"upstream_id,omitempty"`
-	UpstreamURL           string       `json:"upstream_url"`
-	Upstream              *MCPUpstream `json:"upstream,omitempty"`
-	GatewayPath           string       `json:"gateway_path"`
-	GatewayURL            string       `json:"gateway_url,omitempty"`
-	AuthType              string       `json:"auth_type"`
-	RateLimitRPM          *int         `json:"rate_limit_rpm"`
-	ReadTimeoutMs         int          `json:"read_timeout_ms"`
-	WriteTimeoutMs        int          `json:"write_timeout_ms"`
-	ConnectTimeoutMs      int          `json:"connect_timeout_ms"`
-	KongServiceID         string       `json:"kong_service_id"`
-	KongRouteID           string       `json:"kong_route_id"`
-	KongAuthPluginID      string       `json:"kong_auth_plugin_id"`
-	KongRatePluginID      string       `json:"kong_rate_plugin_id"`
-	KongTransformPluginID string       `json:"kong_transform_plugin_id"`
-	KongLogPluginID       string       `json:"kong_log_plugin_id"`
-	ToolAuthMode          string       `json:"tool_auth_mode"`
-	Status                string       `json:"status"`
-	CreatedAt             time.Time    `json:"created_at"`
-	UpdatedAt             time.Time    `json:"updated_at"`
+	ID                    string              `json:"id"`
+	TenantID              string              `json:"tenant_id"`
+	Env                   string              `json:"env"`
+	Name                  string              `json:"name"`
+	Slug                  string              `json:"slug"`
+	Description           string              `json:"description"`
+	Mode                  string              `json:"mode"`
+	Transport             string              `json:"transport"`
+	UpstreamID            string              `json:"upstream_id,omitempty"`
+	UpstreamURL           string              `json:"upstream_url"`
+	Upstream              *MCPUpstream        `json:"upstream,omitempty"`
+	Upstreams             []MCPServerUpstream `json:"upstreams,omitempty"`
+	Aggregated            bool                `json:"aggregated,omitempty"`
+	GatewayPath           string              `json:"gateway_path"`
+	GatewayURL            string              `json:"gateway_url,omitempty"`
+	AuthType              string              `json:"auth_type"`
+	RateLimitRPM          *int                `json:"rate_limit_rpm"`
+	ReadTimeoutMs         int                 `json:"read_timeout_ms"`
+	WriteTimeoutMs        int                 `json:"write_timeout_ms"`
+	ConnectTimeoutMs      int                 `json:"connect_timeout_ms"`
+	KongServiceID         string              `json:"kong_service_id"`
+	KongRouteID           string              `json:"kong_route_id"`
+	KongAuthPluginID      string              `json:"kong_auth_plugin_id"`
+	KongRatePluginID      string              `json:"kong_rate_plugin_id"`
+	KongTransformPluginID string              `json:"kong_transform_plugin_id"`
+	KongLogPluginID       string              `json:"kong_log_plugin_id"`
+	ToolAuthMode          string              `json:"tool_auth_mode"`
+	Status                string              `json:"status"`
+	CreatedAt             time.Time           `json:"created_at"`
+	UpdatedAt             time.Time           `json:"updated_at"`
 }
 
 // MCPConsumer is a named MCP client identity backed by a Consumer App.
@@ -638,9 +688,11 @@ type MCPTool struct {
 	ID           string          `json:"id"`
 	TenantID     string          `json:"tenant_id"`
 	ServerID     string          `json:"server_id"`
+	UpstreamID   string          `json:"upstream_id,omitempty"`
 	ServiceID    string          `json:"service_id,omitempty"`
 	RouteID      string          `json:"route_id,omitempty"`
 	Name         string          `json:"name"`
+	SourceName   string          `json:"source_name,omitempty"`
 	Description  string          `json:"description"`
 	HTTPMethod   string          `json:"http_method"`
 	PathTemplate string          `json:"path_template"`
@@ -650,6 +702,54 @@ type MCPTool struct {
 	Enabled      bool            `json:"enabled"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+// MCPResource is a rest_adapter resource exposed by resources/list and resources/read.
+type MCPResource struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	ServerID    string    `json:"server_id"`
+	Name        string    `json:"name"`
+	URI         string    `json:"uri"`
+	Description string    `json:"description"`
+	MIMEType    string    `json:"mime_type"`
+	Content     string    `json:"content"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// MCPPromptArgument describes one prompts/get argument.
+type MCPPromptArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+// MCPPrompt is a rest_adapter prompt exposed by prompts/list and prompts/get.
+type MCPPrompt struct {
+	ID          string              `json:"id"`
+	TenantID    string              `json:"tenant_id"`
+	ServerID    string              `json:"server_id"`
+	Name        string              `json:"name"`
+	Description string              `json:"description"`
+	Arguments   []MCPPromptArgument `json:"arguments"`
+	Template    string              `json:"template"`
+	Enabled     bool                `json:"enabled"`
+	CreatedAt   time.Time           `json:"created_at"`
+	UpdatedAt   time.Time           `json:"updated_at"`
+}
+
+// MCPServerUpstream binds one Upstream to a Gateway Server with a namespace prefix.
+type MCPServerUpstream struct {
+	ID         string       `json:"id"`
+	TenantID   string       `json:"tenant_id"`
+	ServerID   string       `json:"server_id"`
+	UpstreamID string       `json:"upstream_id"`
+	Namespace  string       `json:"namespace"`
+	Primary    bool         `json:"is_primary"`
+	Upstream   *MCPUpstream `json:"upstream,omitempty"`
+	CreatedAt  time.Time    `json:"created_at"`
 }
 
 type MCPTestRequest struct {
@@ -665,6 +765,14 @@ type MCPTestResult struct {
 	LatencyMs int64           `json:"latency_ms"`
 	RequestID string          `json:"request_id,omitempty"`
 	Result    json.RawMessage `json:"result"`
+}
+
+// MCPAttachUpstreamRequest adds another Upstream to a Gateway Server.
+type MCPAttachUpstreamRequest struct {
+	UpstreamID string `json:"upstream_id"`
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	Namespace  string `json:"namespace"`
 }
 
 // MCPConnectionTestResult is the proxy-mode reachability check against the stored upstream.
@@ -750,6 +858,18 @@ type APIPublishHistory struct {
 	Environment string          `json:"environment"`
 	Revisions   []ConfigVersion `json:"revisions"`
 	Deployments []Deployment    `json:"deployments"`
+}
+
+// UsageExportRow is one persisted usage_stats or mcp_usage_stats billing line.
+type UsageExportRow struct {
+	Kind           string
+	TenantID       string
+	Date           string
+	ResourceID     string
+	ResourceName   string
+	RequestCount   int64
+	ErrorCount     int64
+	TotalLatencyMs int64
 }
 
 // APITraffic is usage for the routes and services mapped to a catalog entry.
