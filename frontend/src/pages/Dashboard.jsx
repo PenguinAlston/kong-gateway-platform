@@ -14,9 +14,12 @@ function formatTime(value) {
   return String(value).replace('T', ' ').replace('Z', '')
 }
 
-function liveSyncCopy(environment, liveSync) {
+function liveSyncCopy(environment, liveSync, fastApply) {
   if (liveSync === false) {
-    return `当前环境 ${environment} 的保存不会立即同步到 Kong。请以发布中心的实际状态为准。`
+    return `当前环境 ${environment} 的保存只写入期望配置，不会立即同步到 Kong。请到发布中心校验并 Deploy。凭证变更仍立即生效。`
+  }
+  if (fastApply) {
+    return `当前环境 ${environment}：开发环境快速应用，保存即同步到 Kong。版本快照用于对比和回滚，不会单独发布一套新配置。`
   }
   return `当前环境 ${environment}：保存即同步到 Kong。版本快照用于对比和回滚，不会单独发布一套新配置。`
 }
@@ -53,7 +56,8 @@ export default function Dashboard() {
   const max = Math.max(1, ...series.map((point) => Number(point.request_count || 0)))
   const total = series.reduce((sum, point) => sum + Number(point.request_count || 0), 0)
   const currentEnv = envRows.find((row) => row.name === environment)
-  const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : true
+  const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : environment !== 'prod'
+  const fastApply = currentEnv ? Boolean(currentEnv.fast_apply) : environment === 'dev'
   const isEmpty = !loading && !error && Number(data.service_count || 0) === 0 && Number(data.route_count || 0) === 0
 
   return (
@@ -64,8 +68,8 @@ export default function Dashboard() {
         type={liveSync ? 'info' : 'warning'}
         showIcon
         style={{ marginBottom: 16 }}
-        message={liveSync ? '保存即同步' : '保存未立即同步'}
-        description={liveSyncCopy(environment, liveSync)}
+        message={liveSync ? (fastApply ? '开发环境快速应用' : '保存即同步') : '保存为期望配置'}
+        description={liveSyncCopy(environment, liveSync, fastApply)}
       />
       <Card title="开始接入" style={{ marginBottom: 24 }}>
         {isEmpty ? (

@@ -10,15 +10,18 @@
 
 ## 2. 核心概念
 
-当前实现里，服务 / 路由 / 插件 / MCP 的保存会立刻写入平台库并同步到 Kong，没有单独的“未生效草稿”。
+`dev` 保持标明的快速应用：保存服务 / 路由 / 插件 / MCP 会立刻写入平台库并同步到 Kong。`staging` 仍即时同步。`prod` 保存只写入期望配置，不调用 Kong；Deploy 先校验，再走现有推送适配器，成功后记录修订和 Deployment。凭证签发、轮换和吊销仍立即生效。
 
 | 概念 | 说明 |
 |------|------|
-| 实时生效 | 在控制台保存服务、路由、插件或 MCP 后立即推送到 Kong |
+| 快速应用 | `dev` 保存后立即推送到 Kong，控制台会标明这一点 |
+| 期望配置 | `prod` 保存只更新平台库；Kong 保持上一次成功 Deploy 的状态 |
 | 版本快照（Snapshot） | 记录某一时刻的完整配置，带版本号，用于对比。新修订包含 `mcp_upstreams`、`mcp_servers`、`mcp_tools` |
-| 保存版本快照 | 捕获当前已生效配置，不会再次向 Kong 发布一套新配置，也不会创建 Deployment |
+| 保存版本快照 | 捕获当前平台配置。`prod` 快照不推 Kong；也不会创建 Deployment |
+| Deploy | 校验当前期望配置，推送到 Kong，成功后记录修订，并创建一条 Deployment |
 | 回滚（Rollback） | 把平台库和 Kong 恢复到所选快照，并立即生效；同时创建一条 Deployment 任务 |
-| Deployment | 一次回滚（以及日后的发布）任务，含 `pending` / `running` / `succeeded` / `failed`、日志和失败原因 |
+| Deployment | 一次 Deploy 或回滚任务，含 `pending` / `running` / `succeeded` / `failed`、日志和失败原因 |
+| 凭证 | 签发、轮换、吊销仍立即同步 Kong，不进入草稿 Deploy |
 
 旧快照如果没有 MCP 段（`resource_kinds` 不含 MCP），回滚时视为 **MCP 未纳入管理**：只恢复服务、路由和插件，当前 MCP Gateway Server、Upstream 和 Tool 保持不变。
 
@@ -46,12 +49,14 @@
 ## 4. 保存与快照流程
 
 ```
-1. 用户保存服务 / 路由 / 插件 / MCP → 平台库写入 → 立即推送 Kong
-2. 点击「保存版本快照」→ 记录当前已生效配置（含 MCP），不创建 Deployment
-3. 快照用于 Diff 对比，不会改变 Kong 上的实时配置；预览包含 MCP 的新增、更新和删除。`POST /api/v1/config/validate` 检查引用、路由冲突、插件目标和 MCP 协议能力，失败时返回字段错误。`POST /api/v1/config/diff` 对照当前配置或指定修订，复用现有预览
-4. 回滚会按所选快照重写平台库并同步 Kong；MCP 资源会重新打标签并下发
-5. 失败则标记版本为 failed，并尽量恢复回滚前状态；Deployment 记为 failed 并写入失败原因
-6. 回滚到没有 MCP 段的旧快照时，不删除、不改写当前 MCP 资源
+1. `dev` / `staging` 保存服务 / 路由 / 插件 / MCP → 平台库写入 → 立即推送 Kong。`prod` 保存只写平台库
+2. 点击「保存版本快照」→ 记录当前平台配置（含 MCP），不创建 Deployment；`prod` 快照不推 Kong
+3. 快照用于 Diff 对比。`POST /api/v1/config/validate` 检查引用、路由冲突、插件目标和 MCP 协议能力。`POST /api/v1/config/diff` 对照当前配置或指定修订
+4. 点击 Deploy → 先校验，再推送 Kong；成功则记录修订并创建 Deployment。失败则 Kong 回到上一次成功状态（若尚无成功基线，则按当前适配器规则清理本次写入），平台期望配置保留
+5. 回滚会按所选快照重写平台库并同步 Kong；MCP 资源会重新打标签并下发
+6. 失败则标记版本为 failed，并尽量恢复回滚前状态；Deployment 记为 failed 并写入失败原因
+7. 回滚到没有 MCP 段的旧快照时，不删除、不改写当前 MCP 资源
+8. 凭证签发、轮换、吊销仍立即生效
 ```
 
 ## 5. 回滚机制

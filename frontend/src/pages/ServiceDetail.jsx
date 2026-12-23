@@ -17,6 +17,7 @@ import PluginFields, { configFromValues, valuesFromPlugin } from '../components/
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { isSystemPlugin, parseList, parseObject, routeName } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
+import { deleteHint, saveHint } from '../utils/lifecycle'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -27,7 +28,7 @@ function pluginBelongsToService(plugin, serviceID, routeIDs) {
 
 export default function ServiceDetailPage() {
   const { id } = useParams()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const [service, setService] = useState(null)
   const [routeList, setRouteList] = useState([])
   const [pluginList, setPluginList] = useState([])
@@ -243,7 +244,7 @@ export default function ServiceDetailPage() {
         <>
           <PageHeader
             title={service?.name || '服务详情'}
-            description="在此工作区管理该 API 的路由、插件、限流，并做在线测试。日常策略在此编辑。保存后立即同步到 Kong。跨服务发现与高级管理仍可使用插件列表。"
+            description={`在此工作区管理该 API 的路由、插件、限流，并做在线测试。日常策略在此编辑。${saveHint(environment, liveSync)}跨服务发现与高级管理仍可使用插件列表。`}
           />
           <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
             <Descriptions.Item label="环境">{service?.environment || '-'}</Descriptions.Item>
@@ -454,7 +455,7 @@ export default function ServiceDetailPage() {
         environment={pendingRoute?.environment || service?.environment}
         confirmName={pendingRoute?.name}
         confirmLoading={confirming}
-        description="删除后 Kong 上的对应路由会立即移除。"
+        description={deleteHint(liveSync, '删除后 Kong 上的对应路由会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
         onCancel={() => setPendingRoute(null)}
         onConfirm={onDeleteRoute}
       />
@@ -464,7 +465,7 @@ export default function ServiceDetailPage() {
         environment={pendingPlugin?.environment || service?.environment}
         confirmName={pendingPlugin?.name}
         confirmLoading={confirming}
-        description="删除后 Kong 上的插件会立即移除。"
+        description={deleteHint(liveSync, '删除后 Kong 上的插件会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
         onCancel={() => setPendingPlugin(null)}
         onConfirm={onDeletePlugin}
       />

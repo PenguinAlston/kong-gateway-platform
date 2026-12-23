@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { alertEvents, currentUser, tenants } from '../api/client'
+import { alertEvents, currentUser, environments, tenants } from '../api/client'
 
 const ConsoleContext = createContext(null)
 
@@ -11,6 +11,7 @@ export function ConsoleProvider({ children }) {
   const [tenantOptions, setTenantOptions] = useState([])
   const [alertCount, setAlertCount] = useState(0)
   const [epoch, setEpoch] = useState(0)
+  const [envRows, setEnvRows] = useState([])
 
   const canWrite = role === 'tenant_admin' || (role === 'platform_admin' && Boolean(tenantID))
 
@@ -42,6 +43,10 @@ export function ConsoleProvider({ children }) {
   }, [role, user?.tenant_id, tenantID])
 
   useEffect(() => {
+    environments.list().then((rows) => setEnvRows(rows || [])).catch(() => setEnvRows([]))
+  }, [epoch])
+
+  useEffect(() => {
     let stopped = false
     const load = () => {
       alertEvents.summary()
@@ -61,6 +66,10 @@ export function ConsoleProvider({ children }) {
   }, [tenantID, epoch])
 
   const scopeKey = `${tenantID || 'all'}|${environment}|${epoch}`
+  const currentEnv = envRows.find((row) => row.name === environment)
+  const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : environment !== 'prod'
+  const fastApply = currentEnv ? Boolean(currentEnv.fast_apply) : environment === 'dev'
+  const deployRequired = currentEnv ? Boolean(currentEnv.deploy_required) : environment === 'prod'
 
   const value = useMemo(() => ({
     user,
@@ -72,9 +81,12 @@ export function ConsoleProvider({ children }) {
     epoch,
     scopeKey,
     canWrite,
+    liveSync,
+    fastApply,
+    deployRequired,
     selectTenant,
     selectEnvironment,
-  }), [user, role, tenantID, environment, tenantOptions, alertCount, epoch, scopeKey, canWrite])
+  }), [user, role, tenantID, environment, tenantOptions, alertCount, epoch, scopeKey, canWrite, liveSync, fastApply, deployRequired])
 
   return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>
 }

@@ -240,6 +240,40 @@ func PublishConfig(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func DeployConfig(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			TenantID    string `json:"tenant_id"`
+			Environment string `json:"environment"`
+			Summary     string `json:"summary"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, req.TenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		result, err := s.Deploy(requestContext(c), tenantID, req.Environment, userID, req.Summary)
+		if err != nil {
+			if !result.Validate.Valid && len(result.Validate.Errors) > 0 {
+				c.JSON(http.StatusBadRequest, result)
+				return
+			}
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 func RollbackConfig(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, userID, err := caller(c)

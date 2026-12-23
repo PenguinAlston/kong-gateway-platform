@@ -30,6 +30,25 @@ func TestValidateConfigRequiresTenant(t *testing.T) {
 	}
 }
 
+func TestDeployConfigRequiresTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("user_id", "user-1")
+		c.Next()
+	})
+	router.POST("/config/deploy", DeployConfig(service.NewConfigService(nil, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/config/deploy", strings.NewReader(`{"environment":"prod"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDiffConfigRequiresTenantWithoutRevision(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

@@ -133,7 +133,7 @@ export default function CredentialsPage() {
         showIcon
         style={{ marginBottom: 16 }}
         message="凭证按租户隔离"
-        description="密钥只属于当前租户，不能跨租户使用。轮换后旧密钥会立即失效。"
+        description="密钥只属于当前租户，不能跨租户使用。轮换后旧密钥会立即失效。凭证签发、轮换和吊销始终立即写入 Kong，不走草稿 Deploy。"
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">

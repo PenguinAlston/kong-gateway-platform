@@ -17,6 +17,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS, parseList, serviceName } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { deleteHint, saveHint } from '../utils/lifecycle'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -34,7 +35,7 @@ export default function RoutesPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const debouncedQuery = useDebouncedValue(query)
 
   const load = (isCancelled = () => false) => {
@@ -117,7 +118,7 @@ export default function RoutesPage() {
 
   return (
     <div>
-      <PageHeader title="全部路由" description="高级入口：按路径和方法把流量转到对应服务。接入一个 API 时，请先创建服务与路由映射，再测试。保存后立即同步到 Kong。" />
+      <PageHeader title="全部路由" description={`高级入口：按路径和方法把流量转到对应服务。接入一个 API 时，请先创建服务与路由映射，再测试。${saveHint(environment, liveSync)}`} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}
@@ -202,7 +203,7 @@ export default function RoutesPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description="删除后 Kong 上的对应路由会立即移除。"
+        description={deleteHint(liveSync, '删除后 Kong 上的对应路由会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

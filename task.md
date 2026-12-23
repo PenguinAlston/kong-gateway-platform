@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-06 are implemented on the stacked product-review branches. Next product work is PR2-07 (draft save vs Deploy, with prod gate). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-07 are implemented on the stacked product-review branches. Next product work is PR2-08 (approve step) or PR2-09 (verify after Deploy). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -342,7 +342,7 @@ Goal: users know where to start, in what order to work, and which protocol / sav
   Acceptance: empty and non-empty dashboard link to guide, services, MCP; prod banner remains until Phase 2 changes save semantics.  
   Depends on: PR1-03  
   PR slice: `Dashboard.jsx`  
-  Done: 工作台 shows live-sync status from `GET /environments`, and both empty and non-empty states link to `/guide`, `/services`, and `/mcp`. Prod banner in `Layout.jsx` is unchanged.
+  Done: 工作台 shows live-sync status from `GET /environments`, and both empty and non-empty states link to `/guide`, `/services`, and `/mcp`. Prod banner in `Layout.jsx` is unchanged until PR2-07.
 
 ### Phase 2 — Enterprise control plane and config release lifecycle
 
@@ -390,11 +390,12 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: validate endpoint + versions UI  
   Done: `POST /api/v1/config/validate` returns field errors for live config or a stored revision. `POST /api/v1/config/diff` reuses publish/rollback preview, including MCP adds/updates/deletes. rest_adapter SSE fails validate because the PR1-02 matrix marks it unsupported; proxy SSE stays allowed as an upstream hint. Versions UI has 校验 and Diff. Tenant scope and RBAC are unchanged.
 
-- [ ] **PR2-07** P0 — Draft save vs Deploy, with prod gate  
+- [x] **PR2-07** P0 — Draft save vs Deploy, with prod gate  
   Outcome: prod (and optionally staging) saves desired state without pushing Kong; Deploy runs the existing push/rollback adapter.  
   Acceptance: prod service/route/plugin/MCP server save does not call Kong; Deployment success updates Kong and records revision; failure leaves Kong on last success or rolls back per current adapter rules; **dev fast-apply** remains available and labeled; credentials may stay immediate and are documented as such.  
   Depends on: PR2-06  
-  PR slice: write-path split + Deploy action (largest Phase 2 slice; keep UI copy in the same PR)
+  PR slice: write-path split + Deploy action (largest Phase 2 slice; keep UI copy in the same PR)  
+  Done: prod service/route/plugin/MCP saves write desired state only. `POST /api/v1/config/deploy` validates, pushes Kong, records a revision, and creates a Deployment. Failure restores Kong to the last success when a baseline exists. Dev keeps labeled fast-apply. Staging still live-syncs. Credentials stay immediate and are documented on the credentials page.
 
 - [ ] **PR2-08** P1 — Approve step gated by environment policy  
   Outcome: prod Deploy requires an approver distinct from the editor when the policy is on.  

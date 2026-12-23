@@ -278,6 +278,23 @@ const (
 	DeploymentActionRollback  = "rollback"
 )
 
+// EnvironmentStatus describes save and deploy semantics for one environment.
+type EnvironmentStatus struct {
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	LiveSync       bool   `json:"live_sync"`
+	FastApply      bool   `json:"fast_apply"`
+	DeployRequired bool   `json:"deploy_required"`
+	Snapshots      string `json:"snapshots"`
+}
+
+// DeployResult is the outcome of validating and deploying desired state.
+type DeployResult struct {
+	Deployment *Deployment    `json:"deployment,omitempty"`
+	Revision   *ConfigVersion `json:"revision,omitempty"`
+	Validate   ValidateResult `json:"validate"`
+}
+
 // Deployment is one publish or rollback job against a cluster environment.
 type Deployment struct {
 	ID            string     `json:"id"`

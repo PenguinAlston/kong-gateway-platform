@@ -52,7 +52,7 @@ MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/c
 
 - `rest_adapter` 只提供 Streamable HTTP，并说明 POST JSON-RPC 与 GET 405。
 - `proxy` 可保留 SSE 选项，但文案写明取决于上游、平台未探测。
-- 新建走分步向导：模式 → 连接 → 认证/限流 → 保存。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。保存仍立即同步到 Kong，随后打开 `/mcp/:id` 的客户端配置。
+- 新建走分步向导：模式 → 连接 → 认证/限流 → 保存。`proxy` 必须填写上游 URL；`rest_adapter` 跳过外部地址。`dev` 保存仍立即同步到 Kong；`prod` 保存只写期望配置，需 Deploy 后才推 Kong。随后打开 `/mcp/:id` 的客户端配置。
 - 列表链接到详情。详情同时展示 MCP Gateway Server（路径、认证、限流、协议）和 MCP Upstream（连接地址）。仅当能力矩阵 `tools.supported=true` 时展示 Tools 与在线调试。
 - 代理模式在 `/mcp/:id` 提供「测试上游连接」。`tenant_user` 对该写类测试返回 403。
 - MCP 在线调试留在详情页，与 API 调试共用租户/环境上下文和结果布局。未选择租户，或 Server 环境与顶栏环境不一致时不能发送。

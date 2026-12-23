@@ -28,6 +28,7 @@ import {
   runtimeSupportsTools,
   transportLabel,
 } from '../utils/mcp'
+import { deleteHint, saveHint } from '../utils/lifecycle'
 
 const { Paragraph, Text } = Typography
 
@@ -56,7 +57,7 @@ export default function McpServerDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const [server, setServer] = useState(null)
   const [capabilities, setCapabilities] = useState(null)
   const [svcList, setSvcList] = useState([])
@@ -329,7 +330,7 @@ export default function McpServerDetailPage() {
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            message="日常策略在此编辑：认证和每分钟限流保存在该 MCP Gateway Server 上，保存后立即同步到 Kong。插件中心不管理这些字段，本阶段也没有 Effective Policies 汇总。"
+            message={`日常策略在此编辑：认证和每分钟限流保存在该 MCP Gateway Server 上。${saveHint(environment, liveSync)}插件中心不管理这些字段，本阶段也没有 Effective Policies 汇总。`}
           />
           <Descriptions size="small" column={2} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="认证"><Tag>{server.auth_type}</Tag></Descriptions.Item>
@@ -396,7 +397,7 @@ export default function McpServerDetailPage() {
         <>
           <PageHeader
             title={server.name || 'MCP Server 详情'}
-            description="在此工作区查看 Gateway Server 与 Upstream、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。保存后立即同步到 Kong。"
+            description={`在此工作区查看 Gateway Server 与 Upstream、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。${saveHint(environment, liveSync)}`}
             extra={canWrite ? (
               <Space>
                 <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>
@@ -456,7 +457,7 @@ export default function McpServerDetailPage() {
         environment={pending?.env}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。此操作会立即作用到 Kong。` : ''}
+        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。${deleteHint(liveSync, '此操作会立即作用到 Kong。', '此操作只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

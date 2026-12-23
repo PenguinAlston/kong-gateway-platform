@@ -16,6 +16,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { isSystemPlugin, routeName, serviceName } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { deleteHint, saveHint } from '../utils/lifecycle'
 
 export default function PluginsPage() {
   const [list, setList] = useState([])
@@ -31,7 +32,7 @@ export default function PluginsPage() {
   const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
-  const { environment, canWrite } = useConsole()
+  const { environment, canWrite, liveSync } = useConsole()
   const target = Form.useWatch('target', form)
   const debouncedQuery = useDebouncedValue(query)
 
@@ -121,7 +122,7 @@ export default function PluginsPage() {
 
   return (
     <div>
-      <PageHeader title="插件中心" description="用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。当前后端只允许把插件挂到服务或路由，不支持 Global 或 Consumer。保存后立即同步到 Kong。" />
+      <PageHeader title="插件中心" description={`用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。当前后端只允许把插件挂到服务或路由，不支持 Global 或 Consumer。${saveHint(environment, liveSync)}`} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Alert
         type="info"
@@ -216,7 +217,7 @@ export default function PluginsPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description="删除后 Kong 上的插件会立即移除。"
+        description={deleteHint(liveSync, '删除后 Kong 上的插件会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

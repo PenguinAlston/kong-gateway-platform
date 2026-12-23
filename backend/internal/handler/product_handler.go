@@ -333,11 +333,7 @@ func SetRateLimit(gateway *service.GatewayService) gin.HandlerFunc {
 
 func ListEnvironments(gateway *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.JSON(http.StatusOK, []gin.H{
-			{"name": "dev", "description": "Development", "live_sync": true, "snapshots": "point-in-time"},
-			{"name": "staging", "description": "Staging", "live_sync": true, "snapshots": "point-in-time"},
-			{"name": "prod", "description": "Production", "live_sync": true, "snapshots": "point-in-time"},
-		})
+		c.JSON(http.StatusOK, service.EnvironmentInfo())
 	}
 }
 

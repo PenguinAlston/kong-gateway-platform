@@ -344,17 +344,20 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 			return nil, fail(err)
 		}
 	}
-	if err := s.gateway.Reconcile(ctx, desired); err != nil {
-		if previous != nil {
-			if rbErr := s.gateway.Replace(ctx, tenantID, env, *previous); rbErr != nil {
-				return nil, fail(fmt.Errorf("%w; platform rollback failed: %v", err, rbErr))
+	pushKong := previous != nil || LiveSync(env)
+	if pushKong {
+		if err := s.gateway.Reconcile(ctx, desired); err != nil {
+			if previous != nil {
+				if rbErr := s.gateway.Replace(ctx, tenantID, env, *previous); rbErr != nil {
+					return nil, fail(fmt.Errorf("%w; platform rollback failed: %v", err, rbErr))
+				}
+				if rbErr := s.gateway.Reconcile(ctx, *previous); rbErr != nil {
+					return nil, fail(fmt.Errorf("%w; kong restore failed: %v", err, rbErr))
+				}
+				return nil, fail(fmt.Errorf("%w; platform state rolled back", err))
 			}
-			if rbErr := s.gateway.Reconcile(ctx, *previous); rbErr != nil {
-				return nil, fail(fmt.Errorf("%w; kong restore failed: %v", err, rbErr))
-			}
-			return nil, fail(fmt.Errorf("%w; platform state rolled back", err))
+			return nil, fail(fmt.Errorf("%w; platform resources were left unchanged", err))
 		}
-		return nil, fail(fmt.Errorf("%w; platform resources were left unchanged", err))
 	}
 	if previous != nil {
 		if err := s.gateway.DeleteExtras(ctx, *previous, desired); err != nil {

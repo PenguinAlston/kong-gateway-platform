@@ -136,13 +136,17 @@ func (s *GatewayService) CreateService(ctx context.Context, svc *model.Service) 
 	if err := s.services.Create(ctx, svc); err != nil {
 		return err
 	}
-	if err := s.pushService(ctx, svc); err != nil {
-		return rolledBack(err, s.services.Delete(ctx, svc.ID))
-	}
-	if err := s.attachExistingAuth(ctx, svc); err != nil {
-		if delErr := s.kong.DeleteService(ctx, svc.KongID); delErr != nil {
-			return fmt.Errorf("%w; kong cleanup: %v", err, delErr)
+	if LiveSync(svc.Environment) {
+		if err := s.pushService(ctx, svc); err != nil {
+			return rolledBack(err, s.services.Delete(ctx, svc.ID))
 		}
+		if err := s.attachExistingAuth(ctx, svc); err != nil {
+			if delErr := s.kong.DeleteService(ctx, svc.KongID); delErr != nil {
+				return fmt.Errorf("%w; kong cleanup: %v", err, delErr)
+			}
+			return rolledBack(err, s.services.Delete(ctx, svc.ID))
+		}
+	} else if err := s.attachExistingAuth(ctx, svc); err != nil {
 		return rolledBack(err, s.services.Delete(ctx, svc.ID))
 	}
 	return recordChange(ctx, s.auditor, "service.create", "service", svc.ID, svc.TenantID, nil, svc)
@@ -163,8 +167,10 @@ func (s *GatewayService) UpdateService(ctx context.Context, incoming *model.Serv
 	if err := s.services.Update(ctx, next); err != nil {
 		return err
 	}
-	if err := s.pushService(ctx, next); err != nil {
-		return rolledBack(err, s.services.Update(ctx, prev))
+	if LiveSync(next.Environment) {
+		if err := s.pushService(ctx, next); err != nil {
+			return rolledBack(err, s.services.Update(ctx, prev))
+		}
 	}
 	*incoming = *next
 	return recordChange(ctx, s.auditor, "service.update", "service", next.ID, next.TenantID, prev, next)
@@ -186,19 +192,23 @@ func (s *GatewayService) DeleteService(ctx context.Context, id, callerTenant str
 	if err != nil {
 		return err
 	}
-	if prev.Status != statusKongDeleted {
-		if err := s.markServiceTreeDeleting(ctx, prev, routes, plugins); err != nil {
-			return err
+	if LiveSync(prev.Environment) {
+		if prev.Status != statusKongDeleted {
+			if err := s.markServiceTreeDeleting(ctx, prev, routes, plugins); err != nil {
+				return err
+			}
+			if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
+				return rolledBack(err, s.restoreServiceTreeStatus(ctx, prev, routes, plugins))
+			}
+			if err := s.markServiceTreeStatus(ctx, prev, routes, plugins, statusKongDeleted); err != nil {
+				return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+			}
 		}
-		if err := s.deleteServiceFromKong(ctx, prev, routes, plugins); err != nil {
-			return rolledBack(err, s.restoreServiceTreeStatus(ctx, prev, routes, plugins))
-		}
-		if err := s.markServiceTreeStatus(ctx, prev, routes, plugins, statusKongDeleted); err != nil {
+		if err := s.services.Delete(ctx, id); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
-	}
-	if err := s.services.Delete(ctx, id); err != nil {
-		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+	} else if err := s.services.Delete(ctx, id); err != nil {
+		return err
 	}
 	return recordChange(ctx, s.auditor, "service.delete", "service", prev.ID, prev.TenantID, prev, nil)
 }
@@ -248,11 +258,15 @@ func (s *GatewayService) CreateRoute(ctx context.Context, rt *model.Route, paths
 	if err := s.routes.Create(ctx, rt); err != nil {
 		return err
 	}
-	if err := s.pushRoute(ctx, rt); err != nil {
+	if LiveSync(rt.Environment) {
+		if err := s.pushRoute(ctx, rt); err != nil {
+			return rolledBack(err, s.routes.Delete(ctx, rt.ID))
+		}
+		if err := s.applyRouteControls(ctx, rt); err != nil {
+			return s.rollbackRoute(ctx, rt, err)
+		}
+	} else if err := s.applyRouteControls(ctx, rt); err != nil {
 		return rolledBack(err, s.routes.Delete(ctx, rt.ID))
-	}
-	if err := s.applyRouteControls(ctx, rt); err != nil {
-		return s.rollbackRoute(ctx, rt, err)
 	}
 	return recordChange(ctx, s.auditor, "route.create", "route", rt.ID, rt.TenantID, nil, rt)
 }
@@ -290,8 +304,10 @@ func (s *GatewayService) UpdateRoute(ctx context.Context, incoming *model.Route,
 	if err := s.routes.Update(ctx, next); err != nil {
 		return err
 	}
-	if err := s.pushRoute(ctx, next); err != nil {
-		return rolledBack(err, s.routes.Update(ctx, prev))
+	if LiveSync(next.Environment) {
+		if err := s.pushRoute(ctx, next); err != nil {
+			return rolledBack(err, s.routes.Update(ctx, prev))
+		}
 	}
 	*incoming = *next
 	return recordChange(ctx, s.auditor, "route.update", "route", next.ID, next.TenantID, prev, next)
@@ -309,19 +325,23 @@ func (s *GatewayService) DeleteRoute(ctx context.Context, id, callerTenant strin
 	if err != nil {
 		return err
 	}
-	if prev.Status != statusKongDeleted {
-		if err := s.markRouteDeleting(ctx, prev, plugins); err != nil {
-			return err
+	if LiveSync(prev.Environment) {
+		if prev.Status != statusKongDeleted {
+			if err := s.markRouteDeleting(ctx, prev, plugins); err != nil {
+				return err
+			}
+			if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
+				return rolledBack(err, s.restoreRouteStatus(ctx, prev, plugins))
+			}
+			if err := s.markRouteStatus(ctx, prev, plugins, statusKongDeleted); err != nil {
+				return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+			}
 		}
-		if err := s.deleteRouteFromKong(ctx, prev, plugins); err != nil {
-			return rolledBack(err, s.restoreRouteStatus(ctx, prev, plugins))
-		}
-		if err := s.markRouteStatus(ctx, prev, plugins, statusKongDeleted); err != nil {
+		if err := s.routes.Delete(ctx, id); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
-	}
-	if err := s.routes.Delete(ctx, id); err != nil {
-		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+	} else if err := s.routes.Delete(ctx, id); err != nil {
+		return err
 	}
 	return recordChange(ctx, s.auditor, "route.delete", "route", prev.ID, prev.TenantID, prev, nil)
 }
@@ -346,14 +366,20 @@ func (s *GatewayService) ListAllPlugins(ctx context.Context, env string) ([]mode
 }
 
 func (s *GatewayService) CreatePlugin(ctx context.Context, p *model.Plugin) error {
+	return s.createPlugin(ctx, p, false)
+}
+
+func (s *GatewayService) createPlugin(ctx context.Context, p *model.Plugin, forceLive bool) error {
 	if err := s.preparePlugin(ctx, p); err != nil {
 		return err
 	}
 	if err := s.plugins.Create(ctx, p); err != nil {
 		return err
 	}
-	if err := s.pushPlugin(ctx, p); err != nil {
-		return rolledBack(err, s.plugins.Delete(ctx, p.ID))
+	if forceLive || LiveSync(p.Environment) {
+		if err := s.pushPlugin(ctx, p); err != nil {
+			return rolledBack(err, s.plugins.Delete(ctx, p.ID))
+		}
 	}
 	return recordChange(ctx, s.auditor, "plugin.create", "plugin", p.ID, p.TenantID, nil, p)
 }
@@ -376,8 +402,10 @@ func (s *GatewayService) UpdatePlugin(ctx context.Context, incoming *model.Plugi
 	if err := s.plugins.Update(ctx, next); err != nil {
 		return err
 	}
-	if err := s.pushPlugin(ctx, next); err != nil {
-		return rolledBack(err, s.plugins.Update(ctx, prev))
+	if LiveSync(next.Environment) {
+		if err := s.pushPlugin(ctx, next); err != nil {
+			return rolledBack(err, s.plugins.Update(ctx, prev))
+		}
 	}
 	*incoming = *next
 	return recordChange(ctx, s.auditor, "plugin.update", "plugin", next.ID, next.TenantID, prev, next)
@@ -391,35 +419,39 @@ func (s *GatewayService) DeletePlugin(ctx context.Context, id, callerTenant stri
 	if err := authorize(prev.TenantID, callerTenant); err != nil {
 		return err
 	}
-	previousStatus := prev.Status
-	if prev.Status != statusKongDeleted {
-		if prev.Status != statusDeleting {
+	if LiveSync(prev.Environment) {
+		previousStatus := prev.Status
+		if prev.Status != statusKongDeleted {
+			if prev.Status != statusDeleting {
+				marked := *prev
+				marked.Status = statusDeleting
+				if err := s.plugins.Update(ctx, &marked); err != nil {
+					return err
+				}
+			}
+			if prev.KongID != "" {
+				if err := s.ensureKongPluginOwned(ctx, prev.ID, prev.TenantID, prev.KongID); err != nil {
+					restored := *prev
+					restored.Status = previousStatus
+					return rolledBack(err, s.plugins.Update(ctx, &restored))
+				}
+				if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
+					restored := *prev
+					restored.Status = previousStatus
+					return rolledBack(err, s.plugins.Update(ctx, &restored))
+				}
+			}
 			marked := *prev
-			marked.Status = statusDeleting
+			marked.Status = statusKongDeleted
 			if err := s.plugins.Update(ctx, &marked); err != nil {
-				return err
+				return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 			}
 		}
-		if prev.KongID != "" {
-			if err := s.ensureKongPluginOwned(ctx, prev.ID, prev.TenantID, prev.KongID); err != nil {
-				restored := *prev
-				restored.Status = previousStatus
-				return rolledBack(err, s.plugins.Update(ctx, &restored))
-			}
-			if err := s.kong.DeletePlugin(ctx, prev.KongID); err != nil {
-				restored := *prev
-				restored.Status = previousStatus
-				return rolledBack(err, s.plugins.Update(ctx, &restored))
-			}
-		}
-		marked := *prev
-		marked.Status = statusKongDeleted
-		if err := s.plugins.Update(ctx, &marked); err != nil {
+		if err := s.plugins.Delete(ctx, id); err != nil {
 			return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 		}
-	}
-	if err := s.plugins.Delete(ctx, id); err != nil {
-		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+	} else if err := s.plugins.Delete(ctx, id); err != nil {
+		return err
 	}
 	return recordChange(ctx, s.auditor, "plugin.delete", "plugin", prev.ID, prev.TenantID, prev, nil)
 }
@@ -1096,7 +1128,12 @@ func (s *GatewayService) EnsureSystemPlugin(ctx context.Context, tenantID, servi
 			return nil
 		}
 	}
-	return s.CreatePlugin(ctx, &model.Plugin{
+	svc, err := s.services.GetByID(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	forceLive := LiveSync(svc.Environment) || svc.KongID != ""
+	return s.createPlugin(ctx, &model.Plugin{
 		TenantID:   tenantID,
 		Name:       pluginName,
 		PluginName: pluginName,
@@ -1105,7 +1142,7 @@ func (s *GatewayService) EnsureSystemPlugin(ctx context.Context, tenantID, servi
 		Enabled:    true,
 		Source:     "system",
 		Status:     "active",
-	})
+	}, forceLive)
 }
 
 func (s *GatewayService) attachExistingAuth(ctx context.Context, svc *model.Service) error {

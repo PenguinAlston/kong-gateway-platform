@@ -208,7 +208,11 @@ func (r *MCPRuntime) initialize(server *model.MCPServer, params json.RawMessage)
 }
 
 func (r *MCPRuntime) listTools(ctx context.Context, serverID string) (any, *jsonRPCError) {
-	tools, err := r.mcp.store.ListEnabledTools(ctx, serverID)
+	server, err := r.mcp.store.GetServer(ctx, serverID)
+	if err != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
+	}
+	tools, err := r.mcp.runtimeTools(ctx, server)
 	if err != nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
 	}
@@ -237,7 +241,7 @@ func (r *MCPRuntime) callTool(ctx context.Context, server *model.MCPServer, para
 	if strings.TrimSpace(body.Name) == "" {
 		return nil, &jsonRPCError{Code: -32602, Message: "tool name is required"}
 	}
-	tool, err := r.mcp.store.GetToolByName(ctx, server.ID, body.Name)
+	tool, err := r.mcp.runtimeToolByName(ctx, server, body.Name)
 	if err != nil {
 		if err == repository.ErrNotFound {
 			return toolError("tool not found"), nil
