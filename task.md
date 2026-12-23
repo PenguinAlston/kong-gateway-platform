@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-10, PR3-12 through PR3-15, PR3-17, and PR3-18 are implemented on the stacked product-review branches. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 and PR3-16 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-10 and PR3-12 through PR3-18 are implemented on the stacked product-review branches. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -553,11 +553,12 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: effective policy API + tab
   Done: `GET` effective-policies APIs power read-only tabs on API, service, and MCP detail. The view lists service vs route plugins and the enabled set, badges system-managed plugins, and calls out duplicate rate-limiting.
 
-- [ ] **PR3-16** P2 — Kong Upstream / Target (and later Certificate / SNI)  
+- [x] **PR3-16** P2 — Kong Upstream / Target (and later Certificate / SNI)  
   Outcome: backends can be load-balanced without overloading Service.host.  
   Acceptance: Admin API client gains Upstream/Target; UI optional on service detail; live-sync or Deploy path follows the lifecycle then in force.  
   Depends on: PR2-01  
   PR slice: upstream/target CRUD
+  Done: Admin API client manages Kong Upstreams and Targets. Migration `018_gateway_upstreams.sql` stores tenant-scoped `gateway_upstreams` and `gateway_targets`, and services may attach an optional `upstream_id`. Bound services push Kong `Service.host` as the Upstream name. Service detail has an optional 负载均衡 tab. Dev/staging live-sync; prod saves stay drafts until Deploy. Snapshots, verify, drift, and environment promotion include the new objects. Certificate / SNI management is left for a later slice.
 
 - [x] **PR3-17** P2 — Plugin scopes Global / Consumer  
   Outcome: if still required, extend plugin targets beyond service/route.  

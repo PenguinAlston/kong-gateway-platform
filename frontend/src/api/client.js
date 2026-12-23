@@ -117,6 +117,21 @@ export const services = {
   create: (data) => client.post('/services', data).then((r) => r.data),
   update: (id, data) => client.put(`/services/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/services/${id}`).then((r) => r.data),
+  attachUpstream: (id, data) => client.post(`/services/${id}/upstream`, data).then((r) => r.data),
+  detachUpstream: (id) => client.delete(`/services/${id}/upstream`).then((r) => r.data),
+  enableLoadBalance: (id) => client.post(`/services/${id}/load-balance`).then((r) => r.data),
+}
+
+export const gatewayUpstreams = {
+  list: (environment) => client.get('/upstreams', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/upstreams/${id}`).then((r) => r.data),
+  create: (data) => client.post('/upstreams', data).then((r) => r.data),
+  update: (id, data) => client.put(`/upstreams/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/upstreams/${id}`).then((r) => r.data),
+  listTargets: (id) => client.get(`/upstreams/${id}/targets`).then((r) => r.data),
+  createTarget: (id, data) => client.post(`/upstreams/${id}/targets`, data).then((r) => r.data),
+  updateTarget: (id, targetId, data) => client.put(`/upstreams/${id}/targets/${targetId}`, data).then((r) => r.data),
+  removeTarget: (id, targetId) => client.delete(`/upstreams/${id}/targets/${targetId}`).then((r) => r.data),
 }
 
 export const routes = {

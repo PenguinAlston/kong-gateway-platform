@@ -379,11 +379,19 @@ type fakeKong struct {
 	services   map[string]kong.Service
 	routes     map[string]kong.Route
 	plugins    map[string]kong.Plugin
+	upstreams  map[string]kong.Upstream
+	targets    map[string]kong.Target
 	seq        int
 }
 
 func newFakeKong() *fakeKong {
-	return &fakeKong{services: map[string]kong.Service{}, routes: map[string]kong.Route{}, plugins: map[string]kong.Plugin{}}
+	return &fakeKong{
+		services:  map[string]kong.Service{},
+		routes:    map[string]kong.Route{},
+		plugins:   map[string]kong.Plugin{},
+		upstreams: map[string]kong.Upstream{},
+		targets:   map[string]kong.Target{},
+	}
 }
 
 func (f *fakeKong) next(prefix string) string {
@@ -434,6 +442,69 @@ func (f *fakeKong) handler() http.HandlerFunc {
 				list = append(list, item)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+		case r.Method == http.MethodGet && r.URL.Path == "/upstreams":
+			list := make([]kong.Upstream, 0, len(f.upstreams))
+			for _, item := range f.upstreams {
+				list = append(list, item)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+		case r.Method == http.MethodPost && r.URL.Path == "/upstreams":
+			var body kong.Upstream
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			body.ID = f.next("up")
+			f.upstreams[body.ID] = body
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/upstreams/") && strings.HasSuffix(r.URL.Path, "/targets"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/targets")
+			list := make([]kong.Target, 0)
+			for _, item := range f.targets {
+				if item.Upstream != nil && item.Upstream.ID == id {
+					list = append(list, item)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/targets") && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/")
+			var body kong.Target
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			body.ID = f.next("tg")
+			body.Upstream = &kong.Ref{ID: parts[0]}
+			f.targets[body.ID] = body
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/targets/") && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/")
+			item, ok := f.targets[parts[2]]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(item)
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/targets/") && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/")
+			delete(f.targets, parts[2])
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			id := strings.TrimPrefix(r.URL.Path, "/upstreams/")
+			item, ok := f.upstreams[id]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(item)
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			id := strings.TrimPrefix(r.URL.Path, "/upstreams/")
+			if _, ok := f.upstreams[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			var body kong.Upstream
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			body.ID = id
+			f.upstreams[id] = body
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/upstreams/"):
+			delete(f.upstreams, strings.TrimPrefix(r.URL.Path, "/upstreams/"))
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodGet && r.URL.Path == "/plugins":
 			list := make([]kong.Plugin, 0, len(f.plugins))
 			for _, item := range f.plugins {
