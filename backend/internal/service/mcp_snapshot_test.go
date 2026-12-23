@@ -36,7 +36,7 @@ func TestSnapshotIncludesMCPAndPreviewShowsMCPChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.ResourceKinds) != 6 {
+	if len(first.ResourceKinds) != len(model.SnapshotResourceKinds) {
 		t.Fatalf("resource_kinds = %v", first.ResourceKinds)
 	}
 	var snap model.Snapshot

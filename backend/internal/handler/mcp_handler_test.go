@@ -94,10 +94,10 @@ func TestMCPCapabilitiesEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	rest := matrix.Modes["rest_adapter"]
-	if rest.SSE.Supported || rest.Resources.Supported || rest.Prompts.Supported {
-		t.Fatalf("rest_adapter unsupported flags = %+v", rest)
+	if rest.SSE.Supported {
+		t.Fatalf("rest_adapter sse should stay unsupported: %+v", rest)
 	}
-	if !rest.StreamableHTTP.Supported || !rest.JSONRPCPost.Supported || !rest.Initialize.Supported || !rest.Tools.Supported {
+	if !rest.StreamableHTTP.Supported || !rest.JSONRPCPost.Supported || !rest.Initialize.Supported || !rest.Tools.Supported || !rest.Resources.Supported || !rest.Prompts.Supported {
 		t.Fatalf("rest_adapter supported flags = %+v", rest)
 	}
 	proxy := matrix.Modes["proxy"]

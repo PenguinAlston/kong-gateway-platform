@@ -21,6 +21,9 @@ type memMCP struct {
 	servers   []model.MCPServer
 	upstreams []model.MCPUpstream
 	tools     []model.MCPTool
+	resources []model.MCPResource
+	prompts   []model.MCPPrompt
+	bindings  []model.MCPServerUpstream
 }
 
 func (m *memMCP) CreateServer(ctx context.Context, s *model.MCPServer) error {
@@ -66,6 +69,27 @@ func (m *memMCP) DeleteServer(ctx context.Context, id string) error {
 		}
 	}
 	m.tools = tools
+	resources := m.resources[:0]
+	for _, item := range m.resources {
+		if item.ServerID != id {
+			resources = append(resources, item)
+		}
+	}
+	m.resources = resources
+	prompts := m.prompts[:0]
+	for _, item := range m.prompts {
+		if item.ServerID != id {
+			prompts = append(prompts, item)
+		}
+	}
+	m.prompts = prompts
+	bindings := m.bindings[:0]
+	for _, item := range m.bindings {
+		if item.ServerID != id {
+			bindings = append(bindings, item)
+		}
+	}
+	m.bindings = bindings
 	return nil
 }
 func (m *memMCP) CreateUpstream(ctx context.Context, u *model.MCPUpstream) error {
@@ -140,13 +164,18 @@ func (m *memMCP) listUpstreams(tenantID, env string, all bool) ([]model.MCPUpstr
 func (m *memMCP) CountServersByUpstream(ctx context.Context, upstreamID string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	n := 0
+	seen := map[string]bool{}
 	for _, server := range m.servers {
 		if server.UpstreamID == upstreamID {
-			n++
+			seen[server.ID] = true
 		}
 	}
-	return n, nil
+	for _, binding := range m.bindings {
+		if binding.UpstreamID == upstreamID {
+			seen[binding.ServerID] = true
+		}
+	}
+	return len(seen), nil
 }
 func (m *memMCP) GetServer(ctx context.Context, id string) (*model.MCPServer, error) {
 	m.mu.Lock()
@@ -264,7 +293,7 @@ func (m *memMCP) ListToolsByTenantEnv(ctx context.Context, tenantID, env string)
 	}
 	return out, nil
 }
-func (m *memMCP) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) error {
+func (m *memMCP) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool, resources []model.MCPResource, prompts []model.MCPPrompt, bindings []model.MCPServerUpstream) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	dropServers := map[string]bool{}
@@ -290,9 +319,33 @@ func (m *memMCP) ReplaceEnvironment(ctx context.Context, tenantID, env string, u
 		}
 		keptUpstreams = append(keptUpstreams, upstream)
 	}
+	keptResources := make([]model.MCPResource, 0, len(m.resources))
+	for _, item := range m.resources {
+		if dropServers[item.ServerID] {
+			continue
+		}
+		keptResources = append(keptResources, item)
+	}
+	keptPrompts := make([]model.MCPPrompt, 0, len(m.prompts))
+	for _, item := range m.prompts {
+		if dropServers[item.ServerID] {
+			continue
+		}
+		keptPrompts = append(keptPrompts, item)
+	}
+	keptBindings := make([]model.MCPServerUpstream, 0, len(m.bindings))
+	for _, item := range m.bindings {
+		if dropServers[item.ServerID] {
+			continue
+		}
+		keptBindings = append(keptBindings, item)
+	}
 	m.servers = append(keptServers, servers...)
 	m.upstreams = append(keptUpstreams, upstreams...)
 	m.tools = append(keptTools, tools...)
+	m.resources = append(keptResources, resources...)
+	m.prompts = append(keptPrompts, prompts...)
+	m.bindings = append(keptBindings, bindings...)
 	return nil
 }
 func (m *memMCP) ListEnabledTools(ctx context.Context, serverID string) ([]model.MCPTool, error) {

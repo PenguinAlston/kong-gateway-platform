@@ -14,6 +14,9 @@ import EllipsisText from '../components/EllipsisText'
 import McpDebugPanel from '../components/McpDebugPanel'
 import McpServerFormFields from '../components/McpServerFormFields'
 import McpToolsPanel from '../components/McpToolsPanel'
+import McpResourcesPanel from '../components/McpResourcesPanel'
+import McpPromptsPanel from '../components/McpPromptsPanel'
+import McpUpstreamsPanel from '../components/McpUpstreamsPanel'
 import DebugResultCard from '../components/DebugResultCard'
 import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import { useDebugScope } from '../components/DebugScopeBar'
@@ -26,6 +29,8 @@ import {
   clientConfig,
   modeCapabilities,
   modeLabel,
+  runtimeSupportsPrompts,
+  runtimeSupportsResources,
   runtimeSupportsTools,
   transportLabel,
 } from '../utils/mcp'
@@ -122,6 +127,8 @@ export default function McpServerDetailPage() {
 
   const caps = modeCapabilities(capabilities, server?.mode)
   const showTools = runtimeSupportsTools(capabilities, server?.mode)
+  const showResources = runtimeSupportsResources(capabilities, server?.mode)
+  const showPrompts = runtimeSupportsPrompts(capabilities, server?.mode)
   const { environment: scopeEnv, blockReason, canSend } = useDebugScope(server?.tenant_id, server?.env)
   const allowed = allowedTransportOptions(capabilities, server?.mode).map((item) => item.value)
   const onboard = searchParams.get('onboard') === '1'
@@ -129,12 +136,14 @@ export default function McpServerDetailPage() {
   const tabKeys = useMemo(() => {
     const keys = ['overview', 'upstream']
     if (showTools) keys.push('tools')
+    if (showResources) keys.push('resources')
+    if (showPrompts) keys.push('prompts')
     keys.push('policy')
     keys.push('effective')
     if (showTools) keys.push('debug')
     keys.push('client')
     return keys
-  }, [showTools])
+  }, [showTools, showResources, showPrompts])
   const activeTab = tabKeys.includes(requestedTab) ? requestedTab : (onboard ? 'client' : 'overview')
 
   const openTab = (key) => {
@@ -297,6 +306,9 @@ export default function McpServerDetailPage() {
                 : <EllipsisText value={server.upstream?.url || server.upstream_url || '-'} maxWidth={360} />}
             </Descriptions.Item>
           </Descriptions>
+          <div style={{ marginTop: 24 }}>
+            <McpUpstreamsPanel server={server} canWrite={canWrite} onChanged={() => setReloadKey((value) => value + 1)} />
+          </div>
           {server.mode === 'proxy' && (
             <div style={{ marginTop: 16 }}>
               {blockReason ? <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={blockReason} /> : null}
@@ -339,6 +351,16 @@ export default function McpServerDetailPage() {
       key: 'tools',
       label: 'Tools',
       children: <McpToolsPanel server={server} canWrite={canWrite} services={svcList} routes={routeList} />,
+    } : null,
+    showResources ? {
+      key: 'resources',
+      label: 'Resources',
+      children: <McpResourcesPanel server={server} canWrite={canWrite} />,
+    } : null,
+    showPrompts ? {
+      key: 'prompts',
+      label: 'Prompts',
+      children: <McpPromptsPanel server={server} canWrite={canWrite} />,
     } : null,
     {
       key: 'policy',
@@ -421,7 +443,7 @@ export default function McpServerDetailPage() {
           </Paragraph>
           {server.mode === 'rest_adapter' ? (
             <Paragraph type="secondary">
-              REST 转 MCP 请使用 Streamable HTTP：客户端向该地址 POST JSON-RPC。GET SSE 返回 405。initialize 仅声明 tools；Resources 与 Prompts 未实现。
+              REST 转 MCP 请使用 Streamable HTTP：客户端向该地址 POST JSON-RPC。GET SSE 返回 405。initialize 声明 tools、resources 与 prompts。
             </Paragraph>
           ) : (
             <Paragraph type="secondary">

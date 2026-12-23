@@ -502,6 +502,13 @@ func (s *GatewayService) Snapshot(ctx context.Context, tenantID, env string) (mo
 	snap.MCPUpstreams = upstreams
 	snap.MCPServers = servers
 	snap.MCPTools = tools
+	resources, prompts, bindings, err := s.mcp.SnapshotCatalog(ctx, tenantID, env)
+	if err != nil {
+		return model.Snapshot{}, err
+	}
+	snap.MCPResources = resources
+	snap.MCPPrompts = prompts
+	snap.MCPServerUpstreams = bindings
 	return snap, nil
 }
 

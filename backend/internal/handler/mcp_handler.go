@@ -200,6 +200,221 @@ func ListMCPTools(s *service.MCPService) gin.HandlerFunc {
 	}
 }
 
+func ListMCPResources(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		list, err := s.ListResources(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func CreateMCPResource(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req mcpResourceRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item := req.model()
+		item.ServerID = c.Param("id")
+		if err := s.CreateResource(requestContext(c), item, tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, item)
+	}
+}
+
+func UpdateMCPResource(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req mcpResourceRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item := req.model()
+		item.ID = c.Param("resource_id")
+		item.ServerID = c.Param("id")
+		if req.Enabled == nil {
+			item.Enabled = true
+		}
+		if err := s.UpdateResource(requestContext(c), item, tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func DeleteMCPResource(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := s.DeleteResource(requestContext(c), c.Param("id"), c.Param("resource_id"), tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+	}
+}
+
+func ListMCPPrompts(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		list, err := s.ListPrompts(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func CreateMCPPrompt(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req mcpPromptRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item := req.model()
+		item.ServerID = c.Param("id")
+		if err := s.CreatePrompt(requestContext(c), item, tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, item)
+	}
+}
+
+func UpdateMCPPrompt(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req mcpPromptRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item := req.model()
+		item.ID = c.Param("prompt_id")
+		item.ServerID = c.Param("id")
+		if req.Enabled == nil {
+			item.Enabled = true
+		}
+		if err := s.UpdatePrompt(requestContext(c), item, tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func DeleteMCPPrompt(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := s.DeletePrompt(requestContext(c), c.Param("id"), c.Param("prompt_id"), tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+	}
+}
+
+func ListMCPServerUpstreams(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		list, err := s.ListServerUpstreams(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func AttachMCPUpstream(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req model.MCPAttachUpstreamRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item, err := s.AttachUpstream(requestContext(c), c.Param("id"), tenantID, req)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, item)
+	}
+}
+
+func DetachMCPUpstream(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err := s.DetachUpstream(requestContext(c), c.Param("id"), c.Param("binding_id"), tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+	}
+}
+
 func CreateMCPTool(s *service.MCPService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
@@ -403,10 +618,49 @@ func (r mcpServerRequest) model(tenantID string) *model.MCPServer {
 	}
 }
 
+type mcpResourceRequest struct {
+	Name        string `json:"name"`
+	URI         string `json:"uri"`
+	Description string `json:"description"`
+	MIMEType    string `json:"mime_type"`
+	Content     string `json:"content"`
+	Enabled     *bool  `json:"enabled"`
+}
+
+func (r mcpResourceRequest) model() *model.MCPResource {
+	enabled := true
+	if r.Enabled != nil {
+		enabled = *r.Enabled
+	}
+	return &model.MCPResource{
+		Name: r.Name, URI: r.URI, Description: r.Description, MIMEType: r.MIMEType, Content: r.Content, Enabled: enabled,
+	}
+}
+
+type mcpPromptRequest struct {
+	Name        string                    `json:"name"`
+	Description string                    `json:"description"`
+	Arguments   []model.MCPPromptArgument `json:"arguments"`
+	Template    string                    `json:"template"`
+	Enabled     *bool                     `json:"enabled"`
+}
+
+func (r mcpPromptRequest) model() *model.MCPPrompt {
+	enabled := true
+	if r.Enabled != nil {
+		enabled = *r.Enabled
+	}
+	return &model.MCPPrompt{
+		Name: r.Name, Description: r.Description, Arguments: r.Arguments, Template: r.Template, Enabled: enabled,
+	}
+}
+
 type mcpToolRequest struct {
+	UpstreamID   string          `json:"upstream_id"`
 	ServiceID    string          `json:"service_id"`
 	RouteID      string          `json:"route_id"`
 	Name         string          `json:"name"`
+	SourceName   string          `json:"source_name"`
 	Description  string          `json:"description"`
 	HTTPMethod   string          `json:"http_method"`
 	PathTemplate string          `json:"path_template"`
@@ -422,7 +676,7 @@ func (r mcpToolRequest) model() *model.MCPTool {
 		enabled = *r.Enabled
 	}
 	return &model.MCPTool{
-		ServiceID: r.ServiceID, RouteID: r.RouteID, Name: r.Name, Description: r.Description,
+		UpstreamID: r.UpstreamID, ServiceID: r.ServiceID, RouteID: r.RouteID, Name: r.Name, SourceName: r.SourceName, Description: r.Description,
 		HTTPMethod: r.HTTPMethod, PathTemplate: r.PathTemplate, InputSchema: r.InputSchema,
 		ParamMapping: r.ParamMapping, TimeoutMs: r.TimeoutMs, Enabled: enabled,
 	}
