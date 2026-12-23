@@ -274,6 +274,194 @@ func DeployConfig(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func VerifyDeployment(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		result, err := s.VerifyDeployment(requestContext(c), tenantID, c.Param("id"))
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+func RetryDeployment(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		result, err := s.RetryDeployment(requestContext(c), tenantID, c.Param("id"), userID)
+		if err != nil {
+			if !result.Validate.Valid && len(result.Validate.Errors) > 0 {
+				c.JSON(http.StatusBadRequest, result)
+				return
+			}
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+func GetReleasePolicy(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		policy, err := s.EffectivePolicy(requestContext(c), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, policy)
+	}
+}
+
+func UpdateReleasePolicy(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			RequireProdApproval bool `json:"require_prod_approval"`
+			Platform            bool `json:"platform"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		if !req.Platform {
+			tenantID, err = scopedTenant(c, "")
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
+		policy, err := s.UpdatePolicy(requestContext(c), tenantID, userID, stringFrom(c, "role"), req.RequireProdApproval, req.Platform)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, policy)
+	}
+}
+
+func ListReleaseApprovals(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if tenantID == "" {
+			writeError(c, service.ErrInvalid)
+			return
+		}
+		list, err := s.ListApprovals(requestContext(c), tenantID, c.Query("environment"))
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func RequestReleaseApproval(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Environment string `json:"environment"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		if req.Environment == "" {
+			req.Environment = c.Query("environment")
+		}
+		item, err := s.RequestApproval(requestContext(c), tenantID, req.Environment, userID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, item)
+	}
+}
+
+func ApproveRelease(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		item, err := s.Approve(requestContext(c), tenantID, c.Param("id"), userID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func RejectRelease(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, userID, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		tenantID, err = scopedTenant(c, "")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+			writeBindError(c, err)
+			return
+		}
+		item, err := s.Reject(requestContext(c), tenantID, c.Param("id"), userID, req.Reason)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
 func RollbackConfig(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, userID, err := caller(c)

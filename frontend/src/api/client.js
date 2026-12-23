@@ -122,6 +122,20 @@ export const configVersions = {
 export const deployments = {
   list: (environment) => client.get('/deployments', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/deployments/${id}`).then((r) => r.data),
+  verify: (id) => client.post(`/deployments/${id}/verify`).then((r) => r.data),
+  retry: (id) => client.post(`/deployments/${id}/retry`).then((r) => r.data),
+}
+
+export const releasePolicy = {
+  get: () => client.get('/release-policy').then((r) => r.data),
+  update: (data) => client.put('/release-policy', data).then((r) => r.data),
+}
+
+export const releaseApprovals = {
+  list: (environment) => client.get('/release-approvals', { params: { environment } }).then((r) => r.data),
+  request: (data) => client.post('/release-approvals', data).then((r) => r.data),
+  approve: (id) => client.post(`/release-approvals/${id}/approve`).then((r) => r.data),
+  reject: (id, data) => client.post(`/release-approvals/${id}/reject`, data || {}).then((r) => r.data),
 }
 
 export const environments = {

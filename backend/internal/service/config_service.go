@@ -32,6 +32,7 @@ type ConfigService struct {
 	gateway     *GatewayService
 	configs     ConfigStore
 	deployments DeploymentStore
+	release     ReleaseStore
 	auditor     Auditor
 }
 
@@ -286,6 +287,29 @@ func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, u
 			return nil, fmt.Errorf("%w; mark deployment failed: %v", err, finishErr)
 		}
 		return nil, err
+	}
+	recorded, snapErr := s.gateway.Snapshot(ctx, target.TenantID, target.Environment)
+	if snapErr != nil {
+		if finishErr := s.finishDeployment(ctx, job, "", snapErr); finishErr != nil {
+			return version, fmt.Errorf("%w; mark deployment failed: %v", snapErr, finishErr)
+		}
+		return version, snapErr
+	}
+	s.appendDeploymentLog(ctx, job, "verifying kong objects")
+	verified, verifyErr := s.gateway.VerifyKong(ctx, recorded)
+	if verifyErr != nil {
+		if finishErr := s.finishDeployment(ctx, job, "", verifyErr); finishErr != nil {
+			return version, fmt.Errorf("%w; mark deployment failed: %v", verifyErr, finishErr)
+		}
+		return version, verifyErr
+	}
+	s.storeVerify(ctx, job, verified)
+	if !verified.OK {
+		cause := verifyFailure(verified)
+		if finishErr := s.finishDeployment(ctx, job, "", cause); finishErr != nil {
+			return version, fmt.Errorf("%w; mark deployment failed: %v", cause, finishErr)
+		}
+		return version, cause
 	}
 	if err := s.finishDeployment(ctx, job, version.ID, nil); err != nil {
 		return version, err

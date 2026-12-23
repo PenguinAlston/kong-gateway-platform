@@ -10,7 +10,7 @@
 
 ## 2. 核心概念
 
-`dev` 保持标明的快速应用：保存服务 / 路由 / 插件 / MCP 会立刻写入平台库并同步到 Kong。`staging` 仍即时同步。`prod` 保存只写入期望配置，不调用 Kong；Deploy 先校验，再走现有推送适配器，成功后记录修订和 Deployment。凭证签发、轮换和吊销仍立即生效。
+`dev` 保持标明的快速应用：保存服务 / 路由 / 插件 / MCP 会立刻写入平台库并同步到 Kong，且跳过审批。`staging` 仍即时同步。`prod` 保存只写入期望配置，不调用 Kong；Deploy 先校验，再走现有推送适配器，读回 Kong 校验通过后才记为成功并记录修订和 Deployment。若租户或平台开启了 prod 审批策略，Deploy 需要与编辑人不同的审批人批准，未授权 Deploy 返回 403。失败的 Deployment 可重试，且不会重复创建 Kong 对象。凭证签发、轮换和吊销仍立即生效。
 
 | 概念 | 说明 |
 |------|------|
@@ -18,9 +18,10 @@
 | 期望配置 | `prod` 保存只更新平台库；Kong 保持上一次成功 Deploy 的状态 |
 | 版本快照（Snapshot） | 记录某一时刻的完整配置，带版本号，用于对比。新修订包含 `mcp_upstreams`、`mcp_servers`、`mcp_tools` |
 | 保存版本快照 | 捕获当前平台配置。`prod` 快照不推 Kong；也不会创建 Deployment |
-| Deploy | 校验当前期望配置，推送到 Kong，成功后记录修订，并创建一条 Deployment |
+| Deploy | 校验当前期望配置，推送到 Kong，读回校验通过后记录修订，并创建一条 Deployment |
+| 审批 | 策略开启时，prod Deploy 需要另一位管理员批准或拒绝；审计记录 approve / reject |
 | 回滚（Rollback） | 把平台库和 Kong 恢复到所选快照，并立即生效；同时创建一条 Deployment 任务 |
-| Deployment | 一次 Deploy 或回滚任务，含 `pending` / `running` / `succeeded` / `failed`、日志和失败原因 |
+| Deployment | 一次 Deploy 或回滚任务，含 `pending` / `running` / `succeeded` / `failed`、日志、读回校验和失败原因；失败任务可重试 |
 | 凭证 | 签发、轮换、吊销仍立即同步 Kong，不进入草稿 Deploy |
 
 旧快照如果没有 MCP 段（`resource_kinds` 不含 MCP），回滚时视为 **MCP 未纳入管理**：只恢复服务、路由和插件，当前 MCP Gateway Server、Upstream 和 Tool 保持不变。

@@ -10,7 +10,7 @@ The management platform's configuration center is responsible for:
 
 ## 2. Core Concepts
 
-`dev` keeps labeled fast-apply: saving a service, route, plugin, or MCP resource writes the platform database and syncs to Kong immediately. `staging` still live-syncs. `prod` saves write desired state only and do not call Kong. Deploy validates first, then uses the existing push adapter, and records a revision plus a Deployment on success. Credential issue, rotate, and revoke stay immediate.
+`dev` keeps labeled fast-apply: saving a service, route, plugin, or MCP resource writes the platform database and syncs to Kong immediately, and skips approval. `staging` still live-syncs. `prod` saves write desired state only and do not call Kong. Deploy validates first, then uses the existing push adapter, and marks success only after Kong read-back matches the pushed IDs and fields. When the tenant or platform policy is on, prod Deploy needs an approver distinct from the editor; unauthorized Deploy returns 403. Failed Deployments can be retried without duplicating Kong objects. Credential issue, rotate, and revoke stay immediate.
 
 | Concept | Description |
 |------|------|
@@ -18,9 +18,10 @@ The management platform's configuration center is responsible for:
 | Desired state | `prod` saves update the platform database only; Kong stays on the last successful Deploy |
 | Version snapshot | Records the full configuration at a point in time, with a version number, for comparison. New revisions include `mcp_upstreams`, `mcp_servers`, and `mcp_tools` |
 | Save version snapshot | Captures the current platform configuration. A `prod` snapshot does not push Kong and does not create a Deployment |
-| Deploy | Validates desired state, pushes Kong, records a revision on success, and creates a Deployment |
+| Deploy | Validates desired state, pushes Kong, records a revision after read-back succeeds, and creates a Deployment |
+| Approval | When the policy is on, prod Deploy needs another admin to approve or reject; audit records approve / reject |
 | Rollback | Restores the platform database and Kong to the selected snapshot, takes effect immediately, and creates a Deployment job |
-| Deployment | One Deploy or rollback job with `pending` / `running` / `succeeded` / `failed`, logs, and a failure reason |
+| Deployment | One Deploy or rollback job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
 | Credentials | Issue, rotate, and revoke still sync to Kong immediately and do not wait for Deploy |
 
 If an old snapshot has no MCP section (`resource_kinds` does not include MCP), rollback treats MCP as **not managed**: services, routes, and plugins are restored, and live MCP Gateway Servers, Upstreams, and Tools stay unchanged.
