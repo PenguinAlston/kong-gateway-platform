@@ -10,14 +10,17 @@ The management platform's configuration center is responsible for:
 
 ## 2. Core Concepts
 
-In the current implementation, saving a service, route, or plugin writes the platform database and syncs to Kong immediately. There is no separate unpublished draft.
+In the current implementation, saving a service, route, plugin, or MCP resource writes the platform database and syncs to Kong immediately. There is no separate unpublished draft.
 
 | Concept | Description |
 |------|------|
-| Live sync | Saving a service, route, or plugin in the console pushes the change to Kong immediately |
-| Version snapshot | Records the full configuration at a point in time, with a version number, for comparison |
-| Save version snapshot | Captures the currently live configuration and does not publish a new config set to Kong |
-| Rollback | Restores the platform database and Kong to the selected snapshot, and the change takes effect immediately |
+| Live sync | Saving a service, route, plugin, or MCP resource in the console pushes the change to Kong immediately |
+| Version snapshot | Records the full configuration at a point in time, with a version number, for comparison. New revisions include `mcp_upstreams`, `mcp_servers`, and `mcp_tools` |
+| Save version snapshot | Captures the currently live configuration, does not publish a new config set to Kong, and does not create a Deployment |
+| Rollback | Restores the platform database and Kong to the selected snapshot, takes effect immediately, and creates a Deployment job |
+| Deployment | One rollback job (and later publish jobs) with `pending` / `running` / `succeeded` / `failed`, logs, and a failure reason |
+
+If an old snapshot has no MCP section (`resource_kinds` does not include MCP), rollback treats MCP as **not managed**: services, routes, and plugins are restored, and live MCP Gateway Servers, Upstreams, and Tools stay unchanged.
 
 ## 3. Data Model
 
@@ -43,11 +46,12 @@ In the current implementation, saving a service, route, or plugin writes the pla
 ## 4. Save and Snapshot Flow
 
 ```
-1. The user saves a service / route / plugin → the platform database is written → Kong is pushed immediately
-2. Click "Save version snapshot" → record the currently live configuration
-3. Snapshots are used for Diff comparison and do not change the live Kong configuration
-4. Rollback rewrites the platform database from the selected snapshot and syncs Kong
-5. On failure, mark the version as failed and restore the pre-rollback state as far as possible
+1. The user saves a service / route / plugin / MCP resource → the platform database is written → Kong is pushed immediately
+2. Click "Save version snapshot" → record the currently live configuration, including MCP, without creating a Deployment
+3. Snapshots are used for Diff comparison and do not change the live Kong configuration; preview includes MCP adds, updates, and deletes
+4. Rollback rewrites the platform database from the selected snapshot and syncs Kong; MCP resources are retagged and pushed
+5. On failure, mark the version as failed and restore the pre-rollback state as far as possible; the Deployment is marked failed with a reason
+6. Rolling back to an old snapshot without an MCP section does not delete or rewrite live MCP resources
 ```
 
 ## 5. Rollback Mechanism
@@ -60,7 +64,7 @@ In the current implementation, saving a service, route, or plugin writes the pla
 ## 6. Multi-Environment Support
 
 - Each tenant can configure dev / staging / prod environments
-- Configuration can be "synced" between environments (exported from a lower environment into a higher one)
+- Configuration can be "synced" between environments (exported from a lower environment into a higher one), including MCP Gateway Servers, Upstreams, and Tools; an existing target MCP Upstream URL is kept by default
 - Publishing to production can be placed behind an approval workflow (P2)
 
 ## 7. Import and Export

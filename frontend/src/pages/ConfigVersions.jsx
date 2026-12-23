@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, message } from 'antd'
-import { configVersions, environments, errorMessage, services as serviceApi } from '../api/client'
+import { configVersions, deployments as deploymentApi, environments, errorMessage, services as serviceApi } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import DiffView from '../components/DiffView'
@@ -22,6 +22,8 @@ function formatTime(value) {
 export default function ConfigVersionsPage() {
   const location = useLocation()
   const [list, setList] = useState([])
+  const [jobs, setJobs] = useState([])
+  const [jobDetail, setJobDetail] = useState(null)
   const [svcList, setSvcList] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -46,11 +48,13 @@ export default function ConfigVersionsPage() {
     Promise.all([
       configVersions.list(environment),
       serviceApi.list(environment).catch(() => []),
+      deploymentApi.list(environment).catch(() => []),
     ])
-      .then(([rows, services]) => {
+      .then(([rows, services, deployments]) => {
         if (isCancelled()) return
         setList(rows || [])
         setSvcList(services || [])
+        setJobs(deployments || [])
       })
       .catch((err) => {
         if (!isCancelled()) setError(errorMessage(err, '加载失败'))
@@ -198,7 +202,7 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description="快照只记录当前已生效状态，用于 Diff 和回滚，不会再次向 Kong 发布一套新配置。" />
+      <PageHeader title="配置版本与回滚" description="快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚，不会再次向 Kong 发布一套新配置。保存快照只创建修订，不会记为 Deployment。回滚会创建 Deployment 并记录状态、日志和失败原因。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Space id="deck" style={{ marginBottom: 16 }} wrap>
         <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
@@ -223,6 +227,30 @@ export default function ConfigVersionsPage() {
           { title: '操作', width: 120, render: (_, row) => canWrite ? (
             <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button>
           ) : null },
+        ]}
+      />
+      <PageHeader title="Deployment 任务" description="回滚会生成带状态、日志和失败原因的任务。保存版本快照目前只创建修订。" />
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={jobs}
+        size="middle"
+        locale={{ emptyText: <EmptyState description="还没有 Deployment 任务" /> }}
+        columns={[
+          { title: '动作', dataIndex: 'action', width: 100 },
+          { title: '环境', dataIndex: 'environment', width: 100 },
+          { title: '状态', dataIndex: 'status', width: 120, render: (value) => <Tag color={value === 'succeeded' ? 'green' : value === 'failed' ? 'red' : 'blue'}>{value}</Tag> },
+          { title: '失败原因', dataIndex: 'failure_reason', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
+          { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
+          { title: '操作', width: 100, render: (_, row) => (
+            <Button type="link" onClick={async () => {
+              try {
+                setJobDetail(await deploymentApi.get(row.id))
+              } catch (err) {
+                message.error(errorMessage(err, '加载任务失败'))
+              }
+            }}>日志</Button>
+          ) },
         ]}
       />
       {canWrite && (
@@ -314,7 +342,7 @@ export default function ConfigVersionsPage() {
         confirmName={rollback ? `v${rollback.row.version_number}` : ''}
         confirmLoading={busy}
         okText="确认回滚"
-        description="回滚会把该环境的服务、路由和插件恢复到所选快照，并立即同步到 Kong。"
+        description="回滚会把该环境的服务、路由、插件和 MCP 恢复到所选快照，并立即同步到 Kong。若快照没有 MCP 段，当前 MCP 资源保持不变。"
         onCancel={() => setRollback(null)}
         onConfirm={onRollback}
       >
@@ -334,6 +362,18 @@ export default function ConfigVersionsPage() {
           <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="目标环境是 prod，同步会立即作用到生产 Kong。" />
         ) : null}
         <DiffView diff={syncDiff} />
+      </Modal>
+      <Modal
+        title="Deployment 日志"
+        open={Boolean(jobDetail)}
+        onCancel={() => setJobDetail(null)}
+        onOk={() => setJobDetail(null)}
+        width={720}
+        footer={[<Button key="close" type="primary" onClick={() => setJobDetail(null)}>关闭</Button>]}
+      >
+        <p>状态：{jobDetail?.status || '-'}</p>
+        {jobDetail?.failure_reason ? <Alert type="error" showIcon style={{ marginBottom: 12 }} message={jobDetail.failure_reason} /> : null}
+        <Input.TextArea rows={12} value={jobDetail?.logs || ''} readOnly />
       </Modal>
     </div>
   )

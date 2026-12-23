@@ -116,6 +116,11 @@ export const configVersions = {
   importYaml: (data, dryRun = false) => client.post('/config/import', data, { params: dryRun ? { dry_run: true } : {} }).then((r) => r.data),
 }
 
+export const deployments = {
+  list: (environment) => client.get('/deployments', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/deployments/${id}`).then((r) => r.data),
+}
+
 export const environments = {
   list: () => client.get('/environments').then((r) => r.data),
   sync: (data) => client.post('/environments/sync', data).then((r) => r.data),

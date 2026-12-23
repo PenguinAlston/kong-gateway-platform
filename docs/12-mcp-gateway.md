@@ -59,6 +59,6 @@ MCP 网关列表、`/mcp/new` 接入向导与 `/mcp/:id` 详情页读取 `/mcp/c
 - 在线调试仍只覆盖平台运行时已实现的 `tools/list` 与 `tools/call`。
 - 认证和每分钟限流在详情页策略页签编辑；插件中心只做发现与高级管理。
 
-连接数据存放在 `mcp_upstreams`，Gateway Server 通过 `upstream_id` 引用。现有 `mcp_servers.upstream_url` 在一个发布周期内继续读写，创建/更新接口保持兼容。Kong 下发使用解析后的 Upstream URL。配置快照与环境同步仍只覆盖服务、路由和插件，不因这次拆分改变。
+连接数据存放在 `mcp_upstreams`，Gateway Server 通过 `upstream_id` 引用。现有 `mcp_servers.upstream_url` 在一个发布周期内继续读写，创建/更新接口保持兼容。Kong 下发使用解析后的 Upstream URL。新配置快照、Diff、回滚和环境同步覆盖 MCP Gateway Server、Upstream 和 Tool。没有 MCP 段的旧快照回滚时不改动当前 MCP 资源。
 
 租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。

@@ -38,6 +38,7 @@ func TestApplyIsIdempotent(t *testing.T) {
 		"audit_logs",
 		"config_versions",
 		"credentials",
+		"deployments",
 		"environments",
 		"kong_clusters",
 		"mcp_servers",

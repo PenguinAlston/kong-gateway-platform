@@ -46,6 +46,43 @@ func GetConfigVersion(s *service.ConfigService) gin.HandlerFunc {
 	}
 }
 
+func ListDeployments(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var list []model.Deployment
+		if platformAdminGlobal(c) {
+			list, err = s.ListAllDeployments(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.ListDeployments(requestContext(c), tenantID, c.Query("environment"))
+		}
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func GetDeployment(s *service.ConfigService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		item, err := s.GetDeployment(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
 func PreviewPublish(s *service.ConfigService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, err := scopedTenant(c, "")

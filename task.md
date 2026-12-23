@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-03 are implemented on the stacked product-review branches. Next product work is PR2-04 (include MCP in revisions, snapshots, and environment sync). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-05 are implemented on the stacked product-review branches. Next product work is PR2-06 (validate + diff against a revision). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -369,17 +369,19 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: config version immutability + cluster_id required  
   Done: new revisions require `cluster_id` and store `resource_kinds` (`services`, `routes`, `plugins`). Snapshot rows are immutable after insert; later publishes insert a new row. List/get stay tenant-scoped. PR2-04 can append MCP kinds on new revisions only.
 
-- [ ] **PR2-04** P0 — Include MCP in revisions, snapshots, and environment sync  
+- [x] **PR2-04** P0 — Include MCP in revisions, snapshots, and environment sync  
   Outcome: MCP Gateway Servers and tools travel with API config.  
   Acceptance: snapshot/diff/rollback/env sync cover MCP; Kong MCP resources retagged/pushed on rollback; preview shows MCP adds/updates/deletes.  
   Depends on: PR2-03, PR1-09  
-  PR slice: snapshot schema + sync/rollback paths + tests
+  PR slice: snapshot schema + sync/rollback paths + tests  
+  Done: new revisions snapshot MCP Gateway Servers, `mcp_upstreams`, and tools. Diff, rollback, and environment sync cover MCP. Rollback retags and pushes Kong MCP objects. Preview shows MCP adds/updates/deletes. Old snapshots without an MCP section leave live MCP unchanged. Tenant scope is unchanged.
 
-- [ ] **PR2-05** P0 — Deployment job model  
+- [x] **PR2-05** P0 — Deployment job model  
   Outcome: every publish/rollback is a Deployment with status, logs, and failure reason.  
   Acceptance: table + API list/get; statuses include pending/running/succeeded/failed; existing snapshot button can create a revision without claiming a Deployment until PR2-07.  
   Depends on: PR2-03  
-  PR slice: migration + deployment service/API
+  PR slice: migration + deployment service/API  
+  Done: additive `deployments` table and `GET /api/v1/deployments` list/get. Rollback creates a Deployment with pending/running/succeeded/failed, logs, and failure reason. The snapshot button still creates a revision only.
 
 - [ ] **PR2-06** P0 — Validate + Diff against a revision  
   Outcome: publish preview checks refs, route conflicts, plugin targets, and MCP protocol capabilities.  

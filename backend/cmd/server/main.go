@@ -65,6 +65,7 @@ func main() {
 	pluginRepo := repository.NewPluginRepo(db)
 	credentialRepo := repository.NewCredentialRepo(db)
 	configRepo := repository.NewConfigRepo(db)
+	deploymentRepo := repository.NewDeploymentRepo(db)
 	catalog := repository.NewCatalog(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
@@ -104,6 +105,8 @@ func main() {
 	}
 	mcpService.SetAuditor(auditService)
 	mcpService.SetTenantReader(tenantRepo)
+	gatewayService.SetMCP(mcpService)
+	configService.SetDeployments(deploymentRepo)
 	mcpRuntime, err := service.NewMCPRuntime(mcpService, cfg.KongProxyURL)
 	if err != nil {
 		log.Fatal("failed to configure mcp runtime: ", err)
@@ -164,6 +167,8 @@ func main() {
 			protected.GET("/config/versions/:id", handler.GetConfigVersion(configService))
 			protected.POST("/config/publish/preview", handler.PreviewPublish(configService))
 			protected.POST("/config/rollback/preview", handler.PreviewRollback(configService))
+			protected.GET("/deployments", handler.ListDeployments(configService))
+			protected.GET("/deployments/:id", handler.GetDeployment(configService))
 
 			protected.GET("/credentials", handler.ListCredentials(credentialService))
 

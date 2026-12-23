@@ -20,10 +20,19 @@ type ConfigStore interface {
 	DefaultClusterID(ctx context.Context) (string, error)
 }
 
+type DeploymentStore interface {
+	Create(ctx context.Context, d *model.Deployment) error
+	Update(ctx context.Context, d *model.Deployment) error
+	Get(ctx context.Context, id string) (*model.Deployment, error)
+	List(ctx context.Context, tenantID, env string) ([]model.Deployment, error)
+	ListAll(ctx context.Context, env string) ([]model.Deployment, error)
+}
+
 type ConfigService struct {
-	gateway *GatewayService
-	configs ConfigStore
-	auditor Auditor
+	gateway     *GatewayService
+	configs     ConfigStore
+	deployments DeploymentStore
+	auditor     Auditor
 }
 
 func NewConfigService(gateway *GatewayService, configs ConfigStore) *ConfigService {
@@ -32,6 +41,49 @@ func NewConfigService(gateway *GatewayService, configs ConfigStore) *ConfigServi
 
 func (s *ConfigService) SetAuditor(auditor Auditor) {
 	s.auditor = auditor
+}
+
+func (s *ConfigService) SetDeployments(store DeploymentStore) {
+	s.deployments = store
+}
+
+func (s *ConfigService) ListDeployments(ctx context.Context, tenantID, env string) ([]model.Deployment, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	if s.deployments == nil {
+		return []model.Deployment{}, nil
+	}
+	return s.deployments.List(ctx, tenantID, env)
+}
+
+func (s *ConfigService) ListAllDeployments(ctx context.Context, env string) ([]model.Deployment, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	if s.deployments == nil {
+		return []model.Deployment{}, nil
+	}
+	return s.deployments.ListAll(ctx, env)
+}
+
+func (s *ConfigService) GetDeployment(ctx context.Context, id, callerTenant string) (*model.Deployment, error) {
+	if s.deployments == nil {
+		return nil, fmt.Errorf("%w: deployments are not configured", ErrInvalid)
+	}
+	item, err := s.deployments.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizeRead(ctx, item.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	return item, nil
 }
 
 func (s *ConfigService) List(ctx context.Context, tenantID, env string) ([]model.ConfigVersion, error) {
@@ -89,7 +141,17 @@ func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versi
 	if err != nil {
 		return model.PreviewDiff{}, err
 	}
-	return DiffCatalog(&current, desired)
+	diff, err := DiffCatalog(&current, desired)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	if !model.SnapshotManagesMCP(desired) {
+		bucket(&diff, model.ResourceChange{
+			Kind: "mcp_server", Name: "mcp", Action: "skipped",
+			Reason: "snapshot has no MCP section; live MCP servers, upstreams, and tools are left unchanged",
+		})
+	}
+	return diff, nil
 }
 
 func (s *ConfigService) latestPublished(ctx context.Context, tenantID, env string) (*model.Snapshot, error) {
@@ -165,10 +227,28 @@ func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, u
 	if err != nil {
 		return nil, err
 	}
+	apply := snap
+	if !model.SnapshotManagesMCP(snap) && s.gateway.ManagesMCP() {
+		apply.MCPUpstreams = append([]model.MCPUpstream(nil), current.MCPUpstreams...)
+		apply.MCPServers = append([]model.MCPServer(nil), current.MCPServers...)
+		apply.MCPTools = append([]model.MCPTool(nil), current.MCPTools...)
+		apply.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+	}
 	summary := fmt.Sprintf("rollback to version %d", target.VersionNumber)
-	version, err := s.publishSnapshot(ctx, target.TenantID, target.Environment, userID, summary, target.ID, snap, &current)
+	job, err := s.beginDeployment(ctx, target.TenantID, target.Environment, userID, model.DeploymentActionRollback, target.ClusterID)
 	if err != nil {
 		return nil, err
+	}
+	s.appendDeploymentLog(ctx, job, "rolling back to revision "+target.ID)
+	version, err := s.publishSnapshot(ctx, target.TenantID, target.Environment, userID, summary, target.ID, apply, &current)
+	if err != nil {
+		if finishErr := s.finishDeployment(ctx, job, "", err); finishErr != nil {
+			return nil, fmt.Errorf("%w; mark deployment failed: %v", err, finishErr)
+		}
+		return nil, err
+	}
+	if err := s.finishDeployment(ctx, job, version.ID, nil); err != nil {
+		return version, err
 	}
 	return version, nil
 }
@@ -186,7 +266,13 @@ func (s *ConfigService) publishSnapshot(ctx context.Context, tenantID, env, user
 		return nil, fmt.Errorf("%w: cluster_id is required", ErrInvalid)
 	}
 	desired.ClusterID = clusterID
-	desired.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+	if len(desired.ResourceKinds) == 0 {
+		if s.gateway.ManagesMCP() {
+			desired.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+		} else {
+			desired.ResourceKinds = append([]string(nil), model.LegacySnapshotResourceKinds...)
+		}
+	}
 	raw, err := json.Marshal(desired)
 	if err != nil {
 		return nil, err
@@ -268,8 +354,69 @@ func normalizeSnapshot(snap model.Snapshot, version model.ConfigVersion) model.S
 		if len(version.ResourceKinds) > 0 {
 			snap.ResourceKinds = append([]string(nil), version.ResourceKinds...)
 		} else {
-			snap.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
+			snap.ResourceKinds = append([]string(nil), model.LegacySnapshotResourceKinds...)
 		}
 	}
 	return snap
+}
+
+func (s *ConfigService) beginDeployment(ctx context.Context, tenantID, env, userID, action, clusterID string) (*model.Deployment, error) {
+	if s.deployments == nil {
+		return nil, nil
+	}
+	if strings.TrimSpace(clusterID) == "" {
+		id, err := s.configs.DefaultClusterID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		clusterID = id
+	}
+	now := time.Now().UTC()
+	job := &model.Deployment{
+		TenantID:    tenantID,
+		ClusterID:   clusterID,
+		Environment: env,
+		Action:      action,
+		Status:      model.DeploymentStatusPending,
+		Logs:        now.Format(time.RFC3339) + " pending " + action + "\n",
+		CreatedBy:   userID,
+	}
+	if err := s.deployments.Create(ctx, job); err != nil {
+		return nil, err
+	}
+	job.Status = model.DeploymentStatusRunning
+	job.StartedAt = &now
+	job.Logs += time.Now().UTC().Format(time.RFC3339) + " running\n"
+	if err := s.deployments.Update(ctx, job); err != nil {
+		return nil, err
+	}
+	return job, nil
+}
+
+func (s *ConfigService) appendDeploymentLog(ctx context.Context, job *model.Deployment, line string) {
+	if job == nil || s.deployments == nil {
+		return
+	}
+	job.Logs += time.Now().UTC().Format(time.RFC3339) + " " + line + "\n"
+	if err := s.deployments.Update(ctx, job); err != nil {
+		job.Logs += time.Now().UTC().Format(time.RFC3339) + " log persist failed: " + err.Error() + "\n"
+	}
+}
+
+func (s *ConfigService) finishDeployment(ctx context.Context, job *model.Deployment, revisionID string, cause error) error {
+	if job == nil || s.deployments == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	job.FinishedAt = &now
+	job.RevisionID = revisionID
+	if cause != nil {
+		job.Status = model.DeploymentStatusFailed
+		job.FailureReason = cause.Error()
+		job.Logs += now.Format(time.RFC3339) + " failed: " + cause.Error() + "\n"
+	} else {
+		job.Status = model.DeploymentStatusSucceeded
+		job.Logs += now.Format(time.RFC3339) + " succeeded\n"
+	}
+	return s.deployments.Update(ctx, job)
 }

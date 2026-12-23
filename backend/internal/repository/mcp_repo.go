@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -278,6 +279,112 @@ func (r *MCPRepo) ListTools(ctx context.Context, tenantID, serverID string) ([]m
 	}
 	defer rows.Close()
 	return scanMCPTools(rows)
+}
+
+func (r *MCPRepo) ListToolsByTenantEnv(ctx context.Context, tenantID, env string) ([]model.MCPTool, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT t.id, t.tenant_id, t.server_id, t.service_id, t.route_id, t.name, t.description, t.http_method, t.path_template,
+			t.input_schema, t.param_mapping, t.timeout_ms, t.enabled, t.created_at, t.updated_at
+		FROM mcp_tools t
+		JOIN mcp_servers s ON s.id = t.server_id
+		WHERE t.tenant_id = $1 AND ($2 = '' OR s.env = $2)
+		ORDER BY t.created_at DESC`, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanMCPTools(rows)
+}
+
+func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) (err error) {
+	tx, err := r.db.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) && err != nil {
+			err = fmt.Errorf("%w; rollback: %v", err, rbErr)
+		}
+	}()
+
+	if _, err = tx.Exec(ctx, `
+		DELETE FROM mcp_tools
+		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM mcp_servers WHERE tenant_id = $1 AND env = $2`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM mcp_upstreams WHERE tenant_id = $1 AND env = $2`, tenantID, env); err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	for i := range upstreams {
+		u := upstreams[i]
+		if u.CreatedAt.IsZero() {
+			u.CreatedAt = now
+		}
+		if u.Status == "" {
+			u.Status = "active"
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_upstreams (id, tenant_id, env, name, mode, url, status, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			u.ID, tenantID, env, u.Name, u.Mode, u.URL, u.Status, u.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range servers {
+		s := servers[i]
+		if s.CreatedAt.IsZero() {
+			s.CreatedAt = now
+		}
+		if s.Status == "" {
+			s.Status = "active"
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_servers (
+				id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
+				auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
+				kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
+				status, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+			s.ID, tenantID, env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
+			s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
+			s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
+			s.Status, s.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range tools {
+		t := tools[i]
+		if t.CreatedAt.IsZero() {
+			t.CreatedAt = now
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_tools (
+				id, tenant_id, server_id, service_id, route_id, name, description, http_method, path_template,
+				input_schema, param_mapping, timeout_ms, enabled, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			t.ID, tenantID, t.ServerID, nullable(t.ServiceID), nullable(t.RouteID), t.Name, t.Description,
+			t.HTTPMethod, t.PathTemplate, jsonOrEmpty(t.InputSchema, `{"type":"object","properties":{}}`),
+			jsonOrEmpty(t.ParamMapping, `{}`), t.TimeoutMs, t.Enabled, t.CreatedAt); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (r *MCPRepo) ListEnabledTools(ctx context.Context, serverID string) ([]model.MCPTool, error) {
