@@ -49,6 +49,10 @@ export const dashboard = {
   get: () => client.get('/dashboard').then((r) => r.data),
 }
 
+export const requestLogs = {
+  list: (params) => client.get('/request-logs', { params }).then((r) => r.data),
+}
+
 export const clusters = {
   list: () => client.get('/clusters').then((r) => r.data),
   get: (id) => client.get(`/clusters/${id}`).then((r) => r.data),

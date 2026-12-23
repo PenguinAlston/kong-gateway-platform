@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -23,7 +23,9 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 		}
 		var counts model.DashboardCounts
 		var series []model.UsagePoint
+		var mcpSeries []model.UsagePoint
 		var routeUsage, serviceUsage []model.UsageBreakdown
+		var mcpUsage []model.MCPUsageBreakdown
 		if platformAdminGlobal(c) {
 			counts, err = stats.CountsAll(requestContext(c))
 			if err != nil {
@@ -36,6 +38,16 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 				return
 			}
 			routeUsage, serviceUsage, err = stats.BreakdownAll(requestContext(c), 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			mcpSeries, err = stats.MCPSeriesAll(requestContext(c), 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			mcpUsage, err = stats.MCPBreakdownAll(requestContext(c), 7)
 		} else {
 			counts, err = stats.Counts(requestContext(c), tenantID)
 			if err != nil {
@@ -48,6 +60,16 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 				return
 			}
 			routeUsage, serviceUsage, err = stats.Breakdown(requestContext(c), tenantID, 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			mcpSeries, err = stats.MCPSeries(requestContext(c), tenantID, 7)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			mcpUsage, err = stats.MCPBreakdown(requestContext(c), tenantID, 7)
 		}
 		if err != nil {
 			writeError(c, err)
@@ -58,6 +80,16 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 		}
 		if serviceUsage == nil {
 			serviceUsage = []model.UsageBreakdown{}
+		}
+		if mcpSeries == nil {
+			mcpSeries = []model.UsagePoint{}
+		}
+		if mcpUsage == nil {
+			mcpUsage = []model.MCPUsageBreakdown{}
+		}
+		var mcpTotal int64
+		for _, point := range mcpSeries {
+			mcpTotal += point.RequestCount
 		}
 		daily := map[string]int64{}
 		if tenantID != "" {
@@ -94,56 +126,99 @@ func Dashboard(stats *repository.UsageRepo, usage *service.UsageService, alerts 
 			"total_requests":     total,
 			"service_usage":      serviceUsage,
 			"route_usage":        routeUsage,
+			"mcp_usage_series":   mcpSeries,
+			"mcp_server_usage":   mcpUsage,
+			"mcp_request_count":  mcpTotal,
 			"recent_alert_count": summary.ActiveCount,
 			"recent_alerts":      summary.Items,
 		})
 	}
 }
 
-func IngestUsage(token string, routes *repository.RouteRepo, stats *repository.UsageRepo, usage *service.UsageService) gin.HandlerFunc {
+func IngestUsage(token string, ingest *service.IngestService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if subtleEquals(c.GetHeader("X-Usage-Token"), token) == false {
 			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "unauthorized")
 			return
 		}
-		var body struct {
-			Latencies struct {
-				Request int `json:"request"`
-			} `json:"latencies"`
-			Response struct {
-				Status int `json:"status"`
-			} `json:"response"`
-			Route struct {
-				ID string `json:"id"`
-			} `json:"route"`
-		}
-		if err := c.ShouldBindJSON(&body); err != nil {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		raw, err := c.GetRawData()
+		if err != nil {
 			writeBindError(c, err)
 			return
 		}
-		if body.Route.ID == "" {
-			c.Status(http.StatusNoContent)
+		events, err := decodeKongLogEvents(raw)
+		if err != nil {
+			writeBindError(c, err)
 			return
 		}
-		route, err := routes.GetByKongID(c.Request.Context(), body.Route.ID)
-		if err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				c.Status(http.StatusNoContent)
+		for _, event := range events {
+			if err := ingest.Ingest(c.Request.Context(), event); err != nil {
+				writeError(c, err)
 				return
 			}
-			writeError(c, err)
-			return
-		}
-		failed := body.Response.Status >= 500
-		if err := stats.Increment(c.Request.Context(), route.TenantID, route.ID, failed, int64(body.Latencies.Request)); err != nil {
-			writeError(c, err)
-			return
-		}
-		if err := usage.Incr(c.Request.Context(), route.TenantID, route.ID); err != nil {
-			writeError(c, err)
-			return
 		}
 		c.Status(http.StatusNoContent)
+	}
+}
+
+func decodeKongLogEvents(raw []byte) ([]service.KongLogEvent, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if raw[0] == '[' {
+		var events []service.KongLogEvent
+		if err := json.Unmarshal(raw, &events); err != nil {
+			return nil, err
+		}
+		return events, nil
+	}
+	var event service.KongLogEvent
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return nil, err
+	}
+	return []service.KongLogEvent{event}, nil
+}
+
+func ListRequestLogs(logs *service.RequestLogService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		limit, offset, ok := pageQuery(c)
+		if !ok {
+			return
+		}
+		filter := model.RequestLogFilter{
+			TenantID:   tenantID,
+			AllTenants: platformAdminGlobal(c),
+			Route:      c.Query("route"),
+			Kind:       c.Query("kind"),
+			Limit:      limit,
+			Offset:     offset,
+		}
+		if platformAdminGlobal(c) {
+			if q := c.Query("tenant_id"); q != "" {
+				filter.TenantID = q
+				filter.AllTenants = false
+			}
+		}
+		if raw := c.Query("status"); raw != "" {
+			status, err := strconv.Atoi(raw)
+			if err != nil || status < 0 {
+				writeJSONError(c, http.StatusBadRequest, "invalid", "status must be a non-negative integer")
+				return
+			}
+			filter.Status = &status
+		}
+		page, err := logs.Page(requestContext(c), filter)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, page)
 	}
 }
 

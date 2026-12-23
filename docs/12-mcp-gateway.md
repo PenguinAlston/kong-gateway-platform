@@ -78,3 +78,9 @@ MCP 客户端是具名身份，记录在 `mcp_consumers`。每个 Consumer 绑�
 `rest_adapter` 运行时的 `tools/list` 与 `tools/call` 执行上述授权。被拒绝的 `tools/call` 写入审计 `mcp.tool.denied`。控制台在线调试是管理操作，不按 Consumer 授权过滤。`proxy` 模式把请求转到上游，平台运行时不过滤 Tools。授权与 `tool_auth_mode` 立即生效，不进入配置快照。回滚 MCP Server 时会保留仍能匹配的授权记录。
 
 租户隔离与写权限保持不变：能力接口走已认证只读路由；创建/更新仍要求可写角色。
+
+## 6. MCP 用量与请求日志
+
+配置了 `USAGE_INGEST_URL` 后，MCP Gateway 路由会挂上 Kong `http-log`。ingest 用 Kong Route ID 识别 MCP Server，把调用计入 `mcp_usage_stats`，不与 REST `usage_stats` 混在一起。工作台展示近 7 日 MCP 序列和按 Server 的用量，并遵守现有租户隔离。
+
+同一批事件写入 `request_logs`。控制台「请求日志」和 `GET /api/v1/request-logs` 可按租户、路由、状态检索 API 与 MCP 请求。日志保留 **7 天**。入库前会脱敏密钥类请求头。

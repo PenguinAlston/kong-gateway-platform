@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-05, PR3-07, and PR3-08 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-05, PR3-07, PR3-08, PR3-12, and PR3-13 are implemented on the stacked product-review branches. Optional PR2-14 and PR3-06 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -522,17 +522,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   Depends on: PR1-01, PR1-02  
   PR slice: runtime SSE (only if product rejects “disable SSE”)
 
-- [ ] **PR3-12** P1 — MCP analytics  
+- [x] **PR3-12** P1 — MCP analytics  
   Outcome: dashboard/workbench shows MCP request counts separately from REST routes.  
   Acceptance: ingest identifies MCP gateway routes; 7-day series and per-server breakdown; tenant isolation.  
   Depends on: PR1-06  
   PR slice: usage attribution + UI
+  Done: ingest looks up MCP Gateway Kong routes after REST routes miss. MCP usage is stored in `mcp_usage_stats`. The workbench shows a separate 7-day MCP series and per-server breakdown. Tenant-scoped queries stay isolated; platform admin without a tenant sees all tenants.
 
-- [ ] **PR3-13** P1 — Request logs  
+- [x] **PR3-13** P1 — Request logs  
   Outcome: operators can search recent API/MCP requests by tenant, route, status.  
   Acceptance: retention stated; no secrets in stored headers; query API paginated.  
   Depends on: PR3-12  
   PR slice: log store + UI
+  Done: `request_logs` stores recent API/MCP requests. `GET /api/v1/request-logs` paginates and filters by tenant, route, and status. Retention is **7 days**. Authorization, API keys, cookies, and runtime secrets are redacted before insert.
 
 - [ ] **PR3-14** P2 — Call tracing  
   Outcome: a request id can be followed across Kong and MCP runtime.  

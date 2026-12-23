@@ -551,6 +551,7 @@ func (s *GatewayService) RefreshKongIDs(ctx context.Context, snap model.Snapshot
 		snap.MCPServers[i].KongAuthPluginID = current.KongAuthPluginID
 		snap.MCPServers[i].KongRatePluginID = current.KongRatePluginID
 		snap.MCPServers[i].KongTransformPluginID = current.KongTransformPluginID
+		snap.MCPServers[i].KongLogPluginID = current.KongLogPluginID
 	}
 	return snap, nil
 }

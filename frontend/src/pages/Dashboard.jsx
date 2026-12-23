@@ -14,6 +14,33 @@ function formatTime(value) {
   return String(value).replace('T', ' ').replace('Z', '')
 }
 
+function UsageTrend({ series, max, empty, color }) {
+  if (!series.length) {
+    return <EmptyState description={empty} />
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, minHeight: 140 }}>
+      {series.map((point) => (
+        <div key={point.date} style={{ flex: 1, textAlign: 'center' }}>
+          <div style={{ height: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+            <div
+              title={`${point.request_count || 0} 次`}
+              style={{
+                width: '70%',
+                height: `${Math.max(4, (Number(point.request_count || 0) / max) * 100)}%`,
+                background: color,
+                borderRadius: 4,
+              }}
+            />
+          </div>
+          <div className="timestamp-cell" style={{ marginTop: 8, fontSize: 12 }}>{String(point.date).slice(5)}</div>
+          <div className="metric-value muted-text" style={{ fontSize: 12 }}>{point.request_count || 0}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function liveSyncCopy(environment, liveSync, fastApply) {
   if (liveSync === false) {
     return `当前环境 ${environment} 的保存只写入期望配置，不会立即同步到 Kong。请到发布中心校验并 Deploy。凭证变更仍立即生效。`
@@ -26,7 +53,7 @@ function liveSyncCopy(environment, liveSync, fastApply) {
 
 export default function Dashboard() {
   const { environment } = useConsole()
-  const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [], trend: [], service_usage: [], route_usage: [], recent_alerts: [] })
+  const [data, setData] = useState({ usage_last_7_days: {}, usage_series: [], trend: [], service_usage: [], route_usage: [], mcp_usage_series: [], mcp_server_usage: [], recent_alerts: [] })
   const [envRows, setEnvRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -53,8 +80,11 @@ export default function Dashboard() {
   }, [reloadKey])
 
   const series = data.trend?.length ? data.trend : (data.usage_series || [])
+  const mcpSeries = data.mcp_usage_series || []
   const max = Math.max(1, ...series.map((point) => Number(point.request_count || 0)))
+  const mcpMax = Math.max(1, ...mcpSeries.map((point) => Number(point.request_count || 0)))
   const total = series.reduce((sum, point) => sum + Number(point.request_count || 0), 0)
+  const mcpTotal = Number(data.mcp_request_count || mcpSeries.reduce((sum, point) => sum + Number(point.request_count || 0), 0))
   const currentEnv = envRows.find((row) => row.name === environment)
   const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : environment !== 'prod'
   const fastApply = currentEnv ? Boolean(currentEnv.fast_apply) : environment === 'dev'
@@ -100,36 +130,26 @@ export default function Dashboard() {
           </Col>
         ))}
       </Row>
-      <Card
-        title="近 7 日调用趋势"
-        loading={loading}
-        style={{ marginBottom: 24 }}
-        extra={<Statistic title="合计" value={total} />}
-      >
-        {series.length === 0 && !loading ? (
-          <EmptyState description="近 7 日还没有调用数据" />
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, minHeight: 140 }}>
-            {series.map((point) => (
-              <div key={point.date} style={{ flex: 1, textAlign: 'center' }}>
-                <div style={{ height: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-                  <div
-                    title={`${point.request_count || 0} 次`}
-                    style={{
-                      width: '70%',
-                      height: `${Math.max(4, (Number(point.request_count || 0) / max) * 100)}%`,
-                      background: '#1677ff',
-                      borderRadius: 4,
-                    }}
-                  />
-                </div>
-                <div className="timestamp-cell" style={{ marginTop: 8, fontSize: 12 }}>{String(point.date).slice(5)}</div>
-                <div className="metric-value muted-text" style={{ fontSize: 12 }}>{point.request_count || 0}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      <Row gutter={16} style={{ marginBottom: 24 }}>
+        <Col span={12}>
+          <Card
+            title="近 7 日 REST 调用"
+            loading={loading}
+            extra={<Statistic title="合计" value={total} />}
+          >
+            <UsageTrend series={series} max={max} empty="近 7 日还没有 REST 调用数据" color="#1677ff" />
+          </Card>
+        </Col>
+        <Col span={12}>
+          <Card
+            title="近 7 日 MCP 调用"
+            loading={loading}
+            extra={<Statistic title="合计" value={mcpTotal} />}
+          >
+            <UsageTrend series={mcpSeries} max={mcpMax} empty="近 7 日还没有 MCP 调用数据" color="#13c2c2" />
+          </Card>
+        </Col>
+      </Row>
       <Row gutter={16}>
         <Col span={12}>
           <Card title="按服务" loading={loading}>
@@ -168,6 +188,22 @@ export default function Dashboard() {
           </Card>
         </Col>
       </Row>
+      <Card title="按 MCP Server" loading={loading} style={{ marginTop: 16 }}>
+        <Table
+          size="small"
+          pagination={false}
+          locale={{ emptyText: <EmptyState description="暂无 MCP 用量" /> }}
+          rowKey={(row) => row.mcp_server_id || row.mcp_server_name}
+          dataSource={data.mcp_server_usage || []}
+          scroll={{ x: 480 }}
+          columns={[
+            { title: 'MCP Server', dataIndex: 'mcp_server_name', render: (value, row) => row.mcp_server_id ? <Link to={`/mcp/${row.mcp_server_id}`}><EllipsisText value={value || row.mcp_server_id} maxWidth={200} /></Link> : (value || '-') },
+            { title: '调用', dataIndex: 'request_count', className: 'tabular-nums' },
+            { title: '错误', dataIndex: 'error_count', className: 'tabular-nums' },
+            { title: '延迟 ms', dataIndex: 'avg_latency_ms', className: 'tabular-nums' },
+          ]}
+        />
+      </Card>
       <Card title="最近告警" style={{ marginTop: 16 }} extra={<Link to="/alerts">查看历史</Link>}>
         <Statistic title="24 小时内" value={data.recent_alert_count || 0} />
         <Table

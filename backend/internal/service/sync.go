@@ -184,6 +184,7 @@ func (s *GatewayService) applyMCPSync(ctx context.Context, tenantID, to string, 
 		created.KongAuthPluginID = ""
 		created.KongRatePluginID = ""
 		created.KongTransformPluginID = ""
+		created.KongLogPluginID = ""
 		created.UpstreamID = ""
 		created.TenantID = tenantID
 		created.Env = to
@@ -525,6 +526,7 @@ func appendMCPSyncPlan(plan *syncPlan, tenantID, to string, source, target model
 		desired.KongAuthPluginID = ""
 		desired.KongRatePluginID = ""
 		desired.KongTransformPluginID = ""
+		desired.KongLogPluginID = ""
 		desired.UpstreamID = ""
 		desired.GatewayURL = ""
 		desired.Upstream = nil
@@ -537,6 +539,7 @@ func appendMCPSyncPlan(plan *syncPlan, tenantID, to string, source, target model
 			desired.KongAuthPluginID = dst.KongAuthPluginID
 			desired.KongRatePluginID = dst.KongRatePluginID
 			desired.KongTransformPluginID = dst.KongTransformPluginID
+			desired.KongLogPluginID = dst.KongLogPluginID
 			desired.UpstreamID = dst.UpstreamID
 			desired.UpstreamURL = dst.UpstreamURL
 		} else {

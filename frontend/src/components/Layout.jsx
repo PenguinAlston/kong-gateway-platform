@@ -9,6 +9,7 @@ import {
   CloudServerOutlined,
   CloudSyncOutlined,
   DashboardOutlined,
+  FileSearchOutlined,
   HistoryOutlined,
   KeyOutlined,
   IdcardOutlined,
@@ -61,6 +62,7 @@ const paletteItems = [
   { path: '/versions#deck', label: 'decK 导入导出', hint: '发布中心' },
   { path: '/versions#drift', label: '漂移检测与 Reconcile', hint: '发布中心 · 默认集群观测状态' },
   { path: '/alerts', label: '告警与历史', hint: '可观测性' },
+  { path: '/request-logs', label: '请求日志', hint: '可观测性 · 按租户、路由和状态检索' },
   { path: '/audit', label: '审计日志', hint: '可观测性' },
   { path: '/tenants', label: '租户与用户', hint: '平台管理' },
   { path: '/clusters', label: '网关集群', hint: '平台管理 · 默认集群与健康状态' },
@@ -123,6 +125,7 @@ function menuFor(role) {
       label: '可观测性',
       children: [
         { key: '/alerts', icon: <AlertOutlined />, label: '告警与历史' },
+        { key: '/request-logs', icon: <FileSearchOutlined />, label: '请求日志' },
         { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
       ],
     },

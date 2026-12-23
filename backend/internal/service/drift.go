@@ -313,6 +313,7 @@ func (s *MCPService) observeMCPDrift(ctx context.Context, report *model.DriftRep
 		needRate := server.RateLimitRPM != nil && *server.RateLimitRPM > 0
 		observeMCPPlugin(report, server, server.KongRatePluginID, "rate-limiting", needRate, livePlugins, keepPlugins)
 		observeMCPPlugin(report, server, server.KongTransformPluginID, "request-transformer", server.Mode == mcpModeRestAdapter, livePlugins, keepPlugins)
+		observeMCPPlugin(report, server, server.KongLogPluginID, "http-log", strings.TrimSpace(server.KongLogPluginID) != "", livePlugins, keepPlugins)
 	}
 }
 
