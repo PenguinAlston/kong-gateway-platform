@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-05 are implemented on the stacked product-review branches. Next product work is PR2-06 (validate + diff against a revision). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-06 are implemented on the stacked product-review branches. Next product work is PR2-07 (draft save vs Deploy, with prod gate). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -383,11 +383,12 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: migration + deployment service/API  
   Done: additive `deployments` table and `GET /api/v1/deployments` list/get. Rollback creates a Deployment with pending/running/succeeded/failed, logs, and failure reason. The snapshot button still creates a revision only.
 
-- [ ] **PR2-06** P0 — Validate + Diff against a revision  
+- [x] **PR2-06** P0 — Validate + Diff against a revision  
   Outcome: publish preview checks refs, route conflicts, plugin targets, and MCP protocol capabilities.  
   Acceptance: validate returns field errors; diff reuses current preview; MCP SSE/unsupported capability fails validate when PR1-02 says unsupported.  
   Depends on: PR2-04, PR2-05, PR1-02  
-  PR slice: validate endpoint + versions UI
+  PR slice: validate endpoint + versions UI  
+  Done: `POST /api/v1/config/validate` returns field errors for live config or a stored revision. `POST /api/v1/config/diff` reuses publish/rollback preview, including MCP adds/updates/deletes. rest_adapter SSE fails validate because the PR1-02 matrix marks it unsupported; proxy SSE stays allowed as an upstream hint. Versions UI has 校验 and Diff. Tenant scope and RBAC are unchanged.
 
 - [ ] **PR2-07** P0 — Draft save vs Deploy, with prod gate  
   Outcome: prod (and optionally staging) saves desired state without pushing Kong; Deploy runs the existing push/rollback adapter.  

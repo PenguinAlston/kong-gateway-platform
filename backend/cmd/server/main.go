@@ -167,6 +167,8 @@ func main() {
 			protected.GET("/config/versions/:id", handler.GetConfigVersion(configService))
 			protected.POST("/config/publish/preview", handler.PreviewPublish(configService))
 			protected.POST("/config/rollback/preview", handler.PreviewRollback(configService))
+			protected.POST("/config/validate", handler.ValidateConfig(configService))
+			protected.POST("/config/diff", handler.DiffConfig(configService))
 			protected.GET("/deployments", handler.ListDeployments(configService))
 			protected.GET("/deployments/:id", handler.GetDeployment(configService))
 

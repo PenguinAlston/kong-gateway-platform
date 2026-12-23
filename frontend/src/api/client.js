@@ -110,6 +110,8 @@ export const configVersions = {
   list: (environment) => client.get('/config/versions', { params: { environment } }).then((r) => r.data),
   publish: (data) => client.post('/config/publish', data).then((r) => r.data),
   previewPublish: (data) => client.post('/config/publish/preview', data).then((r) => r.data),
+  validate: (data) => client.post('/config/validate', data).then((r) => r.data),
+  diff: (data) => client.post('/config/diff', data).then((r) => r.data),
   rollback: (versionID) => client.post('/config/rollback', { version_id: versionID }).then((r) => r.data),
   previewRollback: (versionID) => client.post('/config/rollback/preview', { version_id: versionID }).then((r) => r.data),
   exportYaml: (environment) => client.get('/config/export', { params: { environment } }).then((r) => r.data),

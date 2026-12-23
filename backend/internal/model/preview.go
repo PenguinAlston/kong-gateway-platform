@@ -26,6 +26,22 @@ type PreviewDiff struct {
 	UpstreamOverrides []ResourceChange `json:"upstream_overrides"`
 }
 
+// FieldError is one validation problem on a catalog or revision resource.
+type FieldError struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// ValidateResult is the read-only check of live config or a stored revision.
+type ValidateResult struct {
+	Valid       bool         `json:"valid"`
+	Environment string       `json:"environment"`
+	VersionID   string       `json:"version_id,omitempty"`
+	Errors      []FieldError `json:"errors"`
+}
+
 // UpstreamOverride replaces the host and/or port copied onto one target service.
 type UpstreamOverride struct {
 	Service string `json:"service"`

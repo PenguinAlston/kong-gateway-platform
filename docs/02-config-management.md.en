@@ -48,7 +48,7 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 ```
 1. The user saves a service / route / plugin / MCP resource → the platform database is written → Kong is pushed immediately
 2. Click "Save version snapshot" → record the currently live configuration, including MCP, without creating a Deployment
-3. Snapshots are used for Diff comparison and do not change the live Kong configuration; preview includes MCP adds, updates, and deletes
+3. Snapshots are used for Diff comparison and do not change the live Kong configuration; preview includes MCP adds, updates, and deletes. `POST /api/v1/config/validate` checks refs, route conflicts, plugin targets, and MCP protocol capabilities, and returns field errors. `POST /api/v1/config/diff` compares live config or a stored revision by reusing the current preview
 4. Rollback rewrites the platform database from the selected snapshot and syncs Kong; MCP resources are retagged and pushed
 5. On failure, mark the version as failed and restore the pre-rollback state as far as possible; the Deployment is marked failed with a reason
 6. Rolling back to an old snapshot without an MCP section does not delete or rewrite live MCP resources
