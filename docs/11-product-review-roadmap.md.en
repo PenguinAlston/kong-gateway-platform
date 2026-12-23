@@ -1,0 +1,287 @@
+# Product Review Roadmap (2026-12-23)
+
+**Code baseline**: `main` @ `4669f8e` (Merge pull request #12)  
+**Review source**: product and architecture review of navigation, API/MCP pages, MCP handlers, config lifecycle, and domain model  
+**Task list**: `Product Review Roadmap (2026-12-23)` in root `task.md`  
+**Scope of this note**: verify the review, record working defaults, and lock the domain / navigation / lifecycle decisions later tasks depend on. This note does not change product behavior.
+
+---
+
+## 1. Working defaults (review section 12)
+
+These defaults unblock tasking. If product later changes them, only the affected tasks change.
+
+| Topic | Working default | Constraint on implementation |
+|-------|-----------------|------------------------------|
+| Target users | Both internal enterprise platform and multi-tenant SaaS | Keep `platform_admin` / `tenant_admin` / `tenant_user`; keep mandatory tenant isolation |
+| Deployment | Make the **single Kong cluster** experience complete first, while modeling clusters so multi-cluster can be added | Runtime still uses the current `KONG_ADMIN_URL`; evolve the seeded `kong_clusters` row into a managed resource; do not build cross-cluster scheduling yet |
+| Change strategy | No big-bang rewrite of the existing Go + React architecture | Add API Catalog, MCP Upstream, and Revision / Deployment incrementally; keep Service / Route / Plugin as advanced entries |
+
+Working product name: **Enterprise API & MCP Governance Platform**. Kong OSS remains the data-plane engine.
+
+---
+
+## 2. Verification method
+
+Checked against the current tree:
+
+- Frontend navigation and routes: `frontend/src/components/Layout.jsx`, `frontend/src/App.jsx`
+- Pages: services, routes, plugins, debug, guide, MCP, credentials, quotas, versions, dashboard, tenants
+- API client: `frontend/src/api/client.js`
+- Backend routes: `backend/cmd/server/main.go`
+- Handlers / services / repositories / migrations
+- MCP runtime: `backend/internal/handler/mcp_handler.go`, `backend/internal/service/mcp_runtime.go`, `mcp_service.go`
+- Config versions: `backend/internal/service/config_service.go`, `docs/02-config-management.md`
+- Docs: `docs/01`–`docs/10` and English companions
+
+Marks:
+
+- **Confirmed**: matches current code
+- **Partially true**: directionally right, but some capability already exists or the claim is broader than the code
+- **Already addressed**: the review issue is already handled on current `main`
+- **Not applicable**: does not apply to this repo or implementation
+
+---
+
+## 3. Focus checks: SSE and save-to-Kong
+
+### 3.1 MCP UI offers SSE while `MCPRuntimeGET` returns 405 — **Confirmed**
+
+| Layer | Fact | Location |
+|-------|------|----------|
+| UI | Transport options include `SSE` | `frontend/src/pages/McpGateway.jsx` `TRANSPORT_OPTIONS` |
+| Validation | Backend accepts `streamable_http` or `sse` | `mcp_service.go` `prepareServer`; `005_mcp_gateway.sql` `mcp_servers_transport_check` |
+| Push | `pushServer` **does not read** `Transport`; the Kong route always allows `GET` / `POST` / `DELETE` | `mcp_service.go` `pushMCPRoute` |
+| Runtime GET | Returns **405**, `Allow: POST`, message `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` | `mcp_handler.go` `MCPRuntimeGET`; `main.go` registers `GET /mcp/runtime/:server_id` |
+| Test | `TestMCPRuntimeGETReturns405` | `mcp_handler_test.go` |
+
+Additional facts:
+
+- The `rest_adapter` JSON-RPC dispatcher handles only `initialize` / `ping` / `tools/list` / `tools/call`. `resources/*` and `prompts/*` return method not found.
+- Console online debug covers only `tools/list` and `tools/call`, and only for `rest_adapter`.
+- `proxy` mode forwards to the external MCP URL. The platform runtime does not implement SSE. Choosing SSE only changes a stored field.
+- The backend does not register `DELETE /mcp/runtime/:server_id`. A Streamable HTTP session teardown that uses DELETE is not handled.
+
+Protocol capability must follow the server. Phase 1 first makes UI, validation, and docs match the runtime. SSE must be disabled and labeled unimplemented, or implemented as its own task. A dropdown option alone is not support.
+
+### 3.2 Do save operations sync to Kong immediately? — **Confirmed: yes**
+
+| Operation | Behavior | Location |
+|-----------|----------|----------|
+| Create/update service | Write platform DB, then `pushService`; roll the row back on failure | `gateway_service.go` `CreateService` / `UpdateService` |
+| Routes, plugins, rate limits | Same live-sync path | `CreateRoute` / `UpdateRoute` / `CreatePlugin` / quota APIs |
+| Create/update MCP server | Write DB, then `pushServer` (Kong Service / Route / auth / rate-limit / request-transformer) | `mcp_service.go` `CreateServer` / `UpdateServer` |
+| Create/update MCP tool | Platform DB only; runtime reads the DB | `CreateTool` / `UpdateTool` |
+| Issue/rotate/revoke credential | Immediate Kong Consumer and key-auth / jwt writes | `credential_service.go` |
+| “Save version snapshot” | Captures **already live** config; does not publish a new config set to Kong | `config_service.go` `Publish` (`previous == nil` skips `Replace`); `ConfigVersions.jsx` |
+| Rollback | Rewrites platform DB from the snapshot and `Reconcile`s to Kong | `config_service.go` `Rollback` |
+| Environments API | All three environments return `live_sync: true` | `product_handler.go` `ListEnvironments` |
+| Console copy | Service page, guide, prod banner, and MCP save toasts all say the change syncs to Kong immediately | `Services.jsx`, `Guide.jsx`, `Layout.jsx`, `McpGateway.jsx` |
+
+The Chinese `docs/02-config-management.md` already states live-save plus snapshot/rollback. The English companion `docs/02-config-management.md.en` still describes Draft → Publish, which does not match the code. That is recorded as documentation debt.
+
+`model.Snapshot` contains only Services / Routes / Plugins. MCP servers and tools are **not** in snapshots. Environment sync also skips MCP. The review did not spell this out as its own bullet, but it blocks MCP publish history and cross-environment promotion.
+
+---
+
+## 4. Finding-by-finding verification
+
+### 4.1 Overall product and information architecture
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-01 | Multi-tenancy, environments, Service/Route/Plugin, API Key/JWT, quotas, snapshots, env sync, audit and alerts already exist | Confirmed | Migrations `001`–`005`; matching pages and handlers |
+| V-02 | REST-to-MCP, external MCP proxy, tool management, and online debug already exist | Confirmed | `mcp_service.go`, `mcp_runtime.go`, `McpGateway.jsx` |
+| V-03 | Domain model, user mental model, and config lifecycle are not yet unified | Confirmed | Navigation is grouped by Kong objects; live-save and snapshots coexist |
+| V-04 | Current nav is Overview / Ingress / Access control / Release / Observability / Org | Confirmed | `Layout.jsx` `menuFor` |
+| V-05 | Users cannot tell whether to start from the guide, Services, or All routes | Confirmed | `/guide` is in the header; `/services` and `/routes` sit side by side |
+| V-06 | Service and Route appear both as lists and inside detail | Confirmed | `/services`, `/routes`, `/services/:id` |
+| V-07 | Plugins are a separate menu, while configuration usually happens on a resource | Partially true | `Plugins.jsx` can bind a service or route; the service-detail plugin tab is read-only |
+| V-08 | Online debug is both a standalone entry and part of resource detail | Confirmed | `/debug` and the Service detail test tab; MCP debug is a drawer and rest_adapter only |
+| V-09 | MCP and API are sibling ingress entries, but governance is not a shared task flow | Confirmed | MCP sits under Ingress; credentials / quotas / versions pages do not mention MCP |
+| V-10 | Credentials and quotas are weakly tied to a specific API, app, or MCP client | Confirmed | Credentials are tenant-scoped with one default Kong Consumer; no App / Subscription / MCP Consumer |
+
+### 4.2 API domain model
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-11 | Service / Route are the primary business abstractions today | Confirmed | No API Catalog table or page |
+| V-12 | Need API Catalog / Definition / Version / OpenAPI / Gateway Mapping | Confirmed (gap) | Only OpenAPI **route import** onto an existing service: `routes/import` |
+| V-13 | Onboarding should be create API → define → backend → entry → policy → test → publish → deliver | Partially true | `Guide.jsx` is four steps: service → route → auth/rate-limit → verify; no Catalog, no draft publish |
+| V-14 | API detail should include definition, policy, publish history, traffic, subscription | Partially true | Service detail tabs: routes / plugins / quota / test |
+| V-15 | Keep Service / Route pages as advanced entries | Already addressed (as current state) | Pages exist; the missing piece is the Catalog layer, not deletion of these pages |
+
+### 4.3 MCP domain model and protocol
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-16 | MCP Server currently owns mode, transport, upstream, path, auth, and rate limit | Confirmed | Single `mcp_servers` table and one modal form |
+| V-17 | Distinguish Upstream, Gateway Server, Tool, Resource, Prompt, Policy, Consumer, Deployment | Confirmed (gap) | Only `mcp_servers` + `mcp_tools` |
+| V-18 | UI offers SSE; runtime GET is not enabled | Confirmed | See §3.1 |
+| V-19 | Streamable HTTP / JSON-RPC POST / Tools must be checked against the runtime | Partially true | rest_adapter: POST JSON-RPC works; GET SSE is explicitly 405; initialize advertises only `tools`; proxy mode depends on the upstream and is not probed |
+| V-20 | Resources / Prompts | Confirmed (not implemented) | Runtime `dispatch` has no such methods; UI has no entry |
+| V-21 | MCP detail workspace | Partially true | List + Tools drawer + debug drawer + client-config modal; no `/mcp/:id` |
+| V-22 | Onboarding includes connection test, capability discovery, tool ACL, publish | Confirmed (gap) | No connection test; proxy mode has no tool discovery; no tool ACL; save pushes Kong immediately |
+
+Protocol matrix (actual current state):
+
+| Capability | UI claim | Backend | Pre-publish check |
+|------------|----------|---------|-------------------|
+| Streamable HTTP | Option, default | rest_adapter: POST JSON-RPC; GET 405; no DELETE | No protocol capability check |
+| SSE | Option | Runtime explicitly disabled; `Transport` is unused on Kong push | None |
+| JSON-RPC POST | Client config shows the URL | `MCPRuntimePOST` + secret | rest_adapter requires runtime secret |
+| Tools List / Call | Debug for rest_adapter | Runtime and `POST /mcp/servers/:id/test` | Test rejects non-rest_adapter |
+| Resources / Prompts | None | Not implemented | None |
+| initialize | Not in debug UI | Runtime implements it; capabilities are `tools` only | None |
+
+### 4.4 Configuration lifecycle
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-23 | Saves still sync Kong directly, which conflicts with snapshot/rollback | Confirmed | See §3.2 |
+| V-24 | Changing a prod timeout and clicking save immediately affects traffic | Confirmed | Prod banner says saves apply to Kong immediately; no prod draft gate |
+| V-25 | Diff preview, rollback preview, env-sync preview, and decK dry-run already exist | Already addressed | `PreviewPublish` / `PreviewRollback` / `PreviewSync` / import dry-run |
+| V-26 | Desired / Observed / Revision / Deployment / Reconciliation / Drift | Partially true | Platform DB is de facto desired state; `Reconcile` only pushes a snapshot on rollback; no observed read-back, drift, or deployment jobs. `config_versions` is snapshot history; “publish” stores a snapshot |
+| V-27 | Rollback should target a historically successful publish | Partially true | Rollback restores a snapshot and resyncs Kong; the snapshot is live state at capture time, not a separate release artifact |
+| V-28 | Dev may fast-apply, but must be distinct from prod release | Confirmed (gap) | All three environments report `live_sync: true` |
+
+### 4.5 Plugins and policy
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-29 | A plugin list is necessary, but daily work should configure policies on the resource | Partially true | Plugin page binds service/route; detail page cannot add a plugin |
+| V-30 | Scopes should include Global / Service / Route / Consumer | Partially true | Implementation requires service or route: `plugin must target a service or route`. Credential issue calls `EnsureTenantPlugins` for auth plugins |
+| V-31 | Structured forms for common plugins | Already addressed | `PluginFields.jsx`: rate-limiting, key-auth, jwt, cors, ip-restriction, request-transformer |
+| V-32 | Effective Policies view | Confirmed (gap) | No inheritance / override / effective preview |
+| V-33 | OAuth | Confirmed (gap) | Auth types are key-auth / jwt / none |
+
+### 4.6 Infrastructure, observability, docs
+
+| ID | Review claim | Verdict | Evidence |
+|----|--------------|---------|----------|
+| V-34 | Model Gateway Cluster / Control Plane / Data Plane | Partially true | `kong_clusters` exists and startup seeds `default`; the Kong client uses a single configured `KONG_ADMIN_URL`; no cluster page. `/readyz` probes Postgres / Redis / Kong |
+| V-35 | Upstream / Target as first-class objects | Confirmed (gap) | Service stores host/port/path; Kong client has no Upstreams/Targets/Certificates/SNIs |
+| V-36 | Tenant, Environment, and Cluster must be separate layers | Partially true | Tenants and the global env enum are separate; environments are not tenant-owned resources; clusters are not a product model |
+| V-37 | API and MCP need a unified operations view | Partially true | Dashboard has 7-day usage, service/route drill-down, and alerts from Kong route logs in `usage_stats`. No MCP analytics, request-log search, or tracing |
+| V-38 | Usage lives only in Redis for 48h | Partially true / partly stale | Redis counters still expire after 48h; the dashboard reads Postgres `usage_stats` |
+| V-39 | Docs describe draft publish | Partially true | Chinese `docs/02` already describes live-sync; English `docs/02.en` still says Draft/Publish. `docs/07` still describes TypeScript/Zustand, which does not match the JSX console. `docs/` has no MCP chapter |
+
+### 4.7 Gaps confirmed during verification but not isolated in the review
+
+| ID | Gap | Verdict | Evidence |
+|----|-----|---------|----------|
+| V-40 | MCP is outside config snapshots and environment sync | Confirmed | `model.Snapshot`; `sync.go` has no MCP |
+| V-41 | `transport=sse` can be saved and shown in the list | Confirmed | List renders `SSE` |
+| V-42 | MCP saves in prod also take effect immediately | Confirmed | `CreateServer` → `pushServer`; delete confirm says the change applies to Kong immediately |
+| V-43 | No cluster management API | Confirmed | `main.go` has no `/clusters` |
+| V-44 | English config docs disagree with the implementation | Confirmed | `docs/02-config-management.md.en` §2–§4 |
+
+---
+
+## 5. Domain model decisions (required by later tasks)
+
+Without a rewrite, use business objects on top of Kong mappings:
+
+```text
+Tenant
+  ├── Environment (dev | staging | prod)     # keep the global trio first; later a tenant-enabled set
+  ├── API Catalog
+  │     └── API Definition / Version
+  │           └── Gateway Mapping → Service / Route / Policy
+  ├── MCP Catalog
+  │     ├── MCP Upstream                    # real MCP backend or rest_adapter runtime
+  │     └── MCP Gateway Server              # public entry: path, auth, rate limit, protocol
+  │           └── MCP Tool (+ later Resource / Prompt)
+  ├── Consumer / App                        # Phase 3; evolve from tenant-level Credential
+  └── Credential
+
+Gateway Cluster                             # finish managing the default single cluster first
+  ├── Admin URL / auth
+  └── Data-plane health (readyz already probes Kong)
+```
+
+Rules:
+
+1. **API Catalog is not a Kong Service.** Catalog is the business directory; Service describes the upstream; Route describes matching. One Definition may map to many Routes.
+2. **MCP Upstream is not the MCP Gateway Server.** Treat current `mcp_servers` rows as Gateway Servers; extract `upstream_url` / rest_adapter runtime address into Upstream. `proxy` and `rest_adapter` stay ingress modes, not two products.
+3. **A Tool belongs to a Gateway Server.** Keep `mcp_tools`. Multi-upstream aggregation is Phase 3.
+4. **Do not build a new policy engine yet.** Phase 1 sinks existing Plugins into API/MCP detail. Phase 3 adds Effective Policies. Scopes follow current code first: Service / Route. Global / Consumer are separate tasks.
+5. **Credentials stay tenant-scoped** until Phase 3 introduces App / Subscription / MCP Consumer.
+6. **Finish one cluster first.** Every publish task carries `cluster_id`, defaulting to `default`. Multi-cluster scheduling is out of Phase 1.
+7. **Keep Kong-native pages.** `/services`, `/routes`, and `/plugins` become advanced/ops entries; they are not deleted.
+
+---
+
+## 6. Navigation decisions
+
+Phase 1 regroups primary navigation by business domain and redirects old paths so bookmarks keep working.
+
+```text
+Workbench         /                     current dashboard; later pending releases and MCP summary
+API management    /apis                 Catalog (full in Phase 3; Phase 1 may transition via services)
+                  /services /routes     advanced Kong Service / Route
+                  /guide                API onboarding wizard
+MCP management    /mcp  /mcp/:id        Gateway Server list and detail
+Traffic policy    /credentials /quotas /plugins
+Release center    /versions             snapshots, later Revision / Deployment
+Observability     /alerts /audit        later API/MCP Analytics
+Platform          /tenants              later /clusters /environments
+```
+
+Rules:
+
+- Primary nav names business domains; secondary nav names tasks in that domain.
+- Frequent operations live on the detail page.
+- Release, observability, identity, and clusters are shared by API and MCP.
+- Keep the onboarding wizard under API management and in the header.
+- Online debug defaults to resource-detail context; `/debug` remains an advanced entry.
+
+The seven-module IA in review section 7 is the target. Phase 1 changes the nav shell, redirects, and detail workspaces. It does not finish Catalog / Portal / multi-cluster pages in one step.
+
+---
+
+## 7. Lifecycle decisions
+
+The only real model today is **live-sync**. Until Phase 2 lands:
+
+- Copy, the environments API, and English docs must keep saying that save takes effect immediately.
+- “Save version snapshot” must not be described as publish.
+- Prod saves still apply immediately; Phase 1 must not pretend approval already exists.
+
+Phase 2 target:
+
+```text
+Draft → Validate → Diff → Approve(by environment policy) → Deploy → Verify → Succeeded/Failed
+                                                                      ↘ Rollback to last successful Revision
+```
+
+| Concept | Meaning | Relation to today |
+|---------|---------|-------------------|
+| Desired State | Config the platform wants Kong to have | Today’s platform rows; Phase 2 separates saved from deployed |
+| Observed State | Config read back from Kong Admin | Today only Get-by-id for ownership checks |
+| Revision | Immutable config version | Evolve `config_versions`; include MCP |
+| Deployment | One task that deploys a Revision to Cluster + Environment | New; status, logs, retry |
+| Reconcile | Push the target Revision to Kong | Reuse current `push*` / `Reconcile`, invoked by Deployment |
+| Drift | Kong changed outside the platform | New read-back compare |
+
+Transition (no big-bang cutover):
+
+1. Add cluster model, immutable Revisions, and Deployment records while **dev may keep live-sync**.
+2. Prod (and optionally staging) save drafts; publish goes through Deployment.
+3. Dev gets an explicitly labeled fast-apply path, off by default in prod.
+4. Rollback targets the Revision of a historically **successful Deployment**.
+5. Credential rotate/revoke may stay immediate, but must be labeled separately from route-config release.
+
+The current `agents.md` rule — write the platform DB, push Kong, roll back the platform row on failure — stays in force during live-sync. After Draft lands, Kong pushes happen only on Deploy.
+
+---
+
+## 8. Tasking rules
+
+- Stable IDs: `PR1-xx` / `PR2-xx` / `PR3-xx`; documentation debt uses `PRD-xx`.
+- One task maps to one reviewable PR slice.
+- Dependencies live in `task.md`.
+- Do not reopen work already marked done; the verification table marks Already addressed.
+- Implementation order: protocol honesty and navigation/detail first, then the release control plane, then ecosystem. Finish the single cluster first.
+
+The recommended implementation order is at the end of that `task.md` section.
