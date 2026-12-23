@@ -29,12 +29,12 @@ func (r *MCPRepo) CreateServer(ctx context.Context, s *model.MCPServer) error {
 	}
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO mcp_servers (
-			id, tenant_id, env, name, slug, description, mode, transport, upstream_url, gateway_path,
+			id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 			auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 			kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
 			status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
-		s.ID, s.TenantID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, s.UpstreamURL, s.GatewayPath,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+		s.ID, s.TenantID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
 		s.Status, s.CreatedAt)
@@ -44,12 +44,12 @@ func (r *MCPRepo) CreateServer(ctx context.Context, s *model.MCPServer) error {
 func (r *MCPRepo) UpdateServer(ctx context.Context, s *model.MCPServer) error {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE mcp_servers SET
-			env=$2, name=$3, slug=$4, description=$5, mode=$6, transport=$7, upstream_url=$8, gateway_path=$9,
-			auth_type=$10, rate_limit_rpm=$11, read_timeout_ms=$12, write_timeout_ms=$13, connect_timeout_ms=$14,
-			kong_service_id=$15, kong_route_id=$16, kong_auth_plugin_id=$17, kong_rate_plugin_id=$18,
-			kong_transform_plugin_id=$19, status=$20
+			env=$2, name=$3, slug=$4, description=$5, mode=$6, transport=$7, upstream_id=$8, upstream_url=$9, gateway_path=$10,
+			auth_type=$11, rate_limit_rpm=$12, read_timeout_ms=$13, write_timeout_ms=$14, connect_timeout_ms=$15,
+			kong_service_id=$16, kong_route_id=$17, kong_auth_plugin_id=$18, kong_rate_plugin_id=$19,
+			kong_transform_plugin_id=$20, status=$21
 		WHERE id=$1`,
-		s.ID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, s.UpstreamURL, s.GatewayPath,
+		s.ID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID, s.Status)
 	if err != nil {
@@ -115,6 +115,96 @@ func (r *MCPRepo) listServers(ctx context.Context, tenantID, env string, allTena
 		return nil, err
 	}
 	return list, nil
+}
+
+func (r *MCPRepo) CreateUpstream(ctx context.Context, u *model.MCPUpstream) error {
+	if u.ID == "" {
+		u.ID = uuid.NewString()
+	}
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	_, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO mcp_upstreams (id, tenant_id, env, name, mode, url, status, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		u.ID, u.TenantID, u.Env, u.Name, u.Mode, u.URL, u.Status, u.CreatedAt)
+	return err
+}
+
+func (r *MCPRepo) UpdateUpstream(ctx context.Context, u *model.MCPUpstream) error {
+	tag, err := r.db.Pool.Exec(ctx, `
+		UPDATE mcp_upstreams SET env=$2, name=$3, mode=$4, url=$5, status=$6
+		WHERE id=$1`,
+		u.ID, u.Env, u.Name, u.Mode, u.URL, u.Status)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *MCPRepo) DeleteUpstream(ctx context.Context, id string) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM mcp_upstreams WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *MCPRepo) GetUpstream(ctx context.Context, id string) (*model.MCPUpstream, error) {
+	row := r.db.Pool.QueryRow(ctx, mcpUpstreamSelect+` WHERE id = $1`, id)
+	u, err := scanMCPUpstream(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
+func (r *MCPRepo) ListUpstreams(ctx context.Context, tenantID, env string) ([]model.MCPUpstream, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.listUpstreams(ctx, tenantID, env, false)
+}
+
+func (r *MCPRepo) ListAllUpstreams(ctx context.Context, env string) ([]model.MCPUpstream, error) {
+	return r.listUpstreams(ctx, "", env, true)
+}
+
+func (r *MCPRepo) listUpstreams(ctx context.Context, tenantID, env string, allTenants bool) ([]model.MCPUpstream, error) {
+	rows, err := r.db.Pool.Query(ctx, mcpUpstreamSelect+`
+		WHERE ($3 OR tenant_id = $1) AND ($2 = '' OR env = $2)
+		ORDER BY created_at DESC`, tenantID, env, allTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make([]model.MCPUpstream, 0)
+	for rows.Next() {
+		u, err := scanMCPUpstream(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *MCPRepo) CountServersByUpstream(ctx context.Context, upstreamID string) (int, error) {
+	var n int
+	err := r.db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM mcp_servers WHERE upstream_id = $1`, upstreamID).Scan(&n)
+	return n, err
 }
 
 func (r *MCPRepo) CreateTool(ctx context.Context, t *model.MCPTool) error {
@@ -214,11 +304,15 @@ func (r *MCPRepo) GetToolByName(ctx context.Context, serverID, name string) (*mo
 }
 
 const mcpServerSelect = `
-	SELECT id, tenant_id, env, name, slug, description, mode, transport, upstream_url, gateway_path,
+	SELECT id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 		auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 		kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
 		status, created_at, updated_at
 	FROM mcp_servers`
+
+const mcpUpstreamSelect = `
+	SELECT id, tenant_id, env, name, mode, url, status, created_at, updated_at
+	FROM mcp_upstreams`
 
 const mcpToolSelect = `
 	SELECT id, tenant_id, server_id, service_id, route_id, name, description, http_method, path_template,
@@ -227,15 +321,27 @@ const mcpToolSelect = `
 
 func scanMCPServer(row rowScanner) (*model.MCPServer, error) {
 	var s model.MCPServer
+	var upstreamID *string
 	if err := row.Scan(
-		&s.ID, &s.TenantID, &s.Env, &s.Name, &s.Slug, &s.Description, &s.Mode, &s.Transport, &s.UpstreamURL, &s.GatewayPath,
+		&s.ID, &s.TenantID, &s.Env, &s.Name, &s.Slug, &s.Description, &s.Mode, &s.Transport, &upstreamID, &s.UpstreamURL, &s.GatewayPath,
 		&s.AuthType, &s.RateLimitRPM, &s.ReadTimeoutMs, &s.WriteTimeoutMs, &s.ConnectTimeoutMs,
 		&s.KongServiceID, &s.KongRouteID, &s.KongAuthPluginID, &s.KongRatePluginID, &s.KongTransformPluginID,
 		&s.Status, &s.CreatedAt, &s.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	s.UpstreamID = deref(upstreamID)
 	return &s, nil
+}
+
+func scanMCPUpstream(row rowScanner) (*model.MCPUpstream, error) {
+	var u model.MCPUpstream
+	if err := row.Scan(
+		&u.ID, &u.TenantID, &u.Env, &u.Name, &u.Mode, &u.URL, &u.Status, &u.CreatedAt, &u.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return &u, nil
 }
 
 func scanMCPTools(rows pgx.Rows) ([]model.MCPTool, error) {

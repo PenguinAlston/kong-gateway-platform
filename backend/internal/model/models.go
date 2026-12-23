@@ -209,31 +209,47 @@ type Credential struct {
 	LastUsedAt       *time.Time `json:"last_used_at"`
 }
 
+// MCPUpstream holds connection data for a Gateway Server: the backend MCP URL
+// or the rest_adapter runtime address.
+type MCPUpstream struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenant_id"`
+	Env       string    `json:"env"`
+	Name      string    `json:"name"`
+	Mode      string    `json:"mode"`
+	URL       string    `json:"url"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type MCPServer struct {
-	ID                    string    `json:"id"`
-	TenantID              string    `json:"tenant_id"`
-	Env                   string    `json:"env"`
-	Name                  string    `json:"name"`
-	Slug                  string    `json:"slug"`
-	Description           string    `json:"description"`
-	Mode                  string    `json:"mode"`
-	Transport             string    `json:"transport"`
-	UpstreamURL           string    `json:"upstream_url"`
-	GatewayPath           string    `json:"gateway_path"`
-	GatewayURL            string    `json:"gateway_url,omitempty"`
-	AuthType              string    `json:"auth_type"`
-	RateLimitRPM          *int      `json:"rate_limit_rpm"`
-	ReadTimeoutMs         int       `json:"read_timeout_ms"`
-	WriteTimeoutMs        int       `json:"write_timeout_ms"`
-	ConnectTimeoutMs      int       `json:"connect_timeout_ms"`
-	KongServiceID         string    `json:"kong_service_id"`
-	KongRouteID           string    `json:"kong_route_id"`
-	KongAuthPluginID      string    `json:"kong_auth_plugin_id"`
-	KongRatePluginID      string    `json:"kong_rate_plugin_id"`
-	KongTransformPluginID string    `json:"kong_transform_plugin_id"`
-	Status                string    `json:"status"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	ID                    string       `json:"id"`
+	TenantID              string       `json:"tenant_id"`
+	Env                   string       `json:"env"`
+	Name                  string       `json:"name"`
+	Slug                  string       `json:"slug"`
+	Description           string       `json:"description"`
+	Mode                  string       `json:"mode"`
+	Transport             string       `json:"transport"`
+	UpstreamID            string       `json:"upstream_id,omitempty"`
+	UpstreamURL           string       `json:"upstream_url"`
+	Upstream              *MCPUpstream `json:"upstream,omitempty"`
+	GatewayPath           string       `json:"gateway_path"`
+	GatewayURL            string       `json:"gateway_url,omitempty"`
+	AuthType              string       `json:"auth_type"`
+	RateLimitRPM          *int         `json:"rate_limit_rpm"`
+	ReadTimeoutMs         int          `json:"read_timeout_ms"`
+	WriteTimeoutMs        int          `json:"write_timeout_ms"`
+	ConnectTimeoutMs      int          `json:"connect_timeout_ms"`
+	KongServiceID         string       `json:"kong_service_id"`
+	KongRouteID           string       `json:"kong_route_id"`
+	KongAuthPluginID      string       `json:"kong_auth_plugin_id"`
+	KongRatePluginID      string       `json:"kong_rate_plugin_id"`
+	KongTransformPluginID string       `json:"kong_transform_plugin_id"`
+	Status                string       `json:"status"`
+	CreatedAt             time.Time    `json:"created_at"`
+	UpdatedAt             time.Time    `json:"updated_at"`
 }
 
 type MCPTool struct {
@@ -266,4 +282,14 @@ type MCPTestResult struct {
 	Method    string          `json:"method"`
 	LatencyMs int64           `json:"latency_ms"`
 	Result    json.RawMessage `json:"result"`
+}
+
+// MCPConnectionTestResult is the proxy-mode reachability check against the stored upstream.
+type MCPConnectionTestResult struct {
+	URL         string `json:"url"`
+	StatusCode  int    `json:"status_code"`
+	LatencyMs   int64  `json:"latency_ms"`
+	Error       string `json:"error,omitempty"`
+	BodyPreview string `json:"body_preview,omitempty"`
+	Truncated   bool   `json:"truncated,omitempty"`
 }

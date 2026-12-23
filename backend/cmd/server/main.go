@@ -159,6 +159,8 @@ func main() {
 			protected.GET("/mcp/servers", handler.ListMCPServers(mcpService))
 			protected.GET("/mcp/servers/:id", handler.GetMCPServer(mcpService))
 			protected.GET("/mcp/servers/:id/tools", handler.ListMCPTools(mcpService))
+			protected.GET("/mcp/upstreams", handler.ListMCPUpstreams(mcpService))
+			protected.GET("/mcp/upstreams/:id", handler.GetMCPUpstream(mcpService))
 
 			mutate := protected.Group("")
 			mutate.Use(middleware.RequireWriter())
@@ -169,7 +171,7 @@ func main() {
 			mutate.POST("/mcp/servers/:id/tools", handler.CreateMCPTool(mcpService))
 			mutate.PUT("/mcp/servers/:id/tools/:tool_id", handler.UpdateMCPTool(mcpService))
 			mutate.DELETE("/mcp/servers/:id/tools/:tool_id", handler.DeleteMCPTool(mcpService))
-			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpRuntime))
+			mutate.POST("/mcp/servers/:id/test", handler.TestMCPServer(mcpService, mcpRuntime))
 			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))

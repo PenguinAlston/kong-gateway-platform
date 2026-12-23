@@ -139,6 +139,8 @@ export const mcp = {
   capabilities: () => client.get('/mcp/capabilities').then((r) => r.data),
   list: (environment) => client.get('/mcp/servers', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/mcp/servers/${id}`).then((r) => r.data),
+  listUpstreams: (environment) => client.get('/mcp/upstreams', { params: { environment } }).then((r) => r.data),
+  getUpstream: (id) => client.get(`/mcp/upstreams/${id}`).then((r) => r.data),
   create: (data) => client.post('/mcp/servers', data).then((r) => r.data),
   update: (id, data) => client.put(`/mcp/servers/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/mcp/servers/${id}`).then((r) => r.data),

@@ -38,7 +38,8 @@ Proxy mode points the Kong service at the upstream MCP URL. The platform runtime
 - The platform does not implement Streamable HTTP or SSE, and it does not probe the upstream.
 - The matrix marks proxy capabilities as `depends_on_upstream` with `probed=false`.
 - `transport=streamable_http` and `transport=sse` may both be saved. The field is a client hint and does not change Kong plugins or forwarded methods.
-- Upstream probing is a later task.
+- An authenticated connection test `POST /api/v1/mcp/servers/:id/test` calls only the stored Upstream URL and reuses the debug SSRF controls (no env proxies, dial only validated resolved IPs, redirects must stay on that origin). The result reports status, latency, and error. The test does not probe Streamable HTTP / SSE capability; the matrix stays `depends_on_upstream` with `probed=false`.
+- `rest_adapter` continues to use the runtime `tools/list` / `tools/call` test.
 
 ## 4. Console
 
@@ -47,9 +48,12 @@ The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detai
 - `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
 - `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
 - Create is a stepped flow: mode → connection → auth/limit → save. `proxy` requires an upstream URL; `rest_adapter` skips an external URL. Save still live-syncs to Kong, then opens `/mcp/:id` on client config.
-- The list links to detail. Detail holds overview, upstream, policy, and client config. Tools and online debug appear only when the capability matrix reports `tools.supported=true`.
+- The list links to detail. Detail shows both the MCP Gateway Server (path, auth, limit, protocol) and the MCP Upstream (connection URL). Tools and online debug appear only when the capability matrix reports `tools.supported=true`.
+- Proxy mode offers "test upstream connection" on `/mcp/:id`. `tenant_user` receives 403 on that write-class call.
 - MCP debug stays on the detail page and shares tenant/environment context plus the common result layout with API debug. Sending is blocked when no tenant is selected or the server environment does not match the console environment.
 - Online debug still covers only platform-runtime `tools/list` and `tools/call`.
 - Auth and per-minute rate limit are edited on the detail policy tab. The plugin center is for discovery and advanced management.
+
+Connection data lives on `mcp_upstreams`. The Gateway Server references it with `upstream_id`. Existing `mcp_servers.upstream_url` remains readable and writable for one release, so create/update APIs stay compatible. Kong push uses the resolved Upstream URL. Config snapshots and environment sync still cover services, routes, and plugins only.
 
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.

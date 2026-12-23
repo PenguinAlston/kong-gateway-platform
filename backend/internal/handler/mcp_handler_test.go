@@ -28,7 +28,7 @@ func TestMCPWritesForbiddenForTenantUser(t *testing.T) {
 		c.Next()
 	})
 	router.POST("/mcp/servers", middleware.RequireWriter(), CreateMCPServer(mcp))
-	router.POST("/mcp/servers/:id/test", middleware.RequireWriter(), TestMCPServer(nil))
+	router.POST("/mcp/servers/:id/test", middleware.RequireWriter(), TestMCPServer(mcp, nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp/servers", strings.NewReader(`{"name":"docs","mode":"proxy","upstream_url":"http://mcp.internal"}`))
 	req.Header.Set("Content-Type", "application/json")

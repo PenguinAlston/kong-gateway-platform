@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
 )
 
 const (
@@ -36,6 +39,13 @@ type MCPStore interface {
 	GetServer(ctx context.Context, id string) (*model.MCPServer, error)
 	ListServers(ctx context.Context, tenantID, env string) ([]model.MCPServer, error)
 	ListAllServers(ctx context.Context, env string) ([]model.MCPServer, error)
+	CreateUpstream(ctx context.Context, u *model.MCPUpstream) error
+	UpdateUpstream(ctx context.Context, u *model.MCPUpstream) error
+	DeleteUpstream(ctx context.Context, id string) error
+	GetUpstream(ctx context.Context, id string) (*model.MCPUpstream, error)
+	ListUpstreams(ctx context.Context, tenantID, env string) ([]model.MCPUpstream, error)
+	ListAllUpstreams(ctx context.Context, env string) ([]model.MCPUpstream, error)
+	CountServersByUpstream(ctx context.Context, upstreamID string) (int, error)
 	CreateTool(ctx context.Context, t *model.MCPTool) error
 	UpdateTool(ctx context.Context, t *model.MCPTool) error
 	DeleteTool(ctx context.Context, id string) error
@@ -89,7 +99,9 @@ func (s *MCPService) ListServers(ctx context.Context, tenantID, env string) ([]m
 	if err != nil {
 		return nil, err
 	}
-	s.decorateServers(list)
+	if err := s.decorateServers(ctx, list); err != nil {
+		return nil, err
+	}
 	return list, nil
 }
 
@@ -102,7 +114,9 @@ func (s *MCPService) ListAllServers(ctx context.Context, env string) ([]model.MC
 	if err != nil {
 		return nil, err
 	}
-	s.decorateServers(list)
+	if err := s.decorateServers(ctx, list); err != nil {
+		return nil, err
+	}
 	return list, nil
 }
 
@@ -114,22 +128,70 @@ func (s *MCPService) GetServer(ctx context.Context, id, callerTenant string) (*m
 	if err := authorizeRead(ctx, server.TenantID, callerTenant); err != nil {
 		return nil, err
 	}
-	s.decorateServer(server)
+	if err := s.decorateServer(ctx, server); err != nil {
+		return nil, err
+	}
 	return server, nil
 }
 
+func (s *MCPService) ListUpstreams(ctx context.Context, tenantID, env string) ([]model.MCPUpstream, error) {
+	if err := requireTenantID(tenantID); err != nil {
+		return nil, err
+	}
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.ListUpstreams(ctx, tenantID, env)
+}
+
+func (s *MCPService) ListAllUpstreams(ctx context.Context, env string) ([]model.MCPUpstream, error) {
+	env, err := optionalEnv(env)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.ListAllUpstreams(ctx, env)
+}
+
+func (s *MCPService) GetUpstream(ctx context.Context, id, callerTenant string) (*model.MCPUpstream, error) {
+	upstream, err := s.store.GetUpstream(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizeRead(ctx, upstream.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	return upstream, nil
+}
+
 func (s *MCPService) CreateServer(ctx context.Context, server *model.MCPServer) error {
+	if server.ID == "" {
+		server.ID = uuid.NewString()
+	}
 	if err := s.prepareServer(ctx, server, true); err != nil {
 		return err
 	}
-	if err := s.store.CreateServer(ctx, server); err != nil {
+	upstream := upstreamFromServer(server)
+	if err := s.store.CreateUpstream(ctx, upstream); err != nil {
 		return err
+	}
+	server.UpstreamID = upstream.ID
+	server.Upstream = upstream
+	if err := s.store.CreateServer(ctx, server); err != nil {
+		return rolledBack(err, s.store.DeleteUpstream(ctx, upstream.ID))
 	}
 	if err := s.pushServer(ctx, server); err != nil {
 		_ = s.cleanupKong(ctx, server)
-		return rolledBack(err, s.store.DeleteServer(ctx, server.ID))
+		delServer := s.store.DeleteServer(ctx, server.ID)
+		delUpstream := s.store.DeleteUpstream(ctx, upstream.ID)
+		if delServer != nil {
+			return rolledBack(err, delServer)
+		}
+		return rolledBack(err, delUpstream)
 	}
-	s.decorateServer(server)
+	if err := s.decorateServer(ctx, server); err != nil {
+		return err
+	}
 	return recordChange(ctx, s.auditor, "mcp_server.create", "mcp_server", server.ID, server.TenantID, nil, server)
 }
 
@@ -141,17 +203,38 @@ func (s *MCPService) UpdateServer(ctx context.Context, incoming *model.MCPServer
 	if err := authorize(prev.TenantID, callerTenant); err != nil {
 		return err
 	}
+	if err := s.attachUpstream(ctx, prev); err != nil {
+		return err
+	}
 	next := mergeMCPServer(prev, incoming)
 	if err := s.prepareServer(ctx, next, false); err != nil {
 		return err
 	}
-	if err := s.store.UpdateServer(ctx, next); err != nil {
+	prevUpstream, err := s.ensureUpstream(ctx, prev)
+	if err != nil {
 		return err
 	}
-	if err := s.pushServer(ctx, next); err != nil {
-		return rolledBack(err, s.store.UpdateServer(ctx, prev))
+	next.UpstreamID = prevUpstream.ID
+	nextUpstream := upstreamFromServer(next)
+	nextUpstream.ID = prevUpstream.ID
+	nextUpstream.CreatedAt = prevUpstream.CreatedAt
+	if err := s.store.UpdateUpstream(ctx, nextUpstream); err != nil {
+		return err
 	}
-	s.decorateServer(next)
+	if err := s.store.UpdateServer(ctx, next); err != nil {
+		return rolledBack(err, s.store.UpdateUpstream(ctx, prevUpstream))
+	}
+	if err := s.pushServer(ctx, next); err != nil {
+		restoreUpstream := s.store.UpdateUpstream(ctx, prevUpstream)
+		restoreServer := s.store.UpdateServer(ctx, prev)
+		if restoreUpstream != nil {
+			return rolledBack(err, restoreUpstream)
+		}
+		return rolledBack(err, restoreServer)
+	}
+	if err := s.decorateServer(ctx, next); err != nil {
+		return err
+	}
 	*incoming = *next
 	return recordChange(ctx, s.auditor, "mcp_server.update", "mcp_server", next.ID, next.TenantID, prev, next)
 }
@@ -185,6 +268,9 @@ func (s *MCPService) DeleteServer(ctx context.Context, id, callerTenant string) 
 		}
 	}
 	if err := s.store.DeleteServer(ctx, id); err != nil {
+		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
+	}
+	if err := s.deleteUnusedUpstream(ctx, prev.UpstreamID); err != nil {
 		return fmt.Errorf("%w; kong resource removed, retry delete to finish platform cleanup", err)
 	}
 	return recordChange(ctx, s.auditor, "mcp_server.delete", "mcp_server", prev.ID, prev.TenantID, prev, nil)
@@ -433,17 +519,126 @@ func (s *MCPService) runtimeUpstream(serverID string) string {
 	return base + "/mcp/runtime/" + serverID
 }
 
-func (s *MCPService) decorateServers(list []model.MCPServer) {
+func (s *MCPService) decorateServers(ctx context.Context, list []model.MCPServer) error {
 	for i := range list {
-		s.decorateServer(&list[i])
+		if err := s.decorateServer(ctx, &list[i]); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func (s *MCPService) decorateServer(server *model.MCPServer) {
+func (s *MCPService) decorateServer(ctx context.Context, server *model.MCPServer) error {
 	if server == nil {
-		return
+		return nil
 	}
 	server.GatewayURL = s.publicProxyURL + server.GatewayPath
+	return s.attachUpstream(ctx, server)
+}
+
+func (s *MCPService) attachUpstream(ctx context.Context, server *model.MCPServer) error {
+	if server == nil || server.UpstreamID == "" {
+		return nil
+	}
+	upstream, err := s.store.GetUpstream(ctx, server.UpstreamID)
+	if err != nil {
+		if err == repository.ErrNotFound {
+			return nil
+		}
+		return err
+	}
+	server.Upstream = upstream
+	if strings.TrimSpace(upstream.URL) != "" {
+		server.UpstreamURL = upstream.URL
+	}
+	return nil
+}
+
+func (s *MCPService) resolvedUpstreamURL(ctx context.Context, server *model.MCPServer) (string, error) {
+	if err := s.attachUpstream(ctx, server); err != nil {
+		return "", err
+	}
+	if server.Upstream != nil && strings.TrimSpace(server.Upstream.URL) != "" {
+		return server.Upstream.URL, nil
+	}
+	return server.UpstreamURL, nil
+}
+
+func (s *MCPService) ensureUpstream(ctx context.Context, server *model.MCPServer) (*model.MCPUpstream, error) {
+	if server.UpstreamID != "" {
+		upstream, err := s.store.GetUpstream(ctx, server.UpstreamID)
+		if err == nil {
+			return upstream, nil
+		}
+		if err != repository.ErrNotFound {
+			return nil, err
+		}
+	}
+	upstream := upstreamFromServer(server)
+	if err := s.store.CreateUpstream(ctx, upstream); err != nil {
+		return nil, err
+	}
+	server.UpstreamID = upstream.ID
+	server.Upstream = upstream
+	if err := s.store.UpdateServer(ctx, server); err != nil {
+		return nil, err
+	}
+	return upstream, nil
+}
+
+func (s *MCPService) persistResolvedUpstream(ctx context.Context, server *model.MCPServer) error {
+	if server.UpstreamID == "" {
+		return nil
+	}
+	upstream, err := s.store.GetUpstream(ctx, server.UpstreamID)
+	if err != nil {
+		return err
+	}
+	upstream.URL = server.UpstreamURL
+	upstream.Mode = server.Mode
+	upstream.Env = server.Env
+	upstream.Name = server.Name
+	if err := s.store.UpdateUpstream(ctx, upstream); err != nil {
+		return err
+	}
+	server.Upstream = upstream
+	return s.store.UpdateServer(ctx, server)
+}
+
+func (s *MCPService) deleteUnusedUpstream(ctx context.Context, upstreamID string) error {
+	if upstreamID == "" {
+		return nil
+	}
+	n, err := s.store.CountServersByUpstream(ctx, upstreamID)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	if err := s.store.DeleteUpstream(ctx, upstreamID); err != nil && err != repository.ErrNotFound {
+		return err
+	}
+	return nil
+}
+
+func upstreamFromServer(server *model.MCPServer) *model.MCPUpstream {
+	status := server.Status
+	if status != "active" && status != "disabled" {
+		status = "active"
+	}
+	name := strings.TrimSpace(server.Name)
+	if name == "" {
+		name = "mcp-upstream"
+	}
+	return &model.MCPUpstream{
+		TenantID: server.TenantID,
+		Env:      server.Env,
+		Name:     name,
+		Mode:     server.Mode,
+		URL:      server.UpstreamURL,
+		Status:   status,
+	}
 }
 
 func (s *MCPService) pushServer(ctx context.Context, server *model.MCPServer) error {
@@ -452,7 +647,15 @@ func (s *MCPService) pushServer(ctx context.Context, server *model.MCPServer) er
 	}
 	if server.Mode == mcpModeRestAdapter {
 		server.UpstreamURL = s.runtimeUpstream(server.ID)
+		if err := s.persistResolvedUpstream(ctx, server); err != nil {
+			return err
+		}
 	}
+	resolved, err := s.resolvedUpstreamURL(ctx, server)
+	if err != nil {
+		return err
+	}
+	server.UpstreamURL = resolved
 	upstream, err := parseMCPUpstream(server.UpstreamURL)
 	if err != nil {
 		return err

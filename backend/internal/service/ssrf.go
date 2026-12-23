@@ -79,6 +79,62 @@ func newDebugHTTPClient(proxy *url.URL, lookup ipLookup) *http.Client {
 	return client
 }
 
+func sameOrigin(target, base *url.URL) bool {
+	if target == nil || base == nil {
+		return false
+	}
+	return strings.EqualFold(target.Scheme, base.Scheme) && strings.EqualFold(target.Host, base.Host)
+}
+
+func newPinnedHTTPClient(origin *url.URL, lookup ipLookup) *http.Client {
+	if lookup == nil {
+		lookup = defaultLookup
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := lookup(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateResolvedIPs(ips); err != nil {
+				return nil, err
+			}
+			var last error
+			for _, ip := range ips {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dialErr == nil {
+					return conn, nil
+				}
+				last = dialErr
+			}
+			if last == nil {
+				last = fmt.Errorf("%w: no dialable address", ErrInvalid)
+			}
+			return nil, last
+		},
+	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !sameOrigin(req.URL, origin) {
+			return fmt.Errorf("%w: redirect left the stored MCP upstream", ErrInvalid)
+		}
+		if err := validateProxyURL(req.Context(), req.URL, lookup); err != nil {
+			return err
+		}
+		if len(via) >= 2 {
+			return fmt.Errorf("%w: too many redirects", ErrInvalid)
+		}
+		return nil
+	}
+	return client
+}
+
 func validateProxyURL(ctx context.Context, target *url.URL, lookup ipLookup) error {
 	if target == nil {
 		return fmt.Errorf("%w: kong proxy url is required", ErrInvalid)
