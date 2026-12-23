@@ -110,7 +110,7 @@ func TestRollbackCreatesSucceededDeployment(t *testing.T) {
 	if err := gw.CreateService(context.Background(), created); err != nil {
 		t.Fatal(err)
 	}
-	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	deployed, err := cfg.Deploy(context.Background(), "t1", "dev", "user-1", "initial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestRollbackCreatesSucceededDeployment(t *testing.T) {
 	if err := catalog.Update(context.Background(), current); err != nil {
 		t.Fatal(err)
 	}
-	rolled, err := cfg.Rollback(context.Background(), "t1", published.ID, "user-1")
+	rolled, err := cfg.RollbackDeployment(context.Background(), "t1", deployed.Deployment.ID, "user-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +130,15 @@ func TestRollbackCreatesSucceededDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 {
+	if len(list) != 2 {
 		t.Fatalf("deployments = %+v", list)
 	}
-	job := list[0]
+	var job model.Deployment
+	for _, item := range list {
+		if item.Action == model.DeploymentActionRollback {
+			job = item
+		}
+	}
 	if job.Status != model.DeploymentStatusSucceeded || job.Action != model.DeploymentActionRollback {
 		t.Fatalf("job = %+v", job)
 	}
@@ -168,7 +173,7 @@ func TestFailedRollbackRecordsDeploymentReason(t *testing.T) {
 	if err := gw.CreateService(context.Background(), created); err != nil {
 		t.Fatal(err)
 	}
-	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	deployed, err := cfg.Deploy(context.Background(), "t1", "dev", "user-1", "initial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +186,20 @@ func TestFailedRollbackRecordsDeploymentReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.fail = true
-	if _, err := cfg.Rollback(context.Background(), "t1", published.ID, "user-1"); err == nil {
+	if _, err := cfg.RollbackDeployment(context.Background(), "t1", deployed.Deployment.ID, "user-1"); err == nil {
 		t.Fatal("expected rollback failure")
 	}
 	list, err := jobs.List(context.Background(), "t1", "dev")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].Status != model.DeploymentStatusFailed || list[0].FailureReason == "" {
+	failed := false
+	for _, item := range list {
+		if item.Action == model.DeploymentActionRollback && item.Status == model.DeploymentStatusFailed && item.FailureReason != "" {
+			failed = true
+		}
+	}
+	if !failed {
 		t.Fatalf("failed job = %+v", list)
 	}
 }

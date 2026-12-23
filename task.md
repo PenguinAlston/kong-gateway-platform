@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-09 are implemented on the stacked product-review branches. Next product work is PR2-10 (rollback to last successful Deployment revision). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR2-01 through PR2-10 and PR2-13 are implemented on the stacked product-review branches. Next product work is PR2-11 (observed state and drift detection). Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -411,11 +411,12 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   PR slice: verify/retry worker or synchronous verify  
   Done: Deploy and rollback read owned Kong objects back and mark succeeded only when IDs and current fields match. Failed publish jobs can be retried without duplicating Kong objects. Failure reason and verify result are stored.
 
-- [ ] **PR2-10** P0 — Rollback to last successful Deployment revision  
+- [x] **PR2-10** P0 — Rollback to last successful Deployment revision  
   Outcome: rollback targets a successful revision, not an arbitrary live snapshot.  
   Acceptance: UI lists successful deployments; rollback creates a new Deployment; prod still requires name confirm; preview diff remains.  
   Depends on: PR2-09  
   PR slice: rollback source change + UI
+  Done: rollback preview and apply accept a successful Deployment (or its revision). Undeployed snapshots are rejected. The console lists successful Deployments, keeps Diff preview, still requires prod name confirm, and rollback creates a new Deployment.
 
 - [ ] **PR2-11** P1 — Observed state and drift detection  
   Outcome: platform can compare desired revision vs Kong for the default cluster.  
@@ -429,11 +430,12 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
   Depends on: PR2-11  
   PR slice: reconcile action
 
-- [ ] **PR2-13** P1 — Environment promotion uses Deployment  
+- [x] **PR2-13** P1 — Environment promotion uses Deployment  
   Outcome: promoting dev → staging/prod creates a target revision and Deployment instead of live-copying into prod.  
   Acceptance: preview remains; upstream host/port overrides remain; prod promotion follows the same approve/deploy/verify path as PR2-07/08.  
   Depends on: PR2-07, PR2-04  
   PR slice: env sync rewrite onto Deployment
+  Done: promotion still previews and accepts upstream host/port overrides, then writes the target environment, records a revision, and creates a Deployment. Prod promotion does not live-copy into Kong; with approval on it leaves a pending Deployment until a distinct approver allows Deploy and verify.
 
 - [ ] **PR2-14** P2 — Outbox / async worker (optional after sync Deploy works)  
   Outcome: Deploy can run out of process with durable jobs.  

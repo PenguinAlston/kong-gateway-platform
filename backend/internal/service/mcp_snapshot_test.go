@@ -75,6 +75,7 @@ func TestRollbackRestoresMCPAndRetagsKong(t *testing.T) {
 	gw.SetMCP(mcp)
 	cfg := NewConfigService(gw, &memConfigs{})
 	cfg.SetDeployments(&memDeployments{})
+	mcp.SetDeployedCatalog(cfg)
 
 	server := &model.MCPServer{
 		TenantID: "t1", Env: "dev", Name: "Docs", Slug: "docs", Mode: "proxy",
@@ -83,7 +84,7 @@ func TestRollbackRestoresMCPAndRetagsKong(t *testing.T) {
 	if err := mcp.CreateServer(context.Background(), server); err != nil {
 		t.Fatal(err)
 	}
-	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	deployed, err := cfg.Deploy(context.Background(), "t1", "dev", "user-1", "initial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestRollbackRestoresMCPAndRetagsKong(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	preview, err := cfg.PreviewRollback(context.Background(), "t1", published.ID)
+	preview, err := cfg.PreviewRollbackDeployment(context.Background(), "t1", deployed.Deployment.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestRollbackRestoresMCPAndRetagsKong(t *testing.T) {
 		t.Fatalf("rollback preview = %+v", preview)
 	}
 
-	if _, err := cfg.Rollback(context.Background(), "t1", published.ID, "user-1"); err != nil {
+	if _, err := cfg.RollbackDeployment(context.Background(), "t1", deployed.Deployment.ID, "user-1"); err != nil {
 		t.Fatal(err)
 	}
 	servers, err := store.ListServers(context.Background(), "t1", "dev")
@@ -154,6 +155,8 @@ func TestRollbackOldSnapshotLeavesMCPUnmanaged(t *testing.T) {
 	gw.SetMCP(mcp)
 	configs := &memConfigs{}
 	cfg := NewConfigService(gw, configs)
+	jobs := &memDeployments{}
+	cfg.SetDeployments(jobs)
 
 	created := &model.Service{TenantID: "t1", Name: "api", Host: "a.example", Protocol: "http", Port: 80, Path: "/", Environment: "dev"}
 	if err := gw.CreateService(context.Background(), created); err != nil {
@@ -191,6 +194,13 @@ func TestRollbackOldSnapshotLeavesMCPUnmanaged(t *testing.T) {
 	if err := configs.Create(context.Background(), old); err != nil {
 		t.Fatal(err)
 	}
+	legacyJob := &model.Deployment{
+		TenantID: "t1", ClusterID: "cluster-1", Environment: "dev", RevisionID: old.ID,
+		Action: model.DeploymentActionPublish, Status: model.DeploymentStatusSucceeded,
+	}
+	if err := jobs.Create(context.Background(), legacyJob); err != nil {
+		t.Fatal(err)
+	}
 
 	current, err := catalog.GetByID(context.Background(), created.ID)
 	if err != nil {
@@ -205,7 +215,7 @@ func TestRollbackOldSnapshotLeavesMCPUnmanaged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	preview, err := cfg.PreviewRollback(context.Background(), "t1", old.ID)
+	preview, err := cfg.PreviewRollbackDeployment(context.Background(), "t1", legacyJob.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +234,7 @@ func TestRollbackOldSnapshotLeavesMCPUnmanaged(t *testing.T) {
 		}
 	}
 
-	if _, err := cfg.Rollback(context.Background(), "t1", old.ID, "user-1"); err != nil {
+	if _, err := cfg.RollbackDeployment(context.Background(), "t1", legacyJob.ID, "user-1"); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := catalog.GetByID(context.Background(), created.ID)

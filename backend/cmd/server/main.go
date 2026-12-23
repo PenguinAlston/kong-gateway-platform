@@ -200,7 +200,7 @@ func main() {
 			mutate.POST("/config/import", handler.ImportConfig(configService))
 			mutate.PUT("/tenants/:id/quota", middleware.RequireRole("platform_admin"), handler.UpdateQuota(tenantService, gatewayService))
 			mutate.PUT("/routes/:id/rate-limit", handler.SetRateLimit(gatewayService))
-			mutate.POST("/environments/sync", handler.SyncEnvironment(gatewayService))
+			mutate.POST("/environments/sync", handler.SyncEnvironment(configService))
 			mutate.POST("/alert-rules", handler.CreateAlert(alertService))
 			mutate.PUT("/alert-rules/:id", handler.UpdateAlert(alertService))
 			mutate.DELETE("/alert-rules/:id", handler.DeleteAlert(alertService))

@@ -346,6 +346,20 @@ type DeployResult struct {
 	Verify     VerifyResult   `json:"verify"`
 }
 
+// PromoteResult is the outcome of promoting one environment into another.
+type PromoteResult struct {
+	Status           string         `json:"status"`
+	From             string         `json:"from"`
+	To               string         `json:"to"`
+	Diff             PreviewDiff    `json:"diff"`
+	Revision         *ConfigVersion `json:"revision,omitempty"`
+	Deployment       *Deployment    `json:"deployment,omitempty"`
+	DeployRequired   bool           `json:"deploy_required"`
+	ApprovalRequired bool           `json:"approval_required"`
+	Validate         ValidateResult `json:"validate,omitempty"`
+	Verify           VerifyResult   `json:"verify,omitempty"`
+}
+
 // Deployment is one publish or rollback job against a cluster environment.
 type Deployment struct {
 	ID            string     `json:"id"`

@@ -79,6 +79,10 @@ export default function ConfigVersionsPage() {
   const userID = currentUser()?.id || ''
   const approvalRequired = environment === 'prod' && Boolean(policy?.require_prod_approval) && !fastApply
   const latestApproval = (approvals || [])[0]
+  const succeededJobs = (jobs || []).filter((row) => row.status === 'succeeded' && row.revision_id)
+  const versionByID = Object.fromEntries((list || []).map((row) => [row.id, row]))
+  const rollbackVersion = rollback?.version
+  const rollbackEnv = rollback?.job?.environment || rollbackVersion?.environment
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -212,11 +216,11 @@ export default function ConfigVersionsPage() {
     }
   }
 
-  const onPreviewRollback = async (row) => {
-    setPreviewing(row.id)
+  const onPreviewRollback = async (job) => {
+    setPreviewing(job.id)
     try {
-      const diff = await configVersions.previewRollback(row.id)
-      setRollback({ row, diff })
+      const diff = await configVersions.previewRollback({ deployment_id: job.id })
+      setRollback({ job, version: versionByID[job.revision_id], diff })
     } catch (err) {
       message.error(errorMessage(err, '预览失败'))
     } finally {
@@ -227,8 +231,8 @@ export default function ConfigVersionsPage() {
   const onRollback = async () => {
     setBusy(true)
     try {
-      await configVersions.rollback(rollback.row.id)
-      message.success('已回滚')
+      await configVersions.rollback({ deployment_id: rollback.job.id })
+      message.success('已回滚到所选成功 Deployment 的修订')
       setRollback(null)
       load()
     } catch (err) {
@@ -385,9 +389,14 @@ export default function ConfigVersionsPage() {
   const onSync = async () => {
     setBusy(true)
     try {
-      await environments.sync(syncBody)
-      message.success('环境已同步')
+      const result = await environments.sync(syncBody)
+      if (result?.status === 'pending_deploy') {
+        message.success('已写入目标环境期望配置，并创建待发布 Deployment。prod 需审批后 Deploy。')
+      } else {
+        message.success('环境已提升，并完成目标修订与 Deployment')
+      }
       setSyncDiff(null)
+      load()
     } catch (err) {
       message.error(errorMessage(err, '同步失败'))
     } finally {
@@ -397,7 +406,7 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff 和回滚。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚会创建 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
+      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {environment === 'prod' ? (
         <Alert
@@ -454,12 +463,29 @@ export default function ConfigVersionsPage() {
             <Space size={0}>
               <Button type="link" loading={previewing === `validate-${row.id}`} onClick={() => onValidate(row.id)}>校验</Button>
               <Button type="link" loading={previewing === `diff-${row.id}`} onClick={() => onDiffRevision(row)}>Diff</Button>
-              {canWrite ? <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button> : null}
             </Space>
           ) },
         ]}
       />
-      <PageHeader title="Deployment 任务" description="Deploy 和回滚会生成带状态、日志和失败原因的任务。成功前会读回 Kong 校验已推送对象。失败任务可重试。保存版本快照只创建修订。" />
+      <PageHeader title="成功 Deployment" description="回滚只能指向成功 Deployment 记录的修订，不能回滚到未发布的快照。预览仍展示 Diff。prod 回滚需要输入修订名确认。" />
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={succeededJobs}
+        size="middle"
+        locale={{ emptyText: <EmptyState description="还没有成功的 Deployment" /> }}
+        columns={[
+          { title: '动作', dataIndex: 'action', width: 100 },
+          { title: '环境', dataIndex: 'environment', width: 100 },
+          { title: '修订', dataIndex: 'revision_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={180} code /> },
+          { title: '版本', width: 80, className: 'tabular-nums', render: (_, row) => versionByID[row.revision_id]?.version_number || '-' },
+          { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
+          { title: '操作', width: 120, render: (_, row) => (
+            canWrite ? <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button> : null
+          ) },
+        ]}
+      />
+      <PageHeader title="Deployment 任务" description="Deploy、环境提升和回滚会生成带状态、日志和失败原因的任务。成功前会读回 Kong 校验已推送对象。失败任务可重试。保存版本快照只创建修订。" />
       <Table
         rowKey="id"
         loading={loading}
@@ -517,7 +543,7 @@ export default function ConfigVersionsPage() {
               </div>
             )}
           </Form.List>
-          <Button htmlType="submit" style={{ marginTop: 12 }} loading={previewing === 'sync'}>预览环境同步</Button>
+          <Button htmlType="submit" style={{ marginTop: 12 }} loading={previewing === 'sync'}>预览环境提升</Button>
         </Form>
       )}
       <Modal
@@ -611,30 +637,32 @@ export default function ConfigVersionsPage() {
       </Modal>
       <DangerConfirm
         open={Boolean(rollback)}
-        title="回滚版本"
-        environment={rollback?.row?.environment}
-        confirmName={rollback ? `v${rollback.row.version_number}` : ''}
+        title="回滚到成功 Deployment"
+        environment={rollbackEnv}
+        confirmName={rollbackVersion ? `v${rollbackVersion.version_number}` : (rollback?.job?.id || '')}
         confirmLoading={busy}
         okText="确认回滚"
-        description="回滚会把该环境的服务、路由、插件和 MCP 恢复到所选快照，并立即同步到 Kong。若快照没有 MCP 段，当前 MCP 资源保持不变。"
+        description="回滚会把该环境的服务、路由、插件和 MCP 恢复到所选成功 Deployment 的修订，并创建新的 Deployment。若修订没有 MCP 段，当前 MCP 资源保持不变。"
         onCancel={() => setRollback(null)}
         onConfirm={onRollback}
       >
         <DiffView diff={rollback?.diff} />
       </DangerConfirm>
       <Modal
-        title="环境同步预览"
+        title="环境提升预览"
         open={Boolean(syncDiff)}
         onCancel={() => setSyncDiff(null)}
         onOk={onSync}
         confirmLoading={busy}
         width={860}
-        okText="执行同步"
+        okText="执行提升"
         okButtonProps={{ danger: syncBody?.to === 'prod' }}
       >
         {syncBody?.to === 'prod' ? (
-          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="目标环境是 prod，同步只写入期望配置，需要再执行 Deploy 才会作用到生产 Kong。" />
-        ) : null}
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={policy?.require_prod_approval ? '提升到 prod 会写入期望配置并创建待发布 Deployment。审批通过后 Deploy，读回校验通过才作用到生产 Kong。上游 Host/Port 覆盖仍生效。' : '提升到 prod 会写入期望配置，并走 Deploy 校验、推送和读回。上游 Host/Port 覆盖仍生效。'} />
+        ) : (
+          <Alert type="info" showIcon style={{ marginBottom: 12 }} message="提升会写入目标环境，并创建目标修订与 Deployment。上游 Host/Port 覆盖仍生效。" />
+        )}
         <DiffView diff={syncDiff} />
       </Modal>
       <Modal

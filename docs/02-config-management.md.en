@@ -20,8 +20,8 @@ The management platform's configuration center is responsible for:
 | Save version snapshot | Captures the current platform configuration. A `prod` snapshot does not push Kong and does not create a Deployment |
 | Deploy | Validates desired state, pushes Kong, records a revision after read-back succeeds, and creates a Deployment |
 | Approval | When the policy is on, prod Deploy needs another admin to approve or reject; audit records approve / reject |
-| Rollback | Restores the platform database and Kong to the selected snapshot, takes effect immediately, and creates a Deployment job |
-| Deployment | One Deploy or rollback job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
+| Rollback | Restores only a revision recorded by a successful Deployment, not an undeployed snapshot, and creates a new Deployment job |
+| Deployment | One Deploy, environment promotion, or rollback job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
 | Credentials | Issue, rotate, and revoke still sync to Kong immediately and do not wait for Deploy |
 
 If an old snapshot has no MCP section (`resource_kinds` does not include MCP), rollback treats MCP as **not managed**: services, routes, and plugins are restored, and live MCP Gateway Servers, Upstreams, and Tools stay unchanged.
@@ -54,7 +54,7 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 2. Click "Save version snapshot" → record the current platform configuration, including MCP, without creating a Deployment; a `prod` snapshot does not push Kong
 3. Snapshots are used for Diff comparison. `POST /api/v1/config/validate` checks refs, route conflicts, plugin targets, and MCP protocol capabilities. `POST /api/v1/config/diff` compares current config or a stored revision
 4. Click Deploy → validate, then push Kong; success records a revision and a Deployment. Failure leaves Kong on the last success, or cleans up this attempt when no successful baseline exists, and keeps the platform draft
-5. Rollback rewrites the platform database from the selected snapshot and syncs Kong; MCP resources are retagged and pushed
+5. Rollback can select only a successful Deployment revision, then rewrites the platform database from that revision and syncs Kong; MCP resources are retagged and pushed
 6. On failure, mark the version as failed and restore the pre-rollback state as far as possible; the Deployment is marked failed with a reason
 7. Rolling back to an old snapshot without an MCP section does not delete or rewrite live MCP resources
 8. Credential issue, rotate, and revoke stay immediate
@@ -62,16 +62,17 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 
 ## 5. Rollback Mechanism
 
-- Select a previously published version
-- Generate a new rollback version (marked with rollback_from)
-- Push it to Kong again
+- Select a revision from a successful Deployment
+- Preview the Diff, then confirm; prod still requires typing the revision name
+- Generate a new rollback version (marked with rollback_from) and create a Deployment
+- Push it to Kong again and read the objects back
 - Record an audit log
 
 ## 6. Multi-Environment Support
 
 - Each tenant can configure dev / staging / prod environments
-- Configuration can be "synced" between environments (exported from a lower environment into a higher one), including MCP Gateway Servers, Upstreams, and Tools; an existing target MCP Upstream URL is kept by default
-- Publishing to production can be placed behind an approval workflow (P2)
+- Configuration can be promoted between environments (exported from a lower environment into a higher one). Promotion creates a target revision and Deployment, including MCP Gateway Servers, Upstreams, and Tools; an existing target MCP Upstream URL is kept by default, and upstream host/port overrides remain available
+- Promoting into prod no longer copies live into production Kong: it writes desired state, records a revision and Deployment, and follows the same approve / Deploy / verify path as a normal prod release
 
 ## 7. Import and Export
 

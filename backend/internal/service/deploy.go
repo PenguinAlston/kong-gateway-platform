@@ -45,9 +45,17 @@ func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summa
 	if err != nil {
 		return model.DeployResult{Validate: checked}, err
 	}
-	job, err := s.beginDeployment(ctx, tenantID, env, userID, model.DeploymentActionPublish, "")
+	job, err := s.takePendingPublish(ctx, tenantID, env)
 	if err != nil {
 		return model.DeployResult{Validate: checked}, err
+	}
+	if job == nil {
+		job, err = s.beginDeployment(ctx, tenantID, env, userID, model.DeploymentActionPublish, "")
+		if err != nil {
+			return model.DeployResult{Validate: checked}, err
+		}
+	} else if err := s.resumeDeployment(ctx, job); err != nil {
+		return model.DeployResult{Validate: checked, Deployment: job}, err
 	}
 	return s.runDeploy(ctx, job, tenantID, env, userID, summary, previous, desired, checked)
 }
@@ -197,6 +205,72 @@ func (s *ConfigService) failDeploy(ctx context.Context, job *model.Deployment, t
 		return model.DeployResult{Deployment: job, Validate: checked}, fmt.Errorf("%w; mark deployment failed: %v", cause, finishErr)
 	}
 	return model.DeployResult{Deployment: job, Validate: checked}, cause
+}
+
+func (s *ConfigService) takePendingPublish(ctx context.Context, tenantID, env string) (*model.Deployment, error) {
+	if s.deployments == nil {
+		return nil, nil
+	}
+	list, err := s.deployments.List(ctx, tenantID, env)
+	if err != nil {
+		return nil, err
+	}
+	var best *model.Deployment
+	for i := range list {
+		item := list[i]
+		if item.Status != model.DeploymentStatusPending || item.Action != model.DeploymentActionPublish {
+			continue
+		}
+		if best == nil || item.CreatedAt.After(best.CreatedAt) {
+			copy := item
+			best = &copy
+		}
+	}
+	return best, nil
+}
+
+func (s *ConfigService) resumeDeployment(ctx context.Context, job *model.Deployment) error {
+	if job == nil || s.deployments == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	job.Status = model.DeploymentStatusRunning
+	job.FailureReason = ""
+	job.FinishedAt = nil
+	job.StartedAt = &now
+	job.Logs += now.Format(time.RFC3339) + " running pending publish\n"
+	return s.deployments.Update(ctx, job)
+}
+
+func (s *ConfigService) beginPendingDeployment(ctx context.Context, tenantID, env, userID, action, clusterID, revisionID, note string) (*model.Deployment, error) {
+	if s.deployments == nil {
+		return nil, nil
+	}
+	if strings.TrimSpace(clusterID) == "" {
+		id, err := s.configs.DefaultClusterID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		clusterID = id
+	}
+	now := time.Now().UTC()
+	job := &model.Deployment{
+		TenantID:    tenantID,
+		ClusterID:   clusterID,
+		Environment: env,
+		RevisionID:  revisionID,
+		Action:      action,
+		Status:      model.DeploymentStatusPending,
+		Logs:        now.Format(time.RFC3339) + " pending " + action + "\n",
+		CreatedBy:   userID,
+	}
+	if strings.TrimSpace(note) != "" {
+		job.Logs += now.Format(time.RFC3339) + " " + note + "\n"
+	}
+	if err := s.deployments.Create(ctx, job); err != nil {
+		return nil, err
+	}
+	return job, nil
 }
 
 func (s *ConfigService) deployBaseline(ctx context.Context, tenantID, env string) (*model.Snapshot, error) {

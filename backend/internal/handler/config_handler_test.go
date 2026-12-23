@@ -49,6 +49,26 @@ func TestDeployConfigRequiresTenant(t *testing.T) {
 	}
 }
 
+func TestRollbackConfigRequiresTarget(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("role", "tenant_admin")
+		c.Set("user_id", "user-1")
+		c.Set("tenant_id", "t1")
+		c.Next()
+	})
+	router.POST("/config/rollback", RollbackConfig(service.NewConfigService(nil, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/config/rollback", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDiffConfigRequiresTenantWithoutRevision(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

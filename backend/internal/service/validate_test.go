@@ -88,6 +88,8 @@ func TestValidateAndDiffAgainstRevision(t *testing.T) {
 	gw.SetMCP(mcp)
 	configs := &memConfigs{}
 	cfg := NewConfigService(gw, configs)
+	cfg.SetDeployments(&memDeployments{})
+	mcp.SetDeployedCatalog(cfg)
 
 	created := &model.Service{TenantID: "t1", Name: "api", Host: "a.example", Protocol: "http", Port: 80, Path: "/", Environment: "dev"}
 	if err := gw.CreateService(context.Background(), created); err != nil {
@@ -100,6 +102,10 @@ func TestValidateAndDiffAgainstRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	published, err := cfg.Publish(context.Background(), "t1", "dev", "user-1", "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployed, err := cfg.Deploy(context.Background(), "t1", "dev", "user-1", "deploy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,11 +155,11 @@ func TestValidateAndDiffAgainstRevision(t *testing.T) {
 	if err := mcp.UpdateServer(context.Background(), server, "t1"); err != nil {
 		t.Fatal(err)
 	}
-	diff, err := cfg.Diff(context.Background(), "t1", "t1", "dev", published.ID)
+	diff, err := cfg.Diff(context.Background(), "t1", "t1", "dev", deployed.Revision.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, err := cfg.PreviewRollback(context.Background(), "t1", published.ID)
+	preview, err := cfg.PreviewRollbackDeployment(context.Background(), "t1", deployed.Deployment.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

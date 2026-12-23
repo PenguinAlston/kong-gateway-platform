@@ -141,7 +141,7 @@ func (s *ConfigService) Validate(ctx context.Context, callerTenant, tenantID, en
 
 func (s *ConfigService) Diff(ctx context.Context, callerTenant, tenantID, env, versionID string) (model.PreviewDiff, error) {
 	if strings.TrimSpace(versionID) != "" {
-		return s.PreviewRollback(ctx, callerTenant, versionID)
+		return s.previewSnapshotRollback(ctx, callerTenant, versionID)
 	}
 	return s.PreviewPublish(ctx, tenantID, env)
 }
@@ -166,6 +166,21 @@ func (s *ConfigService) PreviewPublish(ctx context.Context, tenantID, env string
 }
 
 func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versionID string) (model.PreviewDiff, error) {
+	if _, err := s.requireSuccessfulRevision(ctx, callerTenant, versionID); err != nil {
+		return model.PreviewDiff{}, err
+	}
+	return s.previewSnapshotRollback(ctx, callerTenant, versionID)
+}
+
+func (s *ConfigService) PreviewRollbackDeployment(ctx context.Context, callerTenant, deploymentID string) (model.PreviewDiff, error) {
+	job, err := s.requireSuccessfulDeployment(ctx, callerTenant, deploymentID)
+	if err != nil {
+		return model.PreviewDiff{}, err
+	}
+	return s.previewSnapshotRollback(ctx, callerTenant, job.RevisionID)
+}
+
+func (s *ConfigService) previewSnapshotRollback(ctx context.Context, callerTenant, versionID string) (model.PreviewDiff, error) {
 	target, err := s.configs.Get(ctx, versionID)
 	if err != nil {
 		return model.PreviewDiff{}, err
@@ -193,6 +208,46 @@ func (s *ConfigService) PreviewRollback(ctx context.Context, callerTenant, versi
 		})
 	}
 	return diff, nil
+}
+
+func (s *ConfigService) requireSuccessfulRevision(ctx context.Context, callerTenant, versionID string) (*model.ConfigVersion, error) {
+	target, err := s.configs.Get(ctx, versionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizeRead(ctx, target.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	if s.deployments == nil {
+		return nil, fmt.Errorf("%w: rollback requires a successful deployment revision", ErrInvalid)
+	}
+	list, err := s.deployments.List(ctx, target.TenantID, target.Environment)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range list {
+		if item.Status == model.DeploymentStatusSucceeded && item.RevisionID == target.ID {
+			return target, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: rollback target must be a successful deployment revision", ErrInvalid)
+}
+
+func (s *ConfigService) requireSuccessfulDeployment(ctx context.Context, callerTenant, deploymentID string) (*model.Deployment, error) {
+	if s.deployments == nil {
+		return nil, fmt.Errorf("%w: deployments are not configured", ErrInvalid)
+	}
+	job, err := s.deployments.Get(ctx, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizeRead(ctx, job.TenantID, callerTenant); err != nil {
+		return nil, err
+	}
+	if job.Status != model.DeploymentStatusSucceeded || strings.TrimSpace(job.RevisionID) == "" {
+		return nil, fmt.Errorf("%w: rollback target must be a successful deployment revision", ErrInvalid)
+	}
+	return job, nil
 }
 
 func (s *ConfigService) latestPublished(ctx context.Context, tenantID, env string) (*model.Snapshot, error) {
@@ -247,8 +302,16 @@ func (s *ConfigService) Publish(ctx context.Context, tenantID, env, userID, summ
 	return s.publishSnapshot(ctx, tenantID, env, userID, summary, "", snap, nil)
 }
 
+func (s *ConfigService) RollbackDeployment(ctx context.Context, callerTenant, deploymentID, userID string) (*model.ConfigVersion, error) {
+	job, err := s.requireSuccessfulDeployment(ctx, callerTenant, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Rollback(ctx, callerTenant, job.RevisionID, userID)
+}
+
 func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, userID string) (*model.ConfigVersion, error) {
-	target, err := s.configs.Get(ctx, versionID)
+	target, err := s.requireSuccessfulRevision(ctx, callerTenant, versionID)
 	if err != nil {
 		return nil, err
 	}
