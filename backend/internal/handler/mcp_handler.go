@@ -66,6 +66,43 @@ func GetMCPServer(s *service.MCPService) gin.HandlerFunc {
 	}
 }
 
+func ListMCPUpstreams(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var list []model.MCPUpstream
+		if platformAdminGlobal(c) {
+			list, err = s.ListAllUpstreams(requestContext(c), c.Query("environment"))
+		} else {
+			list, err = s.ListUpstreams(requestContext(c), tenantID, c.Query("environment"))
+		}
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, list)
+	}
+}
+
+func GetMCPUpstream(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		upstream, err := s.GetUpstream(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, upstream)
+	}
+}
+
 func CreateMCPServer(s *service.MCPService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
@@ -212,7 +249,7 @@ func DeleteMCPTool(s *service.MCPService) gin.HandlerFunc {
 	}
 }
 
-func TestMCPServer(runtime *service.MCPRuntime) gin.HandlerFunc {
+func TestMCPServer(mcp *service.MCPService, runtime *service.MCPRuntime) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, mcpManageBodyLimit)
 		tenantID, _, err := caller(c)
@@ -222,6 +259,29 @@ func TestMCPServer(runtime *service.MCPRuntime) gin.HandlerFunc {
 		}
 		if tenantID == "" {
 			writeJSONError(c, http.StatusBadRequest, "invalid", "select a tenant before testing")
+			return
+		}
+		server, err := mcp.GetServer(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if server.Mode == "proxy" {
+			var req struct {
+				Environment string `json:"environment"`
+			}
+			if c.Request.ContentLength != 0 {
+				if err := c.ShouldBindJSON(&req); err != nil {
+					writeBindError(c, err)
+					return
+				}
+			}
+			result, err := mcp.TestProxyConnection(requestContext(c), server.ID, tenantID, req.Environment)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, result)
 			return
 		}
 		var req model.MCPTestRequest

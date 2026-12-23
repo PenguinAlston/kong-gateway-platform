@@ -17,9 +17,10 @@ import (
 )
 
 type memMCP struct {
-	mu      sync.Mutex
-	servers []model.MCPServer
-	tools   []model.MCPTool
+	mu        sync.Mutex
+	servers   []model.MCPServer
+	upstreams []model.MCPUpstream
+	tools     []model.MCPTool
 }
 
 func (m *memMCP) CreateServer(ctx context.Context, s *model.MCPServer) error {
@@ -66,6 +67,86 @@ func (m *memMCP) DeleteServer(ctx context.Context, id string) error {
 	}
 	m.tools = tools
 	return nil
+}
+func (m *memMCP) CreateUpstream(ctx context.Context, u *model.MCPUpstream) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if u.ID == "" {
+		u.ID = "up-" + u.Name
+	}
+	m.upstreams = append(m.upstreams, *u)
+	return nil
+}
+func (m *memMCP) UpdateUpstream(ctx context.Context, u *model.MCPUpstream) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.upstreams {
+		if m.upstreams[i].ID == u.ID {
+			m.upstreams[i] = *u
+			return nil
+		}
+	}
+	return repository.ErrNotFound
+}
+func (m *memMCP) DeleteUpstream(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := m.upstreams[:0]
+	found := false
+	for _, upstream := range m.upstreams {
+		if upstream.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, upstream)
+	}
+	if !found {
+		return repository.ErrNotFound
+	}
+	m.upstreams = next
+	return nil
+}
+func (m *memMCP) GetUpstream(ctx context.Context, id string) (*model.MCPUpstream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, upstream := range m.upstreams {
+		if upstream.ID == id {
+			copy := upstream
+			return &copy, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+func (m *memMCP) ListUpstreams(ctx context.Context, tenantID, env string) ([]model.MCPUpstream, error) {
+	if tenantID == "" {
+		return nil, repository.ErrTenantRequired
+	}
+	return m.listUpstreams(tenantID, env, false)
+}
+func (m *memMCP) ListAllUpstreams(ctx context.Context, env string) ([]model.MCPUpstream, error) {
+	return m.listUpstreams("", env, true)
+}
+func (m *memMCP) listUpstreams(tenantID, env string, all bool) ([]model.MCPUpstream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.MCPUpstream, 0)
+	for _, upstream := range m.upstreams {
+		if (all || upstream.TenantID == tenantID) && (env == "" || upstream.Env == env) {
+			out = append(out, upstream)
+		}
+	}
+	return out, nil
+}
+func (m *memMCP) CountServersByUpstream(ctx context.Context, upstreamID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, server := range m.servers {
+		if server.UpstreamID == upstreamID {
+			n++
+		}
+	}
+	return n, nil
 }
 func (m *memMCP) GetServer(ctx context.Context, id string) (*model.MCPServer, error) {
 	m.mu.Lock()
@@ -335,6 +416,13 @@ func TestCreateMCPServerRollsBackWhenKongFails(t *testing.T) {
 	if len(list) != 0 {
 		t.Fatalf("servers left after rollback: %+v", list)
 	}
+	upstreams, err := store.ListUpstreams(context.Background(), "t1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(upstreams) != 0 {
+		t.Fatalf("upstreams left after rollback: %+v", upstreams)
+	}
 }
 
 func TestCreateMCPServerSyncsKongAndTags(t *testing.T) {
@@ -356,9 +444,15 @@ func TestCreateMCPServerSyncsKongAndTags(t *testing.T) {
 	if server.GatewayPath != "/mcp/t1/docs" {
 		t.Fatalf("gateway path = %s", server.GatewayPath)
 	}
+	if server.UpstreamID == "" || server.Upstream == nil || server.Upstream.URL != "http://mcp.internal:8081" {
+		t.Fatalf("upstream not attached: %+v", server)
+	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	svc := fake.services[server.KongServiceID]
+	if svc.Host != "mcp.internal" || svc.Port != 8081 {
+		t.Fatalf("kong upstream = %s:%d", svc.Host, svc.Port)
+	}
 	if svc.ReadTimeout != 300000 || svc.ConnectTimeout != 10000 {
 		t.Fatalf("timeouts = %+v", svc)
 	}
@@ -387,6 +481,9 @@ func TestDeleteMCPServerLifecycle(t *testing.T) {
 	}
 	if _, err := store.GetServer(context.Background(), server.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("server still present: %v", err)
+	}
+	if _, err := store.GetUpstream(context.Background(), server.UpstreamID); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("upstream still present: %v", err)
 	}
 }
 
@@ -446,5 +543,46 @@ func TestMCPRefuseForeignKongResource(t *testing.T) {
 	update.Name = "Docs 2"
 	if err := mcp.UpdateServer(context.Background(), &update, "t1"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("foreign kong update err = %v", err)
+	}
+}
+
+func TestCreateMCPServerKeepsBackwardCompatibleUpstreamURL(t *testing.T) {
+	store := &memMCP{}
+	mcp := newTestMCP(t, store, &memDB{}, newFakeKong())
+	server := &model.MCPServer{TenantID: "t1", Name: "Docs", Slug: "docs", Mode: "proxy", UpstreamURL: "http://mcp.internal:8081/mcp"}
+	if err := mcp.CreateServer(context.Background(), server); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	got, err := mcp.GetServer(context.Background(), server.ID, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UpstreamURL != "http://mcp.internal:8081/mcp" {
+		t.Fatalf("upstream_url = %s", got.UpstreamURL)
+	}
+	if got.UpstreamID == "" || got.Upstream == nil {
+		t.Fatalf("missing upstream object: %+v", got)
+	}
+	if got.Upstream.URL != got.UpstreamURL || got.Upstream.TenantID != "t1" {
+		t.Fatalf("upstream object = %+v", got.Upstream)
+	}
+	listed, err := mcp.ListUpstreams(context.Background(), "t1", "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != got.UpstreamID {
+		t.Fatalf("listed upstreams = %+v", listed)
+	}
+
+	got.UpstreamURL = "http://mcp.internal:9090/mcp"
+	if err := mcp.UpdateServer(context.Background(), got, "t1"); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	updated, err := mcp.GetUpstream(context.Background(), got.UpstreamID, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.URL != "http://mcp.internal:9090/mcp" {
+		t.Fatalf("updated upstream url = %s", updated.URL)
 	}
 }

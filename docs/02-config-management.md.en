@@ -4,18 +4,20 @@
 
 The management platform's configuration center is responsible for:
 - Unified storage and version management of all gateway configuration (services, routes, plugins, credentials, and policies)
-- Draft editing, publishing, and rollback
+- Support for draft editing, publishing, and rollback
 - Using the Kong Admin API to carry out the actual push
 - Multi-environment isolation and configuration synchronization
 
 ## 2. Core Concepts
 
+In the current implementation, saving a service, route, or plugin writes the platform database and syncs to Kong immediately. There is no separate unpublished draft.
+
 | Concept | Description |
 |------|------|
-| Draft | Configuration a user edits in the UI that is not yet in effect |
-| Version | A snapshot generated after a draft is confirmed, carrying a version number |
-| Publish | Push a version to the target Kong cluster so that it takes effect |
-| Rollback | Restore a historical version and publish it again |
+| Live sync | Saving a service, route, or plugin in the console pushes the change to Kong immediately |
+| Version snapshot | Records the full configuration at a point in time, with a version number, for comparison |
+| Save version snapshot | Captures the currently live configuration and does not publish a new config set to Kong |
+| Rollback | Restores the platform database and Kong to the selected snapshot, and the change takes effect immediately |
 
 ## 3. Data Model
 
@@ -38,15 +40,14 @@ The management platform's configuration center is responsible for:
 - action (publish/rollback)
 - operator, result, error_msg, created_at
 
-## 4. Publish Flow
+## 4. Save and Snapshot Flow
 
 ```
-1. The user edits a draft → save
-2. Click "Publish" → the backend generates a version snapshot
-3. Configuration validation (required fields, conflict detection, dependency checks)
-4. Call the Kong Admin API to push the configuration
-5. Record the publish log + an audit entry
-6. On failure, mark the version as failed and allow a retry
+1. The user saves a service / route / plugin → the platform database is written → Kong is pushed immediately
+2. Click "Save version snapshot" → record the currently live configuration
+3. Snapshots are used for Diff comparison and do not change the live Kong configuration
+4. Rollback rewrites the platform database from the selected snapshot and syncs Kong
+5. On failure, mark the version as failed and restore the pre-rollback state as far as possible
 ```
 
 ## 5. Rollback Mechanism
