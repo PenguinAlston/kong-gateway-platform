@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-10 and PR3-12 through PR3-18 are implemented on the stacked product-review branches. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-10 and PR3-12 through PR3-18 are implemented on the stacked product-review branches. PRD-02 and PRD-03 documentation alignment is done on the stacked docs branch. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -581,13 +581,15 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: docs only  
   Done: English `docs/02` now describes live save to Kong, version snapshots for compare/rollback, and that saving a snapshot does not publish a new config set.
 
-- [ ] **PRD-02** P2 — Align `docs/07` / `docs/07.en` with the actual JSX console (not the unused TypeScript/Zustand sketch) and add an MCP chapter  
+- [x] **PRD-02** P2 — Align `docs/07` / `docs/07.en` with the actual JSX console (not the unused TypeScript/Zustand sketch) and add an MCP chapter  
   Depends on: PR1-01  
-  PR slice: docs only
+  PR slice: docs only  
+  Done: `docs/07` and `docs/07.en` now describe the JSX + Vite + Ant Design console, `ConsoleContext`, `src/api/client.js`, the seven sidebar domains, and the pages that actually exist, including API catalog, portal, release center, and Kong Upstream/Target on service detail. The unused TypeScript / Zustand / ECharts / ProTable sketch is gone. A new MCP chapter covers `/mcp`, `/mcp/new`, `/mcp/:id`, `/mcp/consumers`, the capability matrix, rest_adapter POST JSON-RPC with GET 405, and Consumers / Tool grants.
 
-- [ ] **PRD-03** P2 — Refresh stale checkboxes in `docs/09-roadmap.md` against `task.md`  
+- [x] **PRD-03** P2 — Refresh stale checkboxes in `docs/09-roadmap.md` against `task.md`  
   Depends on: none  
-  PR slice: docs only
+  PR slice: docs only  
+  Done: `docs/09-roadmap.md` and `docs/09-roadmap.md.en` checkboxes now match `task.md` and the stacked product-review work. Delivered MVP, versioning, quotas, audit, environments, portal, MCP, usage export, and request-id correlation are checked. SSO, Prometheus/Grafana, circuit breakers, tenant suspend/delete, generated SDKs, multi-cluster, Helm, HA docs, PR3-11, and PR2-14 stay open.
 
 ### Recommended implementation order
 
@@ -603,7 +605,7 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
 10. PR3-04 → PR3-05 → PR3-07 → PR3-08
 11. PR3-12 → PR3-13 → PR3-14; PR3-15
 12. PR3-06, PR3-09, PR3-10, PR3-11, PR3-16, PR3-17, PR3-18 as capacity allows
-13. PRD-02, PRD-03
+13. PRD-02, PRD-03 (docs aligned with the JSX console and current `task.md` checkboxes)
 
 Phase 1 does not wait for Catalog tables. Phase 2 does not wait for multi-cluster. Phase 3 does not start a second control plane.
 

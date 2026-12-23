@@ -1,57 +1,83 @@
 # Evolution Roadmap
 
+Refreshed against root `task.md` and the capabilities implemented on the current branch. A checked item is already in this repository. An unchecked item is unfinished, or only part of the original wording is done. The full product-review slice list lives in the Product Review Roadmap section of `task.md` and in `docs/11-product-review-roadmap.md`.
+
 ## Phase 1: MVP (4-6 weeks)
 
 **Goal**: Close the loop of "configure → call → see the data"
 
 - [x] Project initialization and docs
-- [ ] Management backend skeleton (Go + Gin + PostgreSQL)
-- [ ] Management frontend skeleton (React + Ant Design)
-- [ ] Service / route CRUD + push through the Kong Admin API
-- [ ] API Key issuance and key-auth plugin integration
-- [ ] Basic rate limiting (rate-limiting)
-- [ ] Multi-tenant data isolation (tenant_id)
-- [ ] Simple publishing (no versions; push directly)
-- [ ] User login + basic RBAC
-- [ ] A minimal developer portal (static documentation + a request-a-key form)
-- [ ] Basic usage statistics (Redis counters + simple charts)
-- [ ] One-command startup with Docker Compose
+- [x] Management backend skeleton (Go + Gin + PostgreSQL)
+- [x] Management frontend skeleton (React + Ant Design + JSX)
+- [x] Service / route CRUD + push through the Kong Admin API
+- [x] API Key issuance and key-auth plugin integration (JWT is supported as well)
+- [x] Basic rate limiting (rate-limiting)
+- [x] Multi-tenant data isolation (tenant_id)
+- [x] Simple publishing: `dev` / `staging` still push on save. `prod` now writes desired state and waits for Deploy; see Phase 2
+- [x] User login + basic RBAC (`platform_admin` / `tenant_admin` / `tenant_user`)
+- [x] A minimal developer portal: signed-in tenant users can open read-only docs, the gateway endpoint, and credential instructions. There is no anonymous request-a-key form
+- [x] Basic usage statistics: usage is stored in Postgres `usage_stats`, and the workbench shows a 7-day trend. Redis still holds short-lived counters such as login rate limits
+- [x] Docker Compose files and health checks. `task.md` still lists a full live `docker compose up` smoke test as unverified
 
-**Out of scope**: version rollback, quotas, audit, SSO, environment management, and alerting
+**Originally out of scope, later delivered**: version rollback, quotas, audit, environment management, and alerting. SSO is still unfinished.
 
 ## Phase 2: V1.1 (4-6 weeks)
 
-- [ ] Configuration version management (draft → version → publish → rollback)
-- [ ] Quota management (Redis counters + an over-limit policy)
-- [ ] Operation audit (a full record + a query UI)
-- [ ] Environment management (dev/staging/prod isolation)
+- [x] Configuration version management: revision snapshots, validate, Diff, Deploy, read-back verify, and rollback to a successful Deployment. `prod` save writes desired state only
+- [x] Quota management: tenant route-count / QPS quotas enforced through Kong `rate-limiting`
+- [x] Operation audit: structured before/after, paginated query, CSV/JSON export
+- [x] Environment management (dev/staging/prod isolation and promotion)
 - [ ] SSO / OIDC integration
-- [ ] Credential rotation and expiry cleanup
-- [ ] Policy center (IP control, request rewriting)
-- [ ] A tenant self-service management UI
+- [ ] Credential rotation and expiry cleanup: rotation is done and the old key stops immediately; `expires_at` can be set. A background expiry-cleanup job is not implemented
+- [x] Policy center: the plugin center supports IP control, request rewriting, rate limiting, auth, and CORS; day-to-day policy is edited on service detail and MCP detail. Effective policies are a read-only view
+- [x] A tenant self-service management UI
 
 ## Phase 3: V1.2 (4-6 weeks)
 
-- [ ] Monitoring and alerting (Prometheus + Grafana + alert rules)
-- [ ] Configuration import and export (decK)
-- [ ] Health-check and circuit-breaker configuration
-- [ ] Log correlation (request_id end to end)
-- [ ] Tenant lifecycle management (provision / suspend / delete flow)
-- [ ] Help documentation and an integration guide
+- [ ] Monitoring and alerting (Prometheus + Grafana + alert rules): error-rate / latency thresholds, webhook alerts, and alert history are done. Prometheus and Grafana are not wired in
+- [x] Configuration import and export (decK), including import dry-run
+- [ ] Health-check and circuit-breaker configuration: default-cluster Control Plane / Data Plane health is shown. Kong Upstream health checks and a circuit-breaker form are not done
+- [x] Log correlation (request_id end to end): debug, MCP Runtime, and request logs use the validated `X-Request-ID`
+- [ ] Tenant lifecycle management (provision / suspend / delete flow): tenants and users can be created and listed. Suspend and delete flows are not done
+- [x] Help documentation and an integration guide: `docs/`, the API onboarding guide, and the MCP onboarding guide
 
 ## Phase 4: V2.0 (6-8 weeks)
 
-- [ ] Developer portal enhancements (SDKs, online debugging, version management)
-- [ ] Billing data and bill export
-- [ ] An approval workflow for configuration changes
+- [ ] Developer portal enhancements (SDKs, online debugging, version management): the read-only portal, OpenAPI / route docs, curl samples, and console online debug are done. Generated SDKs and an advanced versioned portal are not done
+- [x] Billing data and bill export: usage CSV for a date range
+- [ ] An approval workflow for configuration changes: prod Deploy / Reconcile can require a distinct approver. A full large-enterprise approval workflow is not done
 - [ ] Cost analysis and optimization recommendations
-- [ ] Unified management of multiple clusters
+- [ ] Unified management of multiple clusters: the default single-cluster inventory and health page exist. Cross-cluster scheduling is not done
 - [ ] Kubernetes / Helm deployment support
 - [ ] A high-availability design document
 
+## Capabilities delivered after the product review that the original roadmap did not list
+
+These items are checked in `task.md` and match the current console:
+
+- [x] MCP gateway: `proxy` and `rest_adapter`, capability matrix, onboarding wizard, detail workspace, Consumers, Tool grants, Resources / Prompts, multi-upstream aggregation
+- [x] API catalog, definition versions, OpenAPI, subscriptions, Apps (Consumer / App)
+- [x] MCP usage, request logs (7-day retention), call tracing
+- [x] Kong Upstream / Target load balancing (Certificate / SNI is still later work)
+- [x] Plugin scopes extended to Global / Consumer
+- [x] Single-cluster inventory, drift detection, and Reconcile
+- [x] Console docs in `docs/07` rewritten against the current JSX pages, with an MCP chapter
+
+## Still unfinished
+
+- [ ] **PR3-11** Optional SSE / full Streamable HTTP. `rest_adapter` GET still returns 405
+- [ ] **PR2-14** Optional outbox / async Deploy worker
+- [ ] SSO / OIDC
+- [ ] Dual-key grace period
+- [ ] AI proxy / SSE presets
+- [ ] Unified multi-cluster Kong management
+- [ ] Cost analysis
+- [ ] Certificate / SNI
+- [ ] Branch protection on `main`, live Compose smoke test, and the `v0.1.0` tag
+
 ## Risks and Dependencies
 
-- Kong OSS has no workspaces. Runtime isolation for multi-tenancy depends on a name-prefix scheme, and the complexity is higher than expected
-- "Online debugging" in the developer portal has to deal with CORS and credential security
-- Accurate quota accounting under high concurrency needs a Redis performance load test
-- How fluent the team is with Go and React directly affects the Phase 1 schedule
+- Kong OSS has no workspaces. Runtime isolation for multi-tenancy depends on name prefixes and resource tags
+- Online debug is pinned to the configured Kong proxy and rejects redirects that leave that proxy
+- Quotas enforce tenant route count and QPS; exact accounting under high concurrency still needs observation against real traffic
+- A `prod` save no longer means Kong has the new config; publish depends on Deploy and read-back verify
