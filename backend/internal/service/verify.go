@@ -199,6 +199,7 @@ func (s *MCPService) verifyMCPServer(ctx context.Context, result *model.VerifyRe
 	needRate := server.RateLimitRPM != nil && *server.RateLimitRPM > 0
 	s.verifyMCPPlugin(ctx, result, server, server.KongRatePluginID, "rate-limiting", needRate)
 	s.verifyMCPPlugin(ctx, result, server, server.KongTransformPluginID, "request-transformer", server.Mode == mcpModeRestAdapter)
+	s.verifyMCPPlugin(ctx, result, server, server.KongLogPluginID, "http-log", strings.TrimSpace(s.usageIngest) != "")
 }
 
 func (s *MCPService) verifyMCPPlugin(ctx context.Context, result *model.VerifyResult, server model.MCPServer, kongID, wantName string, required bool) {

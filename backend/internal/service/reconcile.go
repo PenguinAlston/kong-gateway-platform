@@ -250,7 +250,7 @@ func (s *GatewayService) DeleteOwnedExtras(ctx context.Context, tenantID, env st
 			if server.KongRouteID != "" {
 				keepRoutes[server.KongRouteID] = true
 			}
-			for _, id := range []string{server.KongAuthPluginID, server.KongRatePluginID, server.KongTransformPluginID} {
+			for _, id := range []string{server.KongAuthPluginID, server.KongRatePluginID, server.KongTransformPluginID, server.KongLogPluginID} {
 				if id != "" {
 					keepPlugins[id] = true
 				}

@@ -183,6 +183,128 @@ func (r *UsageRepo) breakdown(ctx context.Context, tenantID string, allTenants b
 	return routes, RollupServices(routes), nil
 }
 
+func (r *UsageRepo) IncrementMCP(ctx context.Context, tenantID, serverID string, failed bool, latencyMs int64) error {
+	errors := 0
+	if failed {
+		errors = 1
+	}
+	_, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO mcp_usage_stats (tenant_id, mcp_server_id, stat_date, request_count, error_count, total_latency_ms)
+		VALUES ($1, $2, CURRENT_DATE, 1, $3, $4)
+		ON CONFLICT (tenant_id, mcp_server_id, stat_date)
+		DO UPDATE SET request_count = mcp_usage_stats.request_count + 1,
+			error_count = mcp_usage_stats.error_count + EXCLUDED.error_count,
+			total_latency_ms = mcp_usage_stats.total_latency_ms + EXCLUDED.total_latency_ms`,
+		tenantID, serverID, errors, latencyMs)
+	return err
+}
+
+func (r *UsageRepo) MCPSeries(ctx context.Context, tenantID string, days int) ([]model.UsagePoint, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.mcpSeries(ctx, tenantID, false, days)
+}
+
+// MCPSeriesAll returns MCP usage across tenants for platform-admin dashboards.
+func (r *UsageRepo) MCPSeriesAll(ctx context.Context, days int) ([]model.UsagePoint, error) {
+	return r.mcpSeries(ctx, "", true, days)
+}
+
+func (r *UsageRepo) mcpSeries(ctx context.Context, tenantID string, allTenants bool, days int) ([]model.UsagePoint, error) {
+	if days <= 0 {
+		days = 7
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT stat_date, COALESCE(SUM(request_count), 0), COALESCE(SUM(error_count), 0), COALESCE(SUM(total_latency_ms), 0)
+		FROM mcp_usage_stats
+		WHERE ($3 OR tenant_id = $1) AND stat_date >= CURRENT_DATE - $2::int
+		GROUP BY stat_date
+		ORDER BY stat_date`, tenantID, days-1, allTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byDate := map[string]model.UsagePoint{}
+	for rows.Next() {
+		var day time.Time
+		var requests, errors, latency int64
+		if err := rows.Scan(&day, &requests, &errors, &latency); err != nil {
+			return nil, err
+		}
+		avg := int64(0)
+		if requests > 0 {
+			avg = latency / requests
+		}
+		key := day.Format("2006-01-02")
+		byDate[key] = model.UsagePoint{Date: key, RequestCount: requests, ErrorCount: errors, AvgLatencyMs: avg}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]model.UsagePoint, 0, days)
+	for i := days - 1; i >= 0; i-- {
+		key := time.Now().UTC().AddDate(0, 0, -i).Format("2006-01-02")
+		point, ok := byDate[key]
+		if !ok {
+			point = model.UsagePoint{Date: key}
+		}
+		out = append(out, point)
+	}
+	return out, nil
+}
+
+func (r *UsageRepo) MCPBreakdown(ctx context.Context, tenantID string, days int) ([]model.MCPUsageBreakdown, error) {
+	if err := requireTenant(tenantID); err != nil {
+		return nil, err
+	}
+	return r.mcpBreakdown(ctx, tenantID, false, days)
+}
+
+// MCPBreakdownAll returns MCP usage by server across tenants for platform-admin dashboards.
+func (r *UsageRepo) MCPBreakdownAll(ctx context.Context, days int) ([]model.MCPUsageBreakdown, error) {
+	return r.mcpBreakdown(ctx, "", true, days)
+}
+
+func (r *UsageRepo) mcpBreakdown(ctx context.Context, tenantID string, allTenants bool, days int) ([]model.MCPUsageBreakdown, error) {
+	if days <= 0 {
+		days = 7
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT COALESCE(u.mcp_server_id, ''),
+			COALESCE(s.name, ''),
+			COALESCE(SUM(u.request_count), 0),
+			COALESCE(SUM(u.error_count), 0),
+			COALESCE(SUM(u.total_latency_ms), 0)
+		FROM mcp_usage_stats u
+		LEFT JOIN mcp_servers s ON s.id = u.mcp_server_id
+		WHERE ($3 OR u.tenant_id = $1) AND u.stat_date >= CURRENT_DATE - $2::int
+		GROUP BY u.mcp_server_id, s.name
+		ORDER BY SUM(u.request_count) DESC`, tenantID, days-1, allTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.MCPUsageBreakdown, 0)
+	for rows.Next() {
+		var row model.MCPUsageBreakdown
+		var requests, errors, latency int64
+		if err := rows.Scan(&row.MCPServerID, &row.MCPServerName, &requests, &errors, &latency); err != nil {
+			return nil, err
+		}
+		row.RequestCount = requests
+		row.ErrorCount = errors
+		if requests > 0 {
+			row.AvgLatencyMs = latency / requests
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RollupServices sums route usage rows into one row per service.
 func RollupServices(routes []model.UsageBreakdown) []model.UsageBreakdown {
 	type acc struct {

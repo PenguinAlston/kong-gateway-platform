@@ -15,6 +15,7 @@ import Apps from './pages/Apps'
 import Quotas from './pages/Quotas'
 import ConfigVersions from './pages/ConfigVersions'
 import AuditLogs from './pages/AuditLogs'
+import RequestLogs from './pages/RequestLogs'
 import Alerts from './pages/Alerts'
 import ServiceDetail from './pages/ServiceDetail'
 import Debug from './pages/Debug'
@@ -66,6 +67,7 @@ export default function App() {
           <Route path="quotas" element={<Quotas />} />
           <Route path="versions" element={<ConfigVersions />} />
           <Route path="audit" element={<AuditLogs />} />
+          <Route path="request-logs" element={<RequestLogs />} />
           <Route path="alerts" element={<Alerts />} />
           <Route path="tenants" element={<Tenants />} />
           <Route path="clusters" element={<Clusters />} />

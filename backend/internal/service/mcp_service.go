@@ -68,6 +68,8 @@ type MCPService struct {
 	publicProxyURL string
 	runtimeSecret  string
 	deployed       DeployedCatalog
+	usageIngest    string
+	usageToken     string
 }
 
 func NewMCPService(store MCPStore, services ServiceStore, routes RouteStore, kongClient KongGateway, platformInternalURL, publicProxyURL, runtimeSecret string) (*MCPService, error) {
@@ -90,6 +92,11 @@ func (s *MCPService) SetAuditor(auditor Auditor)           { s.auditor = auditor
 
 func (s *MCPService) SetDeployedCatalog(catalog DeployedCatalog) {
 	s.deployed = catalog
+}
+
+func (s *MCPService) SetUsageIngest(endpoint, token string) {
+	s.usageIngest = endpoint
+	s.usageToken = token
 }
 
 func (s *MCPService) RuntimeSecret() string { return s.runtimeSecret }
@@ -715,7 +722,25 @@ func (s *MCPService) pushServer(ctx context.Context, server *model.MCPServer) er
 	if err := s.syncRatePlugin(ctx, server, tags); err != nil {
 		return err
 	}
-	return s.syncTransformPlugin(ctx, server, tags)
+	if err := s.syncTransformPlugin(ctx, server, tags); err != nil {
+		return err
+	}
+	return s.syncLogPlugin(ctx, server, tags)
+}
+
+func (s *MCPService) syncLogPlugin(ctx context.Context, server *model.MCPServer, tags []string) error {
+	if strings.TrimSpace(s.usageIngest) == "" {
+		return s.deletePluginIfPresent(ctx, server, &server.KongLogPluginID)
+	}
+	cfg := map[string]any{
+		"http_endpoint": s.usageIngest,
+		"method":        "POST",
+		"timeout":       1000,
+		"keepalive":     1000,
+		"content_type":  "application/json",
+		"headers":       map[string]string{"X-Usage-Token": s.usageToken},
+	}
+	return s.upsertRoutePlugin(ctx, server, &server.KongLogPluginID, "http-log", cfg, tags)
 }
 
 func (s *MCPService) pushMCPService(ctx context.Context, server *model.MCPServer, body kong.Service) error {
@@ -856,7 +881,7 @@ func (s *MCPService) deletePluginIfPresent(ctx context.Context, server *model.MC
 }
 
 func (s *MCPService) deleteServerFromKong(ctx context.Context, server *model.MCPServer) error {
-	for _, pluginID := range []string{server.KongAuthPluginID, server.KongRatePluginID, server.KongTransformPluginID} {
+	for _, pluginID := range []string{server.KongAuthPluginID, server.KongRatePluginID, server.KongTransformPluginID, server.KongLogPluginID} {
 		if pluginID == "" {
 			continue
 		}
@@ -1226,7 +1251,8 @@ func (s *MCPService) RestoreKongIDs(ctx context.Context, previous, desired model
 		}
 		if current.KongServiceID == want.KongServiceID && current.KongRouteID == want.KongRouteID &&
 			current.KongAuthPluginID == want.KongAuthPluginID && current.KongRatePluginID == want.KongRatePluginID &&
-			current.KongTransformPluginID == want.KongTransformPluginID {
+			current.KongTransformPluginID == want.KongTransformPluginID &&
+			current.KongLogPluginID == want.KongLogPluginID {
 			continue
 		}
 		current.KongServiceID = want.KongServiceID
@@ -1234,6 +1260,7 @@ func (s *MCPService) RestoreKongIDs(ctx context.Context, previous, desired model
 		current.KongAuthPluginID = want.KongAuthPluginID
 		current.KongRatePluginID = want.KongRatePluginID
 		current.KongTransformPluginID = want.KongTransformPluginID
+		current.KongLogPluginID = want.KongLogPluginID
 		if err := s.store.UpdateServer(ctx, current); err != nil {
 			return err
 		}

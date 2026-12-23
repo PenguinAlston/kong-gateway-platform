@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,12 +34,12 @@ func (r *MCPRepo) CreateServer(ctx context.Context, s *model.MCPServer) error {
 			id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 			auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 			kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-			tool_auth_mode, status, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+			kong_log_plugin_id, tool_auth_mode, status, created_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 		s.ID, s.TenantID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
-		mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt)
+		s.KongLogPluginID, mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt)
 	return err
 }
 
@@ -48,12 +49,12 @@ func (r *MCPRepo) UpdateServer(ctx context.Context, s *model.MCPServer) error {
 			env=$2, name=$3, slug=$4, description=$5, mode=$6, transport=$7, upstream_id=$8, upstream_url=$9, gateway_path=$10,
 			auth_type=$11, rate_limit_rpm=$12, read_timeout_ms=$13, write_timeout_ms=$14, connect_timeout_ms=$15,
 			kong_service_id=$16, kong_route_id=$17, kong_auth_plugin_id=$18, kong_rate_plugin_id=$19,
-			kong_transform_plugin_id=$20, tool_auth_mode=$21, status=$22
+			kong_transform_plugin_id=$20, kong_log_plugin_id=$21, tool_auth_mode=$22, status=$23
 		WHERE id=$1`,
 		s.ID, s.Env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 		s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 		s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
-		mcpToolAuthMode(s.ToolAuthMode), s.Status)
+		s.KongLogPluginID, mcpToolAuthMode(s.ToolAuthMode), s.Status)
 	if err != nil {
 		return err
 	}
@@ -76,6 +77,22 @@ func (r *MCPRepo) DeleteServer(ctx context.Context, id string) error {
 
 func (r *MCPRepo) GetServer(ctx context.Context, id string) (*model.MCPServer, error) {
 	row := r.db.Pool.QueryRow(ctx, mcpServerSelect+` WHERE id = $1`, id)
+	s, err := scanMCPServer(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return s, nil
+}
+
+// GetServerByKongRouteID finds the MCP Gateway Server that owns a Kong route.
+func (r *MCPRepo) GetServerByKongRouteID(ctx context.Context, kongRouteID string) (*model.MCPServer, error) {
+	if strings.TrimSpace(kongRouteID) == "" {
+		return nil, ErrNotFound
+	}
+	row := r.db.Pool.QueryRow(ctx, mcpServerSelect+` WHERE kong_route_id = $1`, kongRouteID)
 	s, err := scanMCPServer(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -360,12 +377,12 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 				id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 				auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 				kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-				tool_auth_mode, status, created_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+				kong_log_plugin_id, tool_auth_mode, status, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 			s.ID, tenantID, env, s.Name, s.Slug, s.Description, s.Mode, s.Transport, nullable(s.UpstreamID), s.UpstreamURL, s.GatewayPath,
 			s.AuthType, s.RateLimitRPM, s.ReadTimeoutMs, s.WriteTimeoutMs, s.ConnectTimeoutMs,
 			s.KongServiceID, s.KongRouteID, s.KongAuthPluginID, s.KongRatePluginID, s.KongTransformPluginID,
-			mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt); err != nil {
+			s.KongLogPluginID, mcpToolAuthMode(s.ToolAuthMode), s.Status, s.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -422,7 +439,7 @@ const mcpServerSelect = `
 	SELECT id, tenant_id, env, name, slug, description, mode, transport, upstream_id, upstream_url, gateway_path,
 		auth_type, rate_limit_rpm, read_timeout_ms, write_timeout_ms, connect_timeout_ms,
 		kong_service_id, kong_route_id, kong_auth_plugin_id, kong_rate_plugin_id, kong_transform_plugin_id,
-		tool_auth_mode, status, created_at, updated_at
+		kong_log_plugin_id, tool_auth_mode, status, created_at, updated_at
 	FROM mcp_servers`
 
 const mcpUpstreamSelect = `
@@ -441,7 +458,7 @@ func scanMCPServer(row rowScanner) (*model.MCPServer, error) {
 		&s.ID, &s.TenantID, &s.Env, &s.Name, &s.Slug, &s.Description, &s.Mode, &s.Transport, &upstreamID, &s.UpstreamURL, &s.GatewayPath,
 		&s.AuthType, &s.RateLimitRPM, &s.ReadTimeoutMs, &s.WriteTimeoutMs, &s.ConnectTimeoutMs,
 		&s.KongServiceID, &s.KongRouteID, &s.KongAuthPluginID, &s.KongRatePluginID, &s.KongTransformPluginID,
-		&s.ToolAuthMode, &s.Status, &s.CreatedAt, &s.UpdatedAt,
+		&s.KongLogPluginID, &s.ToolAuthMode, &s.Status, &s.CreatedAt, &s.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}

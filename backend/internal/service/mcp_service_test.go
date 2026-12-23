@@ -519,6 +519,30 @@ func TestCreateMCPServerRollsBackWhenKongFails(t *testing.T) {
 	}
 }
 
+func TestCreateMCPServerAttachesHTTPLogWhenIngestConfigured(t *testing.T) {
+	store := &memMCP{}
+	catalog := &memDB{}
+	fake := newFakeKong()
+	mcp := newTestMCP(t, store, catalog, fake)
+	mcp.SetUsageIngest("http://backend:8080/api/v1/internal/usage", "usage-token")
+	server := &model.MCPServer{
+		TenantID: "t1", Name: "Docs", Slug: "docs", Mode: "proxy", UpstreamURL: "http://mcp.internal:8081",
+		AuthType: "none",
+	}
+	if err := mcp.CreateServer(context.Background(), server); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if server.KongLogPluginID == "" {
+		t.Fatalf("missing http-log plugin: %+v", server)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	plugin, ok := fake.plugins[server.KongLogPluginID]
+	if !ok || plugin.Name != "http-log" {
+		t.Fatalf("http-log plugin = %+v ok=%v", plugin, ok)
+	}
+}
+
 func TestCreateMCPServerSyncsKongAndTags(t *testing.T) {
 	store := &memMCP{}
 	catalog := &memDB{}
@@ -534,6 +558,9 @@ func TestCreateMCPServerSyncsKongAndTags(t *testing.T) {
 	}
 	if server.KongServiceID == "" || server.KongRouteID == "" || server.KongAuthPluginID == "" || server.KongRatePluginID == "" {
 		t.Fatalf("kong ids missing: %+v", server)
+	}
+	if server.KongLogPluginID != "" {
+		t.Fatalf("http-log should stay off until usage ingest is configured: %+v", server)
 	}
 	if server.GatewayPath != "/mcp/t1/docs" {
 		t.Fatalf("gateway path = %s", server.GatewayPath)

@@ -94,6 +94,7 @@ func main() {
 	configService.SetAuditor(auditService)
 	clusterService.SetAuditor(auditService)
 	usageRepo := repository.NewUsageRepo(db)
+	requestLogRepo := repository.NewRequestLogRepo(db)
 	alertRepo := repository.NewAlertRepo(db)
 	alertService := service.NewAlertService(alertRepo, usageRepo)
 	alertService.SetEventStore(alertRepo)
@@ -101,11 +102,13 @@ func main() {
 	tenantService.SetAuditor(auditService)
 	authService.SetAuditor(auditService)
 	usageService := service.NewUsageService(redisClient)
+	requestLogService := service.NewRequestLogService(requestLogRepo)
 	debugService, err := service.NewDebugService(cfg.KongProxyURL, routeRepo)
 	if err != nil {
 		log.Fatal("failed to configure debug proxy: ", err)
 	}
 	mcpRepo := repository.NewMCPRepo(db)
+	ingestService := service.NewIngestService(routeRepo, mcpRepo, usageRepo, usageRepo, usageService, requestLogRepo)
 	mcpConsumerRepo := repository.NewMCPConsumerRepo(db)
 	mcpService, err := service.NewMCPService(mcpRepo, serviceRepo, routeRepo, kongClient, cfg.PlatformInternalURL, cfg.KongProxyPublicURL, cfg.MCPRuntimeSecret)
 	if err != nil {
@@ -113,6 +116,7 @@ func main() {
 	}
 	mcpService.SetAuditor(auditService)
 	mcpService.SetTenantReader(tenantRepo)
+	mcpService.SetUsageIngest(cfg.UsageIngestURL, cfg.UsageIngestToken)
 	gatewayService.SetMCP(mcpService)
 	configService.SetDeployments(deploymentRepo)
 	configService.SetRelease(releaseRepo)
@@ -143,7 +147,7 @@ func main() {
 	api := r.Group("/api/v1")
 	{
 		api.POST("/auth/login", middleware.LoginRateLimit(middleware.NewLoginRateLimiter(redisClient)), handler.Login(authService))
-		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, routeRepo, usageRepo, usageService))
+		api.POST("/internal/usage", handler.IngestUsage(cfg.UsageIngestToken, ingestService))
 
 		protected := api.Group("")
 		protected.Use(middleware.Auth(middleware.AuthOptions{
@@ -156,6 +160,7 @@ func main() {
 			protected.GET("/auth/me", handler.Me(userRepo))
 			protected.POST("/auth/logout", handler.Logout(authService))
 			protected.GET("/dashboard", handler.Dashboard(usageRepo, usageService, alertService))
+			protected.GET("/request-logs", handler.ListRequestLogs(requestLogService))
 			protected.GET("/audit-logs", handler.ListAudit(auditService))
 			protected.GET("/audit-logs/export", handler.ExportAudit(auditService))
 			protected.GET("/alert-events/summary", handler.SummaryAlerts(alertService))
@@ -313,6 +318,9 @@ func main() {
 			case <-ticker.C:
 				if err := alertService.EvaluateAll(runCtx); err != nil {
 					log.Printf("alert evaluation: %v", err)
+				}
+				if err := requestLogService.PurgeExpired(runCtx); err != nil {
+					log.Printf("request log retention: %v", err)
 				}
 			}
 		}

@@ -205,6 +205,57 @@ type UsagePoint struct {
 	AvgLatencyMs int64  `json:"avg_latency_ms"`
 }
 
+// MCPUsageBreakdown is 7-day usage for one MCP Gateway Server.
+type MCPUsageBreakdown struct {
+	MCPServerID   string `json:"mcp_server_id"`
+	MCPServerName string `json:"mcp_server_name"`
+	RequestCount  int64  `json:"request_count"`
+	ErrorCount    int64  `json:"error_count"`
+	AvgLatencyMs  int64  `json:"avg_latency_ms"`
+}
+
+// RequestLogRetentionDays is how long API/MCP request logs are kept.
+const RequestLogRetentionDays = 7
+
+// RequestLog is one ingested Kong request with secrets stripped from headers.
+type RequestLog struct {
+	ID             string            `json:"id"`
+	TenantID       string            `json:"tenant_id"`
+	Kind           string            `json:"kind"`
+	RouteID        string            `json:"route_id,omitempty"`
+	RouteName      string            `json:"route_name,omitempty"`
+	MCPServerID    string            `json:"mcp_server_id,omitempty"`
+	MCPServerName  string            `json:"mcp_server_name,omitempty"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	Status         int               `json:"status"`
+	LatencyMs      int64             `json:"latency_ms"`
+	ClientIP       string            `json:"client_ip,omitempty"`
+	RequestHeaders map[string]string `json:"request_headers"`
+	CreatedAt      time.Time         `json:"created_at"`
+}
+
+// RequestLogFilter searches recent request logs.
+type RequestLogFilter struct {
+	TenantID   string
+	AllTenants bool
+	Route      string
+	Status     *int
+	Kind       string
+	Limit      int
+	Offset     int
+}
+
+// RequestLogPage is a paginated request-log query result.
+type RequestLogPage struct {
+	Items         []RequestLog `json:"items"`
+	Total         int          `json:"total"`
+	Limit         int          `json:"limit"`
+	Offset        int          `json:"offset"`
+	RetentionDays int          `json:"retention_days"`
+	Retention     string       `json:"retention"`
+}
+
 type DashboardCounts struct {
 	TenantCount     int          `json:"tenant_count"`
 	ServiceCount    int          `json:"service_count"`
@@ -525,6 +576,7 @@ type MCPServer struct {
 	KongAuthPluginID      string       `json:"kong_auth_plugin_id"`
 	KongRatePluginID      string       `json:"kong_rate_plugin_id"`
 	KongTransformPluginID string       `json:"kong_transform_plugin_id"`
+	KongLogPluginID       string       `json:"kong_log_plugin_id"`
 	ToolAuthMode          string       `json:"tool_auth_mode"`
 	Status                string       `json:"status"`
 	CreatedAt             time.Time    `json:"created_at"`
