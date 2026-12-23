@@ -53,6 +53,12 @@ export const requestLogs = {
   list: (params) => client.get('/request-logs', { params }).then((r) => r.data),
 }
 
+export const policies = {
+  service: (id) => client.get(`/services/${id}/effective-policies`).then((r) => r.data),
+  api: (id) => client.get(`/apis/${id}/effective-policies`).then((r) => r.data),
+  mcp: (id) => client.get(`/mcp/servers/${id}/effective-policies`).then((r) => r.data),
+}
+
 export const clusters = {
   list: () => client.get('/clusters').then((r) => r.data),
   get: (id) => client.get(`/clusters/${id}`).then((r) => r.data),
@@ -91,12 +97,14 @@ export const apis = {
   removeMapping: (id, mappingId) => client.delete(`/apis/${id}/mappings/${mappingId}`).then((r) => r.data),
   publishHistory: (id) => client.get(`/apis/${id}/publish-history`).then((r) => r.data),
   traffic: (id) => client.get(`/apis/${id}/traffic`).then((r) => r.data),
+  effectivePolicies: (id) => client.get(`/apis/${id}/effective-policies`).then((r) => r.data),
 }
 
 export const services = {
   list: (environment) => client.get('/services', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/services/${id}`).then((r) => r.data),
   impact: (id) => client.get(`/services/${id}/impact`).then((r) => r.data),
+  effectivePolicies: (id) => client.get(`/services/${id}/effective-policies`).then((r) => r.data),
   create: (data) => client.post('/services', data).then((r) => r.data),
   update: (id, data) => client.put(`/services/${id}`, data).then((r) => r.data),
   remove: (id) => client.delete(`/services/${id}`).then((r) => r.data),
@@ -228,6 +236,7 @@ export const mcp = {
   test: (id, data) => client.post(`/mcp/servers/${id}/test`, data, { timeout: 60000 }).then((r) => r.data),
   clientConfig: (id, consumerId) => client.get(`/mcp/servers/${id}/client-config`, { params: consumerId ? { consumer_id: consumerId } : {} }).then((r) => r.data),
   toolAuth: (id) => client.get(`/mcp/servers/${id}/tool-auth`).then((r) => r.data),
+  effectivePolicies: (id) => client.get(`/mcp/servers/${id}/effective-policies`).then((r) => r.data),
   updateToolAuth: (id, data) => client.put(`/mcp/servers/${id}/tool-auth`, data).then((r) => r.data),
 }
 

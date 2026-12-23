@@ -11,6 +11,7 @@ import DebugPanel from '../components/DebugPanel'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
+import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
@@ -32,6 +33,7 @@ export default function ServiceDetailPage() {
   const [service, setService] = useState(null)
   const [routeList, setRouteList] = useState([])
   const [pluginList, setPluginList] = useState([])
+  const [policyView, setPolicyView] = useState(null)
   const [quota, setQuota] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -60,8 +62,9 @@ export default function ServiceDetailPage() {
       routes.list(environment || undefined),
       plugins.list(environment || undefined),
       quotas.get().catch(() => null),
+      services.effectivePolicies(id).catch(() => null),
     ])
-      .then(([row, routeRows, pluginRows, quotaRow]) => {
+      .then(([row, routeRows, pluginRows, quotaRow, policies]) => {
         if (isCancelled()) return
         const scopedRoutes = (routeRows || []).filter((item) => item.service_id === id)
         const routeIDs = new Set(scopedRoutes.map((item) => item.id))
@@ -69,12 +72,14 @@ export default function ServiceDetailPage() {
         setRouteList(scopedRoutes)
         setPluginList((pluginRows || []).filter((item) => pluginBelongsToService(item, id, routeIDs)))
         setQuota(quotaRow)
+        setPolicyView(policies)
       })
       .catch((err) => {
         if (isCancelled()) return
         setService(null)
         setRouteList([])
         setPluginList([])
+        setPolicyView(null)
         setError(errorMessage(err, '加载服务详情失败'))
       })
       .finally(() => {
@@ -371,6 +376,11 @@ export default function ServiceDetailPage() {
                     </div>
                   </>
                 ),
+              },
+              {
+                key: 'policies',
+                label: '生效策略',
+                children: <EffectivePoliciesPanel view={policyView} loading={loading} emptyDescription="还没有可展示的插件" />,
               },
               {
                 key: 'quota',

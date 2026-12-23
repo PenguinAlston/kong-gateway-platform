@@ -23,6 +23,9 @@ func TestMCPRuntimeInitializeListAndCall(t *testing.T) {
 		if r.Header.Get("apikey") != "k-test" {
 			t.Errorf("apikey = %s", r.Header.Get("apikey"))
 		}
+		if r.Header.Get("X-Request-ID") != "mcp-trace-9" {
+			t.Errorf("request id = %s", r.Header.Get("X-Request-ID"))
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, `{"id":"ord-1"}`)
 	}))
@@ -97,7 +100,7 @@ func TestMCPRuntimeInitializeListAndCall(t *testing.T) {
 	}
 
 	call := `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_order","arguments":{"order_id":"ord-1","verbose":"1"}}}`
-	status, payload = runtime.Handle(context.Background(), server.ID, []byte(call), MCPCallCredentials{APIKey: "k-test"})
+	status, payload = runtime.Handle(WithRequestID(context.Background(), "mcp-trace-9"), server.ID, []byte(call), MCPCallCredentials{APIKey: "k-test"})
 	if status != http.StatusOK {
 		t.Fatalf("call status = %d", status)
 	}

@@ -354,3 +354,19 @@ func GetAPITraffic(s *service.APICatalogService) gin.HandlerFunc {
 		c.JSON(http.StatusOK, item)
 	}
 }
+
+func GetAPIEffectivePolicies(s *service.APICatalogService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		item, err := s.EffectivePolicies(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}

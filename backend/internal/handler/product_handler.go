@@ -196,6 +196,7 @@ func ListRequestLogs(logs *service.RequestLogService) gin.HandlerFunc {
 			AllTenants: platformAdminGlobal(c),
 			Route:      c.Query("route"),
 			Kind:       c.Query("kind"),
+			RequestID:  c.Query("request_id"),
 			Limit:      limit,
 			Offset:     offset,
 		}

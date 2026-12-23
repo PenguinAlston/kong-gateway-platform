@@ -66,6 +66,22 @@ func GetMCPServer(s *service.MCPService) gin.HandlerFunc {
 	}
 }
 
+func GetMCPEffectivePolicies(s *service.MCPService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		view, err := s.EffectivePolicies(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, view)
+	}
+}
+
 func ListMCPUpstreams(s *service.MCPService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)
@@ -310,7 +326,11 @@ func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc 
 			writeBindError(c, err)
 			return
 		}
-		status, payload := runtime.Handle(c.Request.Context(), c.Param("server_id"), raw, service.MCPCallCredentials{
+		ctx := service.WithRequestID(c.Request.Context(), c.GetString("request_id"))
+		if ctxID := service.RequestIDFrom(ctx); ctxID != "" {
+			c.Header("X-Request-ID", ctxID)
+		}
+		status, payload := runtime.Handle(ctx, c.Param("server_id"), raw, service.MCPCallCredentials{
 			APIKey:           c.GetHeader("apikey"),
 			Authorization:    c.GetHeader("Authorization"),
 			ConsumerID:       c.GetHeader("X-Consumer-ID"),

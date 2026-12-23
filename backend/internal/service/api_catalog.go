@@ -61,6 +61,7 @@ type APICatalogService struct {
 	configs     ConfigStore
 	deployments DeploymentStore
 	usage       UsageBreakdownReader
+	plugins     PluginStore
 	auditor     Auditor
 	syncer      CatalogACLSync
 }

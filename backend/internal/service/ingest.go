@@ -98,7 +98,9 @@ func (s *IngestService) Ingest(ctx context.Context, event KongLogEvent) error {
 	}
 	failed := event.Response.Status >= 500
 	latency := int64(event.Latencies.Request)
-	headers := RedactHeaders(decodeHeaderMap(event.Request.Headers))
+	rawHeaders := decodeHeaderMap(event.Request.Headers)
+	requestID := RequestIDFromHeaders(rawHeaders)
+	headers := RedactHeaders(rawHeaders)
 	path := event.Request.URI
 	if path == "" {
 		path = event.Request.URL
@@ -125,6 +127,7 @@ func (s *IngestService) Ingest(ctx context.Context, event KongLogEvent) error {
 				Status:         event.Response.Status,
 				LatencyMs:      latency,
 				ClientIP:       event.ClientIP,
+				RequestID:      requestID,
 				RequestHeaders: headers,
 				CreatedAt:      eventTime(event.StartedAt),
 			})
@@ -167,6 +170,7 @@ func (s *IngestService) Ingest(ctx context.Context, event KongLogEvent) error {
 		Status:         event.Response.Status,
 		LatencyMs:      latency,
 		ClientIP:       event.ClientIP,
+		RequestID:      requestID,
 		RequestHeaders: headers,
 		CreatedAt:      eventTime(event.StartedAt),
 	})
@@ -206,6 +210,13 @@ func (s *RequestLogService) Page(ctx context.Context, filter model.RequestLogFil
 	}
 	if filter.Kind != "" && filter.Kind != "api" && filter.Kind != "mcp" {
 		return model.RequestLogPage{}, fmt.Errorf("%w: kind must be api or mcp", ErrInvalid)
+	}
+	if filter.RequestID != "" {
+		id := SanitizeRequestID(filter.RequestID)
+		if id == "" {
+			return model.RequestLogPage{}, fmt.Errorf("%w: request_id is invalid", ErrInvalid)
+		}
+		filter.RequestID = id
 	}
 	items, total, err := s.store.Page(ctx, filter)
 	if err != nil {

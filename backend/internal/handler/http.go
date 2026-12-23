@@ -67,7 +67,7 @@ func scopedTenant(c *gin.Context, bodyTenant string) (string, error) {
 
 func requestContext(c *gin.Context) context.Context {
 	tenantID, _, _ := caller(c)
-	return service.WithActor(c.Request.Context(), service.Actor{
+	ctx := service.WithActor(c.Request.Context(), service.Actor{
 		UserID:    stringFrom(c, "user_id"),
 		Username:  stringFrom(c, "username"),
 		Role:      stringFrom(c, "role"),
@@ -75,6 +75,7 @@ func requestContext(c *gin.Context) context.Context {
 		IP:        c.ClientIP(),
 		UserAgent: c.Request.UserAgent(),
 	})
+	return service.WithRequestID(ctx, c.GetString("request_id"))
 }
 
 func writeJSONError(c *gin.Context, status int, code, message string) {

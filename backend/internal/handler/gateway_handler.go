@@ -42,6 +42,22 @@ func ServiceImpact(s *service.GatewayService) gin.HandlerFunc {
 	}
 }
 
+func GetServiceEffectivePolicies(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		view, err := s.EffectiveServicePolicies(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, view)
+	}
+}
+
 func ListServices(s *service.GatewayService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantID, _, err := caller(c)

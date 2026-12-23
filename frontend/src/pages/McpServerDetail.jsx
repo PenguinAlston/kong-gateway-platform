@@ -15,6 +15,7 @@ import McpDebugPanel from '../components/McpDebugPanel'
 import McpServerFormFields from '../components/McpServerFormFields'
 import McpToolsPanel from '../components/McpToolsPanel'
 import DebugResultCard from '../components/DebugResultCard'
+import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import { useDebugScope } from '../components/DebugScopeBar'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { confirmDiscard } from '../utils/unsaved'
@@ -64,6 +65,7 @@ export default function McpServerDetailPage() {
   const [routeList, setRouteList] = useState([])
   const [consumers, setConsumers] = useState([])
   const [toolAuth, setToolAuth] = useState(null)
+  const [policyView, setPolicyView] = useState(null)
   const [clientConsumerId, setClientConsumerId] = useState('')
   const [clientSnippet, setClientSnippet] = useState('')
   const [loading, setLoading] = useState(true)
@@ -89,8 +91,9 @@ export default function McpServerDetailPage() {
       routes.list(environment || undefined),
       mcpConsumers.list(),
       mcp.toolAuth(id),
+      mcp.effectivePolicies(id).catch(() => null),
     ])
-      .then(([row, capabilityDoc, serviceRows, routeRows, consumerRows, authDoc]) => {
+      .then(([row, capabilityDoc, serviceRows, routeRows, consumerRows, authDoc, policies]) => {
         if (isCancelled()) return
         setServer(row)
         setCapabilities(capabilityDoc || null)
@@ -98,6 +101,7 @@ export default function McpServerDetailPage() {
         setRouteList(routeRows || [])
         setConsumers(consumerRows || [])
         setToolAuth(authDoc || null)
+        setPolicyView(policies)
         policyForm.setFieldsValue({
           auth_type: row.auth_type,
           rate_limit_rpm: row.rate_limit_rpm || 0,
@@ -107,6 +111,7 @@ export default function McpServerDetailPage() {
       .catch((err) => {
         if (isCancelled()) return
         setServer(null)
+        setPolicyView(null)
         setError(errorMessage(err, '加载 MCP Server 失败'))
       })
       .finally(() => {
@@ -125,6 +130,7 @@ export default function McpServerDetailPage() {
     const keys = ['overview', 'upstream']
     if (showTools) keys.push('tools')
     keys.push('policy')
+    keys.push('effective')
     if (showTools) keys.push('debug')
     keys.push('client')
     return keys
@@ -308,6 +314,7 @@ export default function McpServerDetailPage() {
                     { label: '上游', value: <EllipsisText value={connectionResult.url || '-'} maxWidth={360} /> },
                     { label: '状态码', value: connectionResult.status_code || '-' },
                     { label: '耗时', value: `${connectionResult.latency_ms ?? '-'} ms` },
+                    { label: 'Request ID', value: connectionResult.request_id || '-' },
                     { label: '错误', value: connectionResult.error || '-' },
                   ]}
                   sections={connectionResult.body_preview ? [{
@@ -342,7 +349,7 @@ export default function McpServerDetailPage() {
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            message={`日常策略在此编辑：认证和每分钟限流保存在该 MCP Gateway Server 上。${saveHint(environment, liveSync)}插件中心不管理这些字段，本阶段也没有 Effective Policies 汇总。`}
+            message={`日常策略在此编辑：认证和每分钟限流保存在该 MCP Gateway Server 上。${saveHint(environment, liveSync)}插件中心不管理这些字段。生效集合见「生效策略」页签。`}
           />
           <Descriptions size="small" column={2} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="认证"><Tag>{server.auth_type}</Tag></Descriptions.Item>
@@ -370,6 +377,11 @@ export default function McpServerDetailPage() {
           )}
         </Card>
       ) : null,
+    },
+    {
+      key: 'effective',
+      label: '生效策略',
+      children: <EffectivePoliciesPanel view={policyView} loading={loading} emptyDescription="还没有可展示的 MCP 插件" />,
     },
     showTools ? {
       key: 'debug',

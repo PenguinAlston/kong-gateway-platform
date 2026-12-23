@@ -94,6 +94,7 @@ export default function DebugPanel({ defaultPath = '/', resourceTenant, resource
           items={[
             { label: '状态', value: <Tag color={result.status_code < 400 ? 'green' : 'red'}>{result.status_code}</Tag> },
             { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
+            { label: 'Request ID', value: result.request_id ? <EllipsisText value={result.request_id} maxWidth={220} code /> : '-' },
             { label: '匹配路由', value: result.matched_route ? `${result.matched_route.name} ${(result.matched_route.paths || []).join(', ')}` : '未匹配' },
             { label: 'URL', value: <EllipsisText value={result.url} maxWidth={280} code /> },
           ]}

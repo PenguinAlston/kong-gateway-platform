@@ -71,6 +71,9 @@ func (m *memLogs) Page(ctx context.Context, filter model.RequestLogFilter) ([]mo
 		if filter.Status != nil && item.Status != *filter.Status {
 			continue
 		}
+		if filter.RequestID != "" && item.RequestID != filter.RequestID {
+			continue
+		}
 		out = append(out, item)
 	}
 	return out, len(out), nil
@@ -103,7 +106,7 @@ func TestIngestAttributesMCPSeparatelyFromREST(t *testing.T) {
 	mcpEvent.Response.Status = 200
 	mcpEvent.Request.Method = "POST"
 	mcpEvent.Request.URI = "/mcp/t1/docs"
-	mcpEvent.Request.Headers = json.RawMessage(`{"apikey":"live-secret","content-type":"application/json"}`)
+	mcpEvent.Request.Headers = json.RawMessage(`{"apikey":"live-secret","content-type":"application/json","X-Request-ID":"mcp-trace-1"}`)
 	if err := svc.Ingest(context.Background(), mcpEvent); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +124,9 @@ func TestIngestAttributesMCPSeparatelyFromREST(t *testing.T) {
 	}
 	if logs.items[1].RequestHeaders["content-type"] != "application/json" {
 		t.Fatalf("kept header missing: %+v", logs.items[1].RequestHeaders)
+	}
+	if logs.items[1].RequestID != "mcp-trace-1" {
+		t.Fatalf("mcp request id = %q", logs.items[1].RequestID)
 	}
 }
 
@@ -184,5 +190,23 @@ func TestRequestLogPageStatesRetention(t *testing.T) {
 	}
 	if page.Total != 1 || page.Items[0].TenantID != "t1" {
 		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestRequestLogPageFiltersRequestID(t *testing.T) {
+	logs := &memLogs{items: []model.RequestLog{
+		{TenantID: "t1", Kind: "api", Status: 200, RequestID: "trace-a"},
+		{TenantID: "t1", Kind: "mcp", Status: 200, RequestID: "trace-b"},
+	}}
+	svc := NewRequestLogService(logs)
+	page, err := svc.Page(context.Background(), model.RequestLogFilter{TenantID: "t1", RequestID: "trace-b", Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || page.Items[0].RequestID != "trace-b" {
+		t.Fatalf("page = %+v", page)
+	}
+	if _, err := svc.Page(context.Background(), model.RequestLogFilter{TenantID: "t1", RequestID: "bad id"}); err == nil {
+		t.Fatal("expected invalid request_id to fail")
 	}
 }
