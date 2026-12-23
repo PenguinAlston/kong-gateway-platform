@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-08 and PR3-12 through PR3-15, PR3-17, and PR3-18 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-10, PR3-12 through PR3-15, PR3-17, and PR3-18 are implemented on the stacked product-review branches. PR3-11 stays open because rest_adapter GET SSE still returns 405. Optional PR2-14 and PR3-16 remain open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -505,17 +505,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: grants table + runtime checks
   Done: `mcp_tool_grants` limits a consumer to a tool subset. `GET /mcp/servers/:id/tool-auth` returns `mode` and `default`. Default is **allow**. `deny` is explicit. rest_adapter `tools/list` and `tools/call` enforce grants. Denied calls write `mcp.tool.denied` audit records. Tenant isolation is unchanged.
 
-- [ ] **PR3-09** P2 — MCP Resources and Prompts  
+- [x] **PR3-09** P2 — MCP Resources and Prompts  
   Outcome: rest_adapter can expose resources/prompts only after runtime methods exist.  
   Acceptance: capability matrix flips to supported; UI hidden until then; initialize advertises the new capabilities.  
   Depends on: PR1-02  
   PR slice: runtime methods + UI
+  Done: rest_adapter implements `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, and `prompts/get`. The capability matrix marks resources and prompts supported. Console tabs stay hidden unless the matrix says supported. `initialize` advertises tools, resources, and prompts. GET SSE remains 405.
 
-- [ ] **PR3-10** P2 — Multi-upstream MCP aggregation  
+- [x] **PR3-10** P2 — Multi-upstream MCP aggregation  
   Outcome: one Gateway Server can publish tools from more than one Upstream with namespacing.  
   Acceptance: tool name conflicts rejected or prefixed; auth boundary documented; runtime routes calls to the source upstream.  
   Depends on: PR1-09, PR3-08  
   PR slice: aggregation model + runtime
+  Done: `mcp_server_upstreams` binds extra Upstreams with a namespace. After a second source is attached, rest_adapter tool names are prefixed and collisions are rejected. Aggregated proxy servers run on the platform runtime, which prefixes `tools/list` and routes `tools/call` to the source Upstream. Client credentials are not forwarded. Auth boundary is documented in `docs/12-mcp-gateway.md`.
 
 - [ ] **PR3-11** P2 — Optional SSE / full Streamable HTTP  
   Outcome: if product still wants SSE, implement GET stream and DELETE session on the runtime and Kong route, then enable the UI option.  

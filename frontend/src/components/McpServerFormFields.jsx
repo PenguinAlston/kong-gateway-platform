@@ -46,7 +46,7 @@ export default function McpServerFormFields({ capabilities, editing }) {
           showIcon
           style={{ marginBottom: 16 }}
           message="REST 转 MCP 仅支持 Streamable HTTP 的 POST JSON-RPC"
-          description="内置运行时的 GET 返回 405，SSE 未启用。Resources 与 Prompts 当前未实现。"
+          description="内置运行时的 GET 返回 405，SSE 未启用。Resources 与 Prompts 由能力矩阵决定是否展示。"
         />
       )}
       {mode !== 'rest_adapter' && (

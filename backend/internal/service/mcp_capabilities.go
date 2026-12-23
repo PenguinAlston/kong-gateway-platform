@@ -71,13 +71,17 @@ func MCPCapabilities() MCPCapabilityMatrix {
 					"Clients send JSON-RPC with POST /mcp/runtime/:server_id through Kong.",
 				),
 				Initialize: supportedCapability(
-					"initialize is implemented and advertises tools only.",
+					"initialize is implemented and advertises tools, resources, and prompts.",
 				),
 				Tools: supportedCapability(
 					"tools/list and tools/call are implemented by the rest_adapter runtime.",
 				),
-				Resources: unsupportedCapability("resources/* returns method not found."),
-				Prompts:   unsupportedCapability("prompts/* returns method not found."),
+				Resources: supportedCapability(
+					"resources/list, resources/read, and resources/templates/list are implemented by the rest_adapter runtime.",
+				),
+				Prompts: supportedCapability(
+					"prompts/list and prompts/get are implemented by the rest_adapter runtime.",
+				),
 			},
 			mcpModeProxy: {
 				Mode:              mcpModeProxy,

@@ -50,6 +50,14 @@ export function runtimeSupportsTools(matrix, mode) {
   return Boolean(modeCapabilities(matrix, mode)?.tools?.supported)
 }
 
+export function runtimeSupportsResources(matrix, mode) {
+  return Boolean(modeCapabilities(matrix, mode)?.resources?.supported)
+}
+
+export function runtimeSupportsPrompts(matrix, mode) {
+  return Boolean(modeCapabilities(matrix, mode)?.prompts?.supported)
+}
+
 export function clientConfig(server, consumer) {
   const headers = server.auth_type === 'jwt'
     ? { Authorization: 'Bearer <JWT>' }

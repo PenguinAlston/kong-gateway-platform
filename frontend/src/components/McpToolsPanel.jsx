@@ -13,6 +13,7 @@ import { parseList } from '../utils/format'
 import { METHOD_OPTIONS, parseJSONField } from '../utils/mcp'
 
 export default function McpToolsPanel({ server, canWrite, services: svcList, routes: routeList }) {
+  const aggregated = Boolean(server?.aggregated || (server?.upstreams || []).length > 1)
   const [tools, setTools] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -64,7 +65,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
     }
     setSaving(true)
     try {
-      const body = { ...values, input_schema: inputSchema, param_mapping: paramMapping, enabled: values.enabled !== false }
+      const body = { ...values, source_name: values.name, input_schema: inputSchema, param_mapping: paramMapping, enabled: values.enabled !== false }
       if (editing) await mcp.updateTool(server.id, editing.id, body)
       else await mcp.createTool(server.id, body)
       message.success(editing ? 'Tool 已更新' : 'Tool 已创建')
@@ -125,6 +126,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
         locale={{ emptyText: <EmptyState description="还没有 Tool，可从现有路由预填创建" /> }}
         columns={[
           { title: '名称', dataIndex: 'name' },
+          aggregated ? { title: '来源', dataIndex: 'upstream_id', render: (value) => (server.upstreams || []).find((item) => item.upstream_id === value)?.namespace || value || '-' } : null,
           { title: '方法', dataIndex: 'http_method', width: 90, render: (value) => <Tag>{value}</Tag> },
           { title: '路径', dataIndex: 'path_template', render: (value) => <EllipsisText value={value} maxWidth={220} /> },
           {
@@ -155,6 +157,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
                   setEditing(row)
                   form.setFieldsValue({
                     ...row,
+                    name: row.source_name || row.name,
                     input_schema: JSON.stringify(row.input_schema || { type: 'object', properties: {} }, null, 2),
                     param_mapping: JSON.stringify(row.param_mapping || {}, null, 2),
                   })
@@ -167,7 +170,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
               </TableRowActions>
             ) : null,
           },
-        ]}
+        ].filter(Boolean)}
       />
       <Modal
         title={editing ? '编辑 Tool' : '新建 Tool'}
@@ -191,7 +194,22 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
           <Form.Item name="service_id" label="绑定服务">
             <Select allowClear options={svcList.map((item) => ({ value: item.id, label: item.name }))} />
           </Form.Item>
-          <Form.Item name="name" label="Tool 名称" rules={[{ required: true, pattern: /^[a-zA-Z0-9_.-]{1,64}$/, message: '名称需匹配 MCP 标识规则' }]}>
+          {aggregated ? (
+            <Form.Item name="upstream_id" label="来源 Upstream" rules={[{ required: true, message: '请选择来源 Upstream' }]}>
+              <Select
+                options={(server.upstreams || []).map((item) => ({
+                  value: item.upstream_id,
+                  label: `${item.namespace} (${item.upstream?.name || item.upstream_id})`,
+                }))}
+              />
+            </Form.Item>
+          ) : null}
+          <Form.Item
+            name="name"
+            label="Tool 名称"
+            extra={aggregated ? '保存后会加上所选 Upstream 的 namespace 前缀。' : undefined}
+            rules={[{ required: true, pattern: /^[a-zA-Z0-9_.-]{1,64}$/, message: '名称需匹配 MCP 标识规则' }]}
+          >
             <Input autoComplete="off" />
           </Form.Item>
           <Form.Item name="description" label="描述"><Input.TextArea rows={2} /></Form.Item>

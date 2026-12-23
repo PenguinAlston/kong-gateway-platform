@@ -222,7 +222,12 @@ func (r *MCPRepo) listUpstreams(ctx context.Context, tenantID, env string, allTe
 
 func (r *MCPRepo) CountServersByUpstream(ctx context.Context, upstreamID string) (int, error) {
 	var n int
-	err := r.db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM mcp_servers WHERE upstream_id = $1`, upstreamID).Scan(&n)
+	err := r.db.Pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM (
+			SELECT id FROM mcp_servers WHERE upstream_id = $1
+			UNION
+			SELECT server_id FROM mcp_server_upstreams WHERE upstream_id = $1
+		) refs`, upstreamID).Scan(&n)
 	return n, err
 }
 
@@ -235,10 +240,10 @@ func (r *MCPRepo) CreateTool(ctx context.Context, t *model.MCPTool) error {
 	}
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO mcp_tools (
-			id, tenant_id, server_id, service_id, route_id, name, description, http_method, path_template,
+			id, tenant_id, server_id, upstream_id, service_id, route_id, name, source_name, description, http_method, path_template,
 			input_schema, param_mapping, timeout_ms, enabled, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		t.ID, t.TenantID, t.ServerID, nullable(t.ServiceID), nullable(t.RouteID), t.Name, t.Description,
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		t.ID, t.TenantID, t.ServerID, nullable(t.UpstreamID), nullable(t.ServiceID), nullable(t.RouteID), t.Name, toolSourceName(t), t.Description,
 		t.HTTPMethod, t.PathTemplate, jsonOrEmpty(t.InputSchema, `{"type":"object","properties":{}}`),
 		jsonOrEmpty(t.ParamMapping, `{}`), t.TimeoutMs, t.Enabled, t.CreatedAt)
 	return err
@@ -247,10 +252,10 @@ func (r *MCPRepo) CreateTool(ctx context.Context, t *model.MCPTool) error {
 func (r *MCPRepo) UpdateTool(ctx context.Context, t *model.MCPTool) error {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE mcp_tools SET
-			service_id=$2, route_id=$3, name=$4, description=$5, http_method=$6, path_template=$7,
-			input_schema=$8, param_mapping=$9, timeout_ms=$10, enabled=$11
+			upstream_id=$2, service_id=$3, route_id=$4, name=$5, source_name=$6, description=$7, http_method=$8, path_template=$9,
+			input_schema=$10, param_mapping=$11, timeout_ms=$12, enabled=$13
 		WHERE id=$1`,
-		t.ID, nullable(t.ServiceID), nullable(t.RouteID), t.Name, t.Description, t.HTTPMethod, t.PathTemplate,
+		t.ID, nullable(t.UpstreamID), nullable(t.ServiceID), nullable(t.RouteID), t.Name, toolSourceName(t), t.Description, t.HTTPMethod, t.PathTemplate,
 		jsonOrEmpty(t.InputSchema, `{"type":"object","properties":{}}`), jsonOrEmpty(t.ParamMapping, `{}`),
 		t.TimeoutMs, t.Enabled)
 	if err != nil {
@@ -304,7 +309,7 @@ func (r *MCPRepo) ListToolsByTenantEnv(ctx context.Context, tenantID, env string
 		return nil, err
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT t.id, t.tenant_id, t.server_id, t.service_id, t.route_id, t.name, t.description, t.http_method, t.path_template,
+		SELECT t.id, t.tenant_id, t.server_id, t.upstream_id, t.service_id, t.route_id, t.name, t.source_name, t.description, t.http_method, t.path_template,
 			t.input_schema, t.param_mapping, t.timeout_ms, t.enabled, t.created_at, t.updated_at
 		FROM mcp_tools t
 		JOIN mcp_servers s ON s.id = t.server_id
@@ -317,7 +322,7 @@ func (r *MCPRepo) ListToolsByTenantEnv(ctx context.Context, tenantID, env string
 	return scanMCPTools(rows)
 }
 
-func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool) (err error) {
+func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, upstreams []model.MCPUpstream, servers []model.MCPServer, tools []model.MCPTool, resources []model.MCPResource, prompts []model.MCPPrompt, bindings []model.MCPServerUpstream) (err error) {
 	tx, err := r.db.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -338,6 +343,21 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 	}
 	if _, err = tx.Exec(ctx, `
 		DELETE FROM mcp_tools
+		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `
+		DELETE FROM mcp_resources
+		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `
+		DELETE FROM mcp_prompts
+		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `
+		DELETE FROM mcp_server_upstreams
 		WHERE tenant_id = $1 AND server_id IN (SELECT id FROM mcp_servers WHERE tenant_id = $1 AND env = $2)`, tenantID, env); err != nil {
 		return err
 	}
@@ -393,12 +413,61 @@ func (r *MCPRepo) ReplaceEnvironment(ctx context.Context, tenantID, env string, 
 		}
 		if _, err = tx.Exec(ctx, `
 			INSERT INTO mcp_tools (
-				id, tenant_id, server_id, service_id, route_id, name, description, http_method, path_template,
+				id, tenant_id, server_id, upstream_id, service_id, route_id, name, source_name, description, http_method, path_template,
 				input_schema, param_mapping, timeout_ms, enabled, created_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-			t.ID, tenantID, t.ServerID, nullable(t.ServiceID), nullable(t.RouteID), t.Name, t.Description,
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			t.ID, tenantID, t.ServerID, nullable(t.UpstreamID), nullable(t.ServiceID), nullable(t.RouteID), t.Name, toolSourceName(&t), t.Description,
 			t.HTTPMethod, t.PathTemplate, jsonOrEmpty(t.InputSchema, `{"type":"object","properties":{}}`),
 			jsonOrEmpty(t.ParamMapping, `{}`), t.TimeoutMs, t.Enabled, t.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range resources {
+		item := resources[i]
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		if item.MIMEType == "" {
+			item.MIMEType = "text/plain"
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_resources (
+				id, tenant_id, server_id, name, uri, description, mime_type, content, enabled, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			item.ID, tenantID, item.ServerID, item.Name, item.URI, item.Description, item.MIMEType, item.Content, item.Enabled, item.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range prompts {
+		item := prompts[i]
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		args, marshalErr := json.Marshal(item.Arguments)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if len(item.Arguments) == 0 {
+			args = []byte("[]")
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_prompts (
+				id, tenant_id, server_id, name, description, arguments, template, enabled, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			item.ID, tenantID, item.ServerID, item.Name, item.Description, args, item.Template, item.Enabled, item.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for i := range bindings {
+		item := bindings[i]
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO mcp_server_upstreams (
+				id, tenant_id, server_id, upstream_id, namespace, is_primary, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			item.ID, tenantID, item.ServerID, item.UpstreamID, item.Namespace, item.Primary, item.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -447,7 +516,7 @@ const mcpUpstreamSelect = `
 	FROM mcp_upstreams`
 
 const mcpToolSelect = `
-	SELECT id, tenant_id, server_id, service_id, route_id, name, description, http_method, path_template,
+	SELECT id, tenant_id, server_id, upstream_id, service_id, route_id, name, source_name, description, http_method, path_template,
 		input_schema, param_mapping, timeout_ms, enabled, created_at, updated_at
 	FROM mcp_tools`
 
@@ -501,19 +570,33 @@ func scanMCPTools(rows pgx.Rows) ([]model.MCPTool, error) {
 
 func scanMCPTool(row rowScanner) (*model.MCPTool, error) {
 	var t model.MCPTool
-	var serviceID, routeID *string
+	var upstreamID, serviceID, routeID *string
 	var schema, mapping []byte
 	if err := row.Scan(
-		&t.ID, &t.TenantID, &t.ServerID, &serviceID, &routeID, &t.Name, &t.Description, &t.HTTPMethod, &t.PathTemplate,
+		&t.ID, &t.TenantID, &t.ServerID, &upstreamID, &serviceID, &routeID, &t.Name, &t.SourceName, &t.Description, &t.HTTPMethod, &t.PathTemplate,
 		&schema, &mapping, &t.TimeoutMs, &t.Enabled, &t.CreatedAt, &t.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	t.UpstreamID = deref(upstreamID)
 	t.ServiceID = deref(serviceID)
 	t.RouteID = deref(routeID)
+	if t.SourceName == "" {
+		t.SourceName = t.Name
+	}
 	t.InputSchema = json.RawMessage(schema)
 	t.ParamMapping = json.RawMessage(mapping)
 	return &t, nil
+}
+
+func toolSourceName(t *model.MCPTool) string {
+	if t == nil {
+		return ""
+	}
+	if strings.TrimSpace(t.SourceName) != "" {
+		return t.SourceName
+	}
+	return t.Name
 }
 
 func jsonOrEmpty(raw json.RawMessage, fallback string) []byte {

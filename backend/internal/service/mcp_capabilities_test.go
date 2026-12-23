@@ -20,8 +20,8 @@ func TestMCPCapabilitiesRestAdapterAndProxy(t *testing.T) {
 	if rest.SSE.Supported || rest.SSE.Status != mcpCapabilityUnsupported {
 		t.Fatalf("rest_adapter sse = %+v", rest.SSE)
 	}
-	if rest.Resources.Supported || rest.Prompts.Supported {
-		t.Fatalf("rest_adapter resources/prompts should be unsupported: %+v", rest)
+	if !rest.Resources.Supported || !rest.Prompts.Supported {
+		t.Fatalf("rest_adapter resources/prompts should be supported: %+v", rest)
 	}
 	if len(rest.AllowedTransports) != 1 || rest.AllowedTransports[0] != mcpTransportStreamableHTTP {
 		t.Fatalf("rest_adapter allowed transports = %v", rest.AllowedTransports)

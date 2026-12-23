@@ -23,9 +23,9 @@ The built-in runtime maps REST routes to MCP tools.
 | Streamable HTTP | POST JSON-RPC is supported. `GET /mcp/runtime/:server_id` returns **405** with `Allow: POST` and `GET SSE stream is not enabled on this runtime; send JSON-RPC with POST` |
 | SSE | **Unsupported**. `transport=sse` cannot be saved |
 | JSON-RPC POST | Supported. Kong injects `X-MCP-Runtime-Secret` and forwards to the runtime |
-| initialize | Supported; capabilities advertise `tools` only |
+| initialize | Supported; capabilities advertise `tools`, `resources`, and `prompts` |
 | tools | `tools/list` and `tools/call` are supported |
-| resources / prompts | **Unsupported**; the runtime returns method not found |
+| resources / prompts | `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, and `prompts/get` are supported |
 | DELETE session teardown | `DELETE /mcp/runtime/:server_id` is not registered |
 
 The Kong route still allows `GET` / `POST` / `DELETE`, but GET is rejected by the built-in runtime. Clients should send Streamable HTTP JSON-RPC with POST.
@@ -48,10 +48,10 @@ The MCP gateway list, the `/mcp/new` onboarding wizard, and the `/mcp/:id` detai
 - `rest_adapter` offers Streamable HTTP only and states POST JSON-RPC plus GET 405.
 - `proxy` may keep the SSE option, with copy that support depends on the upstream and is not probed.
 - Create is a stepped flow: mode → connection → auth/limit → save. `proxy` requires an upstream URL; `rest_adapter` skips an external URL. `dev` saves still live-sync to Kong; `prod` saves write desired state only and need Deploy before Kong is updated. The wizard then opens `/mcp/:id` on client config.
-- The list links to detail. Detail shows both the MCP Gateway Server (path, auth, limit, protocol) and the MCP Upstream (connection URL). Tools and online debug appear only when the capability matrix reports `tools.supported=true`.
+- The list links to detail. Detail shows both the MCP Gateway Server (path, auth, limit, protocol) and the MCP Upstream (connection URL). Tools and online debug appear only when the capability matrix reports `tools.supported=true`. Resources and Prompts appear only when `resources.supported=true` and `prompts.supported=true`.
 - Proxy mode offers "test upstream connection" on `/mcp/:id`. `tenant_user` receives 403 on that write-class call.
 - MCP debug stays on the detail page and shares tenant/environment context plus the common result layout with API debug. Sending is blocked when no tenant is selected or the server environment does not match the console environment.
-- Online debug still covers only platform-runtime `tools/list` and `tools/call`.
+- Online debug still covers only platform-runtime `tools/list` and `tools/call`. Resources and Prompts are managed on detail tabs now that the runtime methods exist.
 - Auth and per-minute rate limit are edited on the detail policy tab. The plugin center is for discovery and advanced management.
 
 Connection data lives on `mcp_upstreams`. The Gateway Server references it with `upstream_id`. Existing `mcp_servers.upstream_url` remains readable and writable for one release, so create/update APIs stay compatible. Kong push uses the resolved Upstream URL. New config snapshots, diffs, rollback, and environment sync cover MCP Gateway Servers, Upstreams, and Tools. Rolling back an old snapshot without an MCP section leaves live MCP resources unchanged.
@@ -73,3 +73,36 @@ The default `tool_auth_mode` is **`allow`**, and the API returns both `mode` and
 The `rest_adapter` runtime enforces grants on `tools/list` and `tools/call`. Denied `tools/call` writes an `mcp.tool.denied` audit record. Console online debug is a management action and does not filter by consumer grants. `proxy` mode forwards to the upstream and does not filter tools. Grants and `tool_auth_mode` apply immediately and are not stored in config snapshots. Rolling back MCP servers restores grants that still match.
 
 Tenant isolation and write RBAC stay unchanged. The capability endpoint is an authenticated read; create and update still require a writer role.
+
+## 6. Resources and Prompts
+
+The rest_adapter runtime marks `resources` and `prompts` as `supported` only after the JSON-RPC methods exist. The console reads that matrix and hides the tabs until then.
+
+- `GET/POST /api/v1/mcp/servers/:id/resources`, `PUT/DELETE /api/v1/mcp/servers/:id/resources/:resource_id`
+- `GET/POST /api/v1/mcp/servers/:id/prompts`, `PUT/DELETE /api/v1/mcp/servers/:id/prompts/:prompt_id`
+
+A resource stores a URI, MIME type, and text content. A prompt stores arguments and a template; `prompts/get` replaces `{{argument}}`. These objects belong to rest_adapter Gateway Servers and are included in config snapshots. Proxy mode does not implement platform Resources or Prompts.
+
+## 7. Multi-upstream aggregation
+
+A Gateway Server can attach more than one Upstream of the same mode, tenant, and environment through `mcp_server_upstreams`. Each binding has a unique `namespace`.
+
+- `GET /api/v1/mcp/servers/:id/upstreams`
+- `POST /api/v1/mcp/servers/:id/upstreams` attaches a new URL or an unbound Upstream
+- `DELETE /api/v1/mcp/servers/:id/upstreams/:binding_id` removes an extra source; the primary Upstream cannot be detached
+
+After a second Upstream is attached:
+
+- rest_adapter tool names become `{namespace}.{source_name}`. A colliding published name is rejected.
+- proxy mode switches to the platform runtime. `tools/list` merges sources with prefixes; `tools/call` routes by prefix to the source Upstream.
+- A single-upstream proxy server is still forwarded by Kong as before.
+
+Auth boundary: clients authenticate only to the Gateway Server with Kong `key-auth` / `jwt` / `none`. The aggregation runtime calls a source Upstream with the stored URL and the same SSRF controls. Client API keys and JWTs are **not** forwarded to source Upstreams. This slice does not store upstream secrets. rest_adapter tool grants still apply to the published tool name. Tools discovered from aggregated proxy Upstreams are not stored in the platform grant table.
+
+## 8. MCP usage and request logs
+
+When `USAGE_INGEST_URL` is set, MCP Gateway routes get Kong `http-log`. Ingest identifies the MCP server from the Kong route ID and writes `mcp_usage_stats`, separate from REST `usage_stats`. The workbench shows a 7-day MCP series and per-server usage with the existing tenant isolation.
+
+The same events are stored in `request_logs`. The console request-log page and `GET /api/v1/request-logs` can filter API and MCP requests by tenant, route, status, and request ID. Retention is **7 days**. Secret-bearing headers are redacted before insert.
+
+Call tracing: a validated `X-Request-ID` is propagated from Kong to the MCP runtime and onward to REST calls. Debug results show that ID. The MCP detail Effective policies tab lists route plugins, system-managed badges, and the enabled set.
