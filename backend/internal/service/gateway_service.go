@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -1224,6 +1225,95 @@ func (s *GatewayService) attachExistingAuth(ctx context.Context, svc *model.Serv
 		}
 		if err := s.EnsureSystemPlugin(ctx, svc.TenantID, svc.ID, pluginName); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+const (
+	systemACLPluginName  = "acl"
+	systemACLPluginLabel = "subscription-acl"
+)
+
+func aclPluginConfig(groups []string) (string, error) {
+	if groups == nil {
+		groups = []string{}
+	}
+	raw, err := json.Marshal(map[string]any{
+		"allow":              groups,
+		"hide_groups_header": true,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// SyncRouteACL writes the Kong OSS ACL plugin for a route. An empty group list
+// removes the system ACL plugin so key-auth stays tenant-wide on that route.
+func (s *GatewayService) SyncRouteACL(ctx context.Context, tenantID, routeID string, groups []string) error {
+	rt, err := s.routes.GetByID(ctx, routeID)
+	if err != nil {
+		return err
+	}
+	if rt.TenantID != tenantID {
+		return ErrForbidden
+	}
+	existing, err := s.plugins.ListByRoute(ctx, routeID)
+	if err != nil {
+		return err
+	}
+	var current *model.Plugin
+	for i := range existing {
+		if existing[i].PluginName == systemACLPluginName && existing[i].Source == "system" && existing[i].Status != "deleted" {
+			current = &existing[i]
+			break
+		}
+	}
+	forceLive := LiveSync(rt.Environment) || rt.KongID != ""
+	if len(groups) == 0 {
+		if current == nil {
+			return nil
+		}
+		if forceLive && current.KongID != "" {
+			if err := s.kong.DeletePlugin(ctx, current.KongID); err != nil && !kong.NotFound(err) {
+				return err
+			}
+		}
+		return s.plugins.Delete(ctx, current.ID)
+	}
+	cfg, err := aclPluginConfig(groups)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return s.createPlugin(ctx, &model.Plugin{
+			TenantID:    tenantID,
+			Name:        systemACLPluginLabel,
+			PluginName:  systemACLPluginName,
+			RouteID:     routeID,
+			Config:      cfg,
+			Enabled:     true,
+			Source:      "system",
+			Environment: rt.Environment,
+			Status:      "active",
+		}, forceLive)
+	}
+	if current.Config == cfg && current.Enabled {
+		if forceLive && current.KongID == "" && rt.KongID != "" {
+			return s.pushPlugin(ctx, current)
+		}
+		return nil
+	}
+	prev := *current
+	current.Config = cfg
+	current.Enabled = true
+	if err := s.plugins.Update(ctx, current); err != nil {
+		return err
+	}
+	if forceLive {
+		if err := s.pushPlugin(ctx, current); err != nil {
+			return rolledBack(err, s.plugins.Update(ctx, &prev))
 		}
 	}
 	return nil

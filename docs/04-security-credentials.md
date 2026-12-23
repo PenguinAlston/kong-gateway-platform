@@ -48,7 +48,8 @@
 ```
 申请 → 签发 → 使用 → 轮换/吊销 → 过期清理
 ```
-- 签发：平台生成，调用 Kong Admin API 创建 consumer + key-auth/jwt 凭证
+- 签发：选择应用后由平台生成密钥，并写入该应用的 Kong Consumer 与 key-auth/jwt 凭证。未指定应用时使用租户默认应用。默认应用沿用 `{tenant}--consumer--default`，新建应用使用 `{tenant}--app--{slug}`。
+- 订阅：应用可被授权访问某个 API 的映射路由。没有有效订阅时，key-auth / jwt 仍是租户级放行。出现有效订阅后，映射路由挂上 Kong OSS `acl` 插件，只允许已订阅应用的 Consumer。prod 中尚未 Deploy 的路由会先把 ACL 插件记为期望配置，Deploy 后再推到 Kong。
 - 吊销：标记 revoked + 调用 Kong 删除，立即生效
 - 轮换：生成新密钥，旧密钥保留宽限期（如 24h）后失效
 - 过期：定时任务清理过期凭证

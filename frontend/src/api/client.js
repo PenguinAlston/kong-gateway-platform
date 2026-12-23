@@ -122,6 +122,26 @@ export const credentials = {
   revoke: (id) => client.post(`/credentials/${id}/revoke`).then((r) => r.data),
 }
 
+export const apps = {
+  list: () => client.get('/apps').then((r) => r.data),
+  get: (id) => client.get(`/apps/${id}`).then((r) => r.data),
+  create: (data) => client.post('/apps', data).then((r) => r.data),
+  update: (id, data) => client.put(`/apps/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/apps/${id}`).then((r) => r.data),
+  subscriptions: (id) => client.get(`/apps/${id}/subscriptions`).then((r) => r.data),
+}
+
+export const subscriptions = {
+  list: (params) => client.get('/subscriptions', { params }).then((r) => r.data),
+  get: (id) => client.get(`/subscriptions/${id}`).then((r) => r.data),
+  enforcement: () => client.get('/subscriptions/enforcement').then((r) => r.data),
+  create: (data) => client.post('/subscriptions', data).then((r) => r.data),
+  update: (id, data) => client.put(`/subscriptions/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/subscriptions/${id}`).then((r) => r.data),
+  listByApi: (id) => client.get(`/apis/${id}/subscriptions`).then((r) => r.data),
+  createForApi: (id, data) => client.post(`/apis/${id}/subscriptions`, data).then((r) => r.data),
+}
+
 export const quotas = {
   get: () => client.get('/quotas').then((r) => r.data),
 }

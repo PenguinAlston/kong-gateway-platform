@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR3-01 through PR3-03 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-05 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -470,17 +470,19 @@ Goal: catalog, consumers, MCP governance, and unified operations on top of the c
   PR slice: API detail tabs
   Done: API detail has 发布历史 and 流量 tabs. They read the existing dashboard breakdown and Phase 2 revision/deployment lists, filtered to mapped routes and services. Unmapped APIs show empty states.
 
-- [ ] **PR3-04** P1 — Consumer / App  
+- [x] **PR3-04** P1 — Consumer / App  
   Outcome: credentials belong to an application identity, not only the tenant default consumer.  
   Acceptance: App CRUD; issuing a key selects an App; Kong consumer naming stays tenant-safe; existing credentials migrate to a default App.  
   Depends on: PR1-03  
   PR slice: apps table + credential issue flow
+  Done: migration `012_consumer_apps.sql` adds `consumer_apps` and attaches existing credentials to a per-tenant default App. `/apps` provides CRUD. Issuing a key selects an App. Default Apps keep `{tenant}--consumer--default`; new Apps use `{tenant}--app--{slug}`. Tenant scope and writer RBAC apply.
 
-- [ ] **PR3-05** P1 — API Subscription  
+- [x] **PR3-05** P1 — API Subscription  
   Outcome: an App is granted access to an API/route set.  
   Acceptance: subscription records; enforcement at least documents current key-auth tenant-wide behavior and adds route ACL if Kong OSS plugins allow; otherwise subscription is inventory until enforcement lands in the same slice’s stated limit.  
   Depends on: PR3-01, PR3-04  
   PR slice: subscription API + UI
+  Done: `api_subscriptions` records grant an App an API and optional route set. `GET /subscriptions/enforcement` documents that key-auth stays tenant-wide until the first active subscription. Kong OSS ACL is then applied on mapped routes. Limit: prod ACL plugins on undeployed routes wait for Deploy; consumer ACL group membership is written immediately.
 
 - [ ] **PR3-06** P2 — Developer portal (read-only first)  
   Outcome: callers see API docs, endpoint, and how to use a credential.  

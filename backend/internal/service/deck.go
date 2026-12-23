@@ -479,7 +479,7 @@ func createDeckPlugin(ctx context.Context, gateway *GatewayService, tenantID, en
 
 func isManagedPlugin(name string) bool {
 	switch name {
-	case "key-auth", "jwt", "rate-limiting", "http-log":
+	case "key-auth", "jwt", "rate-limiting", "http-log", "acl":
 		return true
 	default:
 		return false

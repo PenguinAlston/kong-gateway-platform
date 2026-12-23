@@ -11,6 +11,7 @@ import Plugins from './pages/Plugins'
 import Tenants from './pages/Tenants'
 import Clusters from './pages/Clusters'
 import Credentials from './pages/Credentials'
+import Apps from './pages/Apps'
 import Quotas from './pages/Quotas'
 import ConfigVersions from './pages/ConfigVersions'
 import AuditLogs from './pages/AuditLogs'
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="mcp/:id" element={<McpServerDetail />} />
           <Route path="guide" element={<Guide />} />
           <Route path="plugins" element={<Plugins />} />
+          <Route path="apps" element={<Apps />} />
           <Route path="credentials" element={<Credentials />} />
           <Route path="quotas" element={<Quotas />} />
           <Route path="versions" element={<ConfigVersions />} />

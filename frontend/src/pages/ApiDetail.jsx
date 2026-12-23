@@ -5,7 +5,7 @@ import {
 } from 'antd'
 import { ArrowLeftOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
-  apis, configVersions, dashboard, deployments as deploymentApi, errorMessage, routes, services,
+  apis, apps, configVersions, dashboard, deployments as deploymentApi, errorMessage, routes, services, subscriptions,
 } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
@@ -41,6 +41,12 @@ export default function ApiDetailPage() {
   const [routeList, setRouteList] = useState([])
   const [history, setHistory] = useState(null)
   const [traffic, setTraffic] = useState(null)
+  const [appList, setAppList] = useState([])
+  const [subscriptionList, setSubscriptionList] = useState([])
+  const [enforcement, setEnforcement] = useState(null)
+  const [subscriptionOpen, setSubscriptionOpen] = useState(false)
+  const [pendingSubscription, setPendingSubscription] = useState(null)
+  const [subscriptionForm] = Form.useForm()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -68,15 +74,21 @@ export default function ApiDetailPage() {
       routes.list(environment || undefined),
       apis.publishHistory(id).catch(() => null),
       apis.traffic(id).catch(() => null),
+      apps.list().catch(() => []),
+      subscriptions.listByApi(id).catch(() => []),
+      subscriptions.enforcement().catch(() => null),
       dashboard.get().catch(() => null),
       configVersions.list(environment || undefined).catch(() => []),
       deploymentApi.list(environment || undefined).catch(() => []),
     ])
-      .then(([row, serviceRows, routeRows, historyRow, trafficRow, dash, revisions, jobs]) => {
+      .then(([row, serviceRows, routeRows, historyRow, trafficRow, appRows, subscriptionRows, enforcementRow, dash, revisions, jobs]) => {
         if (isCancelled()) return
         setApi(row)
         setServiceList(serviceRows || [])
         setRouteList(routeRows || [])
+        setAppList(appRows || [])
+        setSubscriptionList(subscriptionRows || [])
+        setEnforcement(enforcementRow)
         const mapped = (row?.mappings || []).length > 0
         if (!mapped) {
           setHistory({ mapped: false, revisions: [], deployments: [] })
@@ -123,6 +135,17 @@ export default function ApiDetailPage() {
     }),
     [routeList, api, mappingService],
   )
+  const mappedRouteOptions = useMemo(() => {
+    const mappings = api?.mappings || []
+    const ids = new Set()
+    mappings.forEach((item) => {
+      if (item.route_id) ids.add(item.route_id)
+      else if (item.service_id) {
+        routeList.filter((route) => route.service_id === item.service_id).forEach((route) => ids.add(route.id))
+      }
+    })
+    return routeList.filter((item) => ids.has(item.id)).map((item) => ({ value: item.id, label: item.name }))
+  }, [api, routeList])
   const mappedServiceID = (api?.mappings || []).find((item) => item.service_id)?.service_id
   const currentDefinition = (api?.definitions || [])[0]
 
@@ -141,6 +164,39 @@ export default function ApiDetailPage() {
       message.error(errorMessage(err, '保存版本失败'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const onSaveSubscription = async (values) => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await subscriptions.createForApi(id, {
+        app_id: values.app_id,
+        route_ids: values.route_ids || [],
+      })
+      message.success('已添加订阅')
+      setSubscriptionOpen(false)
+      subscriptionForm.resetFields()
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '保存订阅失败'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const onDeleteSubscription = async () => {
+    setConfirming(true)
+    try {
+      await subscriptions.remove(pendingSubscription.id)
+      message.success('已取消订阅')
+      setPendingSubscription(null)
+      load()
+    } catch (err) {
+      message.error(errorMessage(err, '取消订阅失败'))
+    } finally {
+      setConfirming(false)
     }
   }
 
@@ -354,6 +410,45 @@ export default function ApiDetailPage() {
                 ),
               },
               {
+                key: 'subscriptions',
+                label: '订阅',
+                children: (
+                  <>
+                    <Alert
+                      type="info"
+                      showIcon
+                      style={{ marginBottom: 16 }}
+                      message="订阅授权与当前鉴权范围"
+                      description={enforcement?.summary || '没有订阅时，key-auth / jwt 仍是租户级：该租户任一凭证都可调用租户路由。出现有效订阅后，映射路由使用 Kong OSS ACL 插件，只允许已订阅应用的 Consumer。'}
+                    />
+                    {canWrite && (
+                      <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 16 }} onClick={() => { subscriptionForm.resetFields(); setSubscriptionOpen(true) }}>
+                        授权应用
+                      </Button>
+                    )}
+                    <Table
+                      rowKey="id"
+                      size="small"
+                      pagination={false}
+                      dataSource={subscriptionList}
+                      locale={{ emptyText: <EmptyState description="还没有订阅。此时该 API 仍按租户级 key-auth 放行。" /> }}
+                      columns={[
+                        { title: '应用', dataIndex: 'app_name', render: (value, row) => <EllipsisText value={value || row.app_id} maxWidth={160} /> },
+                        { title: '路由', dataIndex: 'route_ids', render: (value) => (value && value.length ? value.join(', ') : '全部映射路由') },
+                        { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+                        {
+                          title: '操作',
+                          width: 120,
+                          render: (_, row) => canWrite ? (
+                            <Button type="link" danger className="danger-action" onClick={() => setPendingSubscription(row)}>取消</Button>
+                          ) : null,
+                        },
+                      ]}
+                    />
+                  </>
+                ),
+              },
+              {
                 key: 'publish',
                 label: '发布历史',
                 children: !mapped ? (
@@ -459,6 +554,28 @@ export default function ApiDetailPage() {
         </Form>
       </Modal>
       <Modal
+        title="授权应用访问该 API"
+        open={subscriptionOpen}
+        onCancel={() => confirmDiscard(subscriptionForm, () => setSubscriptionOpen(false))}
+        onOk={() => subscriptionForm.submit()}
+        confirmLoading={saving}
+        destroyOnClose
+      >
+        <Form form={subscriptionForm} layout="vertical" validateTrigger="onBlur" onFinish={onSaveSubscription}>
+          <Form.Item name="app_id" label="应用" rules={[{ required: true, message: '请选择应用' }]}>
+            <Select
+              options={appList.filter((item) => item.status === 'active').map((item) => ({
+                value: item.id,
+                label: item.is_default ? `${item.name}（默认）` : item.name,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item name="route_ids" label="路由" extra="留空则授权全部映射路由">
+            <Select mode="multiple" allowClear options={mappedRouteOptions} />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
         title="映射服务或路由"
         open={mappingOpen}
         onCancel={() => confirmDiscard(mappingForm, () => setMappingOpen(false))}
@@ -515,6 +632,14 @@ export default function ApiDetailPage() {
         defaultServiceId={mappedServiceID}
         onClose={() => setImportOpen(false)}
         onImported={load}
+      />
+      <DangerConfirm
+        open={Boolean(pendingSubscription)}
+        title="取消订阅"
+        confirmLoading={confirming}
+        description="取消后该应用不再属于此 API 的 ACL 允许组。若这是最后一条订阅，映射路由会回到租户级 key-auth。"
+        onCancel={() => setPendingSubscription(null)}
+        onConfirm={onDeleteSubscription}
       />
       <DangerConfirm
         open={Boolean(pendingMapping)}

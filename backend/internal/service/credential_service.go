@@ -29,6 +29,13 @@ type CredentialStore interface {
 	List(ctx context.Context, tenantID string) ([]model.Credential, error)
 	ListAll(ctx context.Context) ([]model.Credential, error)
 	ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error)
+	CountActiveByApp(ctx context.Context, appID string) (int, error)
+}
+
+// AppIssuer resolves the App that should own a newly issued credential.
+type AppIssuer interface {
+	ResolveForIssue(ctx context.Context, tenantID, appID string) (*model.ConsumerApp, error)
+	EnsureKongConsumer(ctx context.Context, item *model.ConsumerApp) (*kong.Consumer, bool, error)
 }
 
 type CredentialKong interface {
@@ -48,6 +55,7 @@ type PluginEnsurer interface {
 
 type IssuedCredential struct {
 	ID         string `json:"id"`
+	AppID      string `json:"app_id,omitempty"`
 	Type       string `json:"type"`
 	Name       string `json:"name"`
 	Secret     string `json:"secret"`
@@ -60,6 +68,7 @@ type CredentialService struct {
 	repo    CredentialStore
 	kong    CredentialKong
 	plugins PluginEnsurer
+	apps    AppIssuer
 	hashKey []byte
 	auditor Auditor
 }
@@ -70,6 +79,14 @@ func NewCredentialService(repo CredentialStore, k CredentialKong, plugins Plugin
 
 func (s *CredentialService) SetAuditor(auditor Auditor) {
 	s.auditor = auditor
+}
+
+func (s *CredentialService) SetApps(apps AppIssuer) {
+	s.apps = apps
+}
+
+func (s *CredentialService) CountActiveByApp(ctx context.Context, appID string) (int, error) {
+	return s.repo.CountActiveByApp(ctx, appID)
 }
 
 func (s *CredentialService) ActiveTypes(ctx context.Context, tenantID string) (map[string]bool, error) {
@@ -88,6 +105,10 @@ func (s *CredentialService) ListAll(ctx context.Context) ([]model.Credential, er
 }
 
 func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, createdBy string, expiresAt *time.Time) (*IssuedCredential, error) {
+	return s.CreateForApp(ctx, tenantID, "", name, typ, createdBy, expiresAt)
+}
+
+func (s *CredentialService) CreateForApp(ctx context.Context, tenantID, appID, name, typ, createdBy string, expiresAt *time.Time) (*IssuedCredential, error) {
 	name = strings.TrimSpace(name)
 	if tenantID == "" || name == "" {
 		return nil, fmt.Errorf("%w: tenant_id and name are required", ErrInvalid)
@@ -102,6 +123,13 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, cre
 	if err != nil {
 		return nil, err
 	}
+	var app *model.ConsumerApp
+	if s.apps != nil {
+		app, err = s.apps.ResolveForIssue(ctx, tenantID, appID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cred := &model.Credential{
 		TenantID:   tenantID,
 		Type:       typ,
@@ -113,11 +141,21 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, cre
 		CreatedBy:  createdBy,
 		ExpiresAt:  expiresAt,
 	}
+	if app != nil {
+		cred.AppID = app.ID
+		cred.AppName = app.Name
+	}
 	if err := s.repo.Create(ctx, cred); err != nil {
 		return nil, err
 	}
-	consumerName := KongObjectName(tenantID, "consumer", "default")
-	consumer, createdConsumer, err := s.ensureConsumer(ctx, consumerName, tenantID)
+	var consumer *kong.Consumer
+	var createdConsumer bool
+	if app != nil {
+		consumer, createdConsumer, err = s.apps.EnsureKongConsumer(ctx, app)
+	} else {
+		consumerName := DefaultConsumerUsername(tenantID)
+		consumer, createdConsumer, err = s.ensureConsumer(ctx, consumerName, tenantID)
+	}
 	if err != nil {
 		return nil, s.rollbackCreate(ctx, cred, "", "", false, err)
 	}
@@ -137,10 +175,10 @@ func (s *CredentialService) Create(ctx context.Context, tenantID, name, typ, cre
 		}
 	}
 	issued := &IssuedCredential{
-		ID: cred.ID, Type: typ, Name: name, Secret: secret, Key: keyID, KeyPrefix: prefix, SecretHint: hint,
+		ID: cred.ID, AppID: cred.AppID, Type: typ, Name: name, Secret: secret, Key: keyID, KeyPrefix: prefix, SecretHint: hint,
 	}
 	if err := recordChange(ctx, s.auditor, "credential.create", "credential", cred.ID, tenantID, nil, map[string]string{
-		"id": cred.ID, "type": typ, "name": name, "key_prefix": prefix,
+		"id": cred.ID, "app_id": cred.AppID, "type": typ, "name": name, "key_prefix": prefix,
 	}); err != nil {
 		return nil, err
 	}
@@ -158,7 +196,7 @@ func (s *CredentialService) Rotate(ctx context.Context, id, callerTenant, create
 	if current.Status != "active" {
 		return nil, fmt.Errorf("%w: credential is not active", ErrInvalid)
 	}
-	issued, err := s.Create(ctx, current.TenantID, current.Name, current.Type, createdBy, current.ExpiresAt)
+	issued, err := s.CreateForApp(ctx, current.TenantID, current.AppID, current.Name, current.Type, createdBy, current.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
