@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: PR2-01 through PR2-13 are implemented on the stacked product-review branches, except optional PR2-14. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: PR3-01 through PR3-03 are implemented on the stacked product-review branches. Optional PR2-14 remains open. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -449,23 +449,26 @@ Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply
 
 Goal: catalog, consumers, MCP governance, and unified operations on top of the control plane.
 
-- [ ] **PR3-01** P1 — API Catalog and Definition mapped to Service/Route  
+- [x] **PR3-01** P1 — API Catalog and Definition mapped to Service/Route  
   Outcome: business users browse APIs without treating Kong Service as the product.  
   Acceptance: CRUD for catalog entries; a definition stores metadata + OpenAPI optional; mapping points at existing services/routes; `/services` remains advanced.  
   Depends on: PR1-03, PR1-05  
   PR slice: catalog schema + API + list/detail
+  Done: migration `011_api_catalog.sql` adds `api_catalog`, `api_definitions`, and `api_gateway_mappings`. `/apis` lists catalog entries and `/apis/:id` is the API workspace. Definitions store metadata and optional OpenAPI. Mappings point at existing services/routes. `/services` stays the advanced Kong Service page. Tenant scope and writer RBAC apply.
 
-- [ ] **PR3-02** P1 — API versions and OpenAPI on the definition  
+- [x] **PR3-02** P1 — API versions and OpenAPI on the definition  
   Outcome: an API can keep versions and an uploaded schema.  
   Acceptance: version list on API detail; OpenAPI stored and downloadable; existing route import can attach to a definition.  
   Depends on: PR3-01  
   PR slice: version/schema fields + UI
+  Done: API detail lists definition versions. OpenAPI is stored on a version and can be downloaded. Route import accepts `definition_id` and attaches the document plus imported routes to that definition.
 
-- [ ] **PR3-03** P1 — API workspace tabs for publish history and traffic  
+- [x] **PR3-03** P1 — API workspace tabs for publish history and traffic  
   Outcome: API detail shows revisions/deployments and usage for mapped routes.  
   Acceptance: tabs read existing dashboard breakdown and Phase 2 deployment list; empty states when no mapping.  
   Depends on: PR3-01, PR2-05  
   PR slice: API detail tabs
+  Done: API detail has 发布历史 and 流量 tabs. They read the existing dashboard breakdown and Phase 2 revision/deployment lists, filtered to mapped routes and services. Unmapped APIs show empty states.
 
 - [ ] **PR3-04** P1 — Consumer / App  
   Outcome: credentials belong to an application identity, not only the tenant default consumer.  

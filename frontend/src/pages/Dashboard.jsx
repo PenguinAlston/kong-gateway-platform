@@ -74,7 +74,7 @@ export default function Dashboard() {
       <Card title="开始接入" style={{ marginBottom: 24 }}>
         {isEmpty ? (
           <EmptyState
-            description="当前环境还没有 API。先创建 API（服务与路由映射）并测试，或接入一个 MCP Server。"
+            description="当前环境还没有 API。先在 API 列表创建目录并映射服务与路由，或接入一个 MCP Server。"
           />
         ) : (
           <p className="muted-text" style={{ marginTop: 0 }}>继续接入新的 API 或 MCP Server，或查看已有映射。</p>

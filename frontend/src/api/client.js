@@ -69,6 +69,26 @@ export const users = {
   create: (data) => client.post('/users', data).then((r) => r.data),
 }
 
+export const apis = {
+  list: (environment) => client.get('/apis', { params: { environment } }).then((r) => r.data),
+  get: (id) => client.get(`/apis/${id}`).then((r) => r.data),
+  create: (data) => client.post('/apis', data).then((r) => r.data),
+  update: (id, data) => client.put(`/apis/${id}`, data).then((r) => r.data),
+  remove: (id) => client.delete(`/apis/${id}`).then((r) => r.data),
+  listDefinitions: (id) => client.get(`/apis/${id}/definitions`).then((r) => r.data),
+  createDefinition: (id, data) => client.post(`/apis/${id}/definitions`, data).then((r) => r.data),
+  updateDefinition: (id, definitionId, data) => client.put(`/apis/${id}/definitions/${definitionId}`, data).then((r) => r.data),
+  removeDefinition: (id, definitionId) => client.delete(`/apis/${id}/definitions/${definitionId}`).then((r) => r.data),
+  getOpenapi: (id, definitionId) => client.get(`/apis/${id}/definitions/${definitionId}/openapi`).then((r) => r.data),
+  putOpenapi: (id, definitionId, data) => client.put(`/apis/${id}/definitions/${definitionId}/openapi`, data).then((r) => r.data),
+  removeOpenapi: (id, definitionId) => client.delete(`/apis/${id}/definitions/${definitionId}/openapi`).then((r) => r.data),
+  listMappings: (id) => client.get(`/apis/${id}/mappings`).then((r) => r.data),
+  createMapping: (id, data) => client.post(`/apis/${id}/mappings`, data).then((r) => r.data),
+  removeMapping: (id, mappingId) => client.delete(`/apis/${id}/mappings/${mappingId}`).then((r) => r.data),
+  publishHistory: (id) => client.get(`/apis/${id}/publish-history`).then((r) => r.data),
+  traffic: (id) => client.get(`/apis/${id}/traffic`).then((r) => r.data),
+}
+
 export const services = {
   list: (environment) => client.get('/services', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/services/${id}`).then((r) => r.data),

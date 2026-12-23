@@ -11,11 +11,12 @@ import (
 
 // openAPIImportRequest carries one Swagger / OpenAPI document and its target.
 type openAPIImportRequest struct {
-	TenantID    string   `json:"tenant_id"`
-	Environment string   `json:"environment"`
-	ServiceID   string   `json:"service_id"`
-	Document    string   `json:"document"`
-	Selected    []string `json:"selected"`
+	TenantID     string   `json:"tenant_id"`
+	Environment  string   `json:"environment"`
+	ServiceID    string   `json:"service_id"`
+	Document     string   `json:"document"`
+	Selected     []string `json:"selected"`
+	DefinitionID string   `json:"definition_id"`
 }
 
 // bindOpenAPIImport caps the body at the shared import size and resolves the tenant.
@@ -59,7 +60,9 @@ func PreviewOpenAPIImport(config *service.ConfigService) gin.HandlerFunc {
 }
 
 // ImportOpenAPI creates or updates the selected routes of a document.
-func ImportOpenAPI(config *service.ConfigService) gin.HandlerFunc {
+// When definition_id is set, the document is stored on that API definition and
+// the imported service/routes are mapped onto the catalog entry.
+func ImportOpenAPI(config *service.ConfigService, catalog *service.APICatalogService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		req, tenantID, ok := bindOpenAPIImport(c)
 		if !ok {
@@ -69,6 +72,16 @@ func ImportOpenAPI(config *service.ConfigService) gin.HandlerFunc {
 		if err != nil {
 			writeError(c, err)
 			return
+		}
+		if strings.TrimSpace(req.DefinitionID) != "" {
+			if catalog == nil {
+				writeJSONError(c, http.StatusBadRequest, "invalid", "definition attach is not configured")
+				return
+			}
+			if err := catalog.AttachImport(requestContext(c), tenantID, req.DefinitionID, req.ServiceID, req.Document, result.Routes); err != nil {
+				writeError(c, err)
+				return
+			}
 		}
 		c.JSON(http.StatusOK, result)
 	}

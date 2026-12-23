@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, Button, Form, Input, InputNumber, Select, Space, Steps, Switch, Typography, message } from 'antd'
-import { credentials, errorMessage, routes, services } from '../api/client'
+import { apis, credentials, errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import PageHeader from '../components/PageHeader'
 import CopyButton from '../components/CopyButton'
@@ -79,7 +79,23 @@ export default function GuidePage() {
           type: values.auth === 'jwt' ? 'jwt' : 'api_key',
         })
       }
-      setResult({ service, route, credential, path: values.route_path })
+      let catalog = null
+      try {
+        catalog = await apis.create({
+          name: values.service_name,
+          environment,
+          description: `对外路径 ${values.route_path}`,
+        })
+        await apis.createMapping(catalog.id, {
+          service_id: service.id,
+          route_id: route.id,
+          definition_id: catalog.definitions?.[0]?.id,
+        })
+      } catch (err) {
+        catalog = null
+        message.warning(errorMessage(err, 'API 已接入，但目录条目创建失败'))
+      }
+      setResult({ service, route, credential, catalog, path: values.route_path })
       setStep(5)
       message.success('API 接入完成')
     } catch (err) {
@@ -182,6 +198,7 @@ export default function GuidePage() {
                 )}
                 <div style={{ marginTop: 8 }}>
                   <Space wrap>
+                    {result.catalog?.id ? <Link to={`/apis/${result.catalog.id}`}>打开 API 详情</Link> : <Link to="/apis">打开 API 列表</Link>}
                     <Link to={`/services/${result.service.id}`}>打开服务详情并测试</Link>
                     <Link to="/debug">去在线调试 {result.path}</Link>
                   </Space>

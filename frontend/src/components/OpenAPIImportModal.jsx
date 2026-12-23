@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload, message } from 'antd'
 import { ArrowLeftOutlined, FileTextOutlined, ImportOutlined, UploadOutlined } from '@ant-design/icons'
-import { errorMessage, routes } from '../api/client'
+import { apis, errorMessage, routes } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import { confirmDiscard } from '../utils/unsaved'
 
@@ -23,16 +23,18 @@ const methodColor = {
   GET: 'green', POST: 'geekblue', PUT: 'orange', PATCH: 'purple', DELETE: 'red', HEAD: 'cyan', OPTIONS: 'default',
 }
 
-export default function OpenAPIImportModal({ open, services, onClose, onImported }) {
+export default function OpenAPIImportModal({ open, services, onClose, onImported, definitionId, defaultServiceId, catalogs }) {
   const [step, setStep] = useState('input')
   const [plan, setPlan] = useState(null)
   const [selected, setSelected] = useState([])
   const [fileName, setFileName] = useState('')
   const [previewing, setPreviewing] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [definitionOptions, setDefinitionOptions] = useState([])
   const [form] = Form.useForm()
   const { environment } = useConsole()
   const prod = environment === 'prod'
+  const selectedCatalog = Form.useWatch('catalog_id', form)
 
   const serviceOptions = services
     .filter((item) => !environment || item.environment === environment)
@@ -43,6 +45,7 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
     setPlan(null)
     setSelected([])
     setFileName('')
+    setDefinitionOptions([])
     form.resetFields()
   }
 
@@ -79,6 +82,7 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
         service_id: plan.service_id,
         document: values.document,
         selected,
+        definition_id: definitionId || values.definition_id || undefined,
       })
       message.success(`已导入：新建 ${result.creates ?? 0} 条，更新 ${result.updates ?? 0} 条`)
       reset()
@@ -135,7 +139,41 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
       ]}
     >
       {step === 'input' ? (
-        <Form form={form} layout="vertical" onFinish={onPreview} initialValues={{ service_id: undefined }}>
+        <Form form={form} layout="vertical" onFinish={onPreview} initialValues={{ service_id: defaultServiceId || undefined }}>
+          {!definitionId && (catalogs || []).length > 0 ? (
+            <>
+              <Form.Item name="catalog_id" label="挂到 API 定义" extra="可选。导入成功后会把文档存到该定义，并映射服务与路由。">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="不挂到目录，仅导入路由"
+                  options={(catalogs || []).map((item) => ({ value: item.id, label: `${item.name} (${item.environment})` }))}
+                  onChange={async (value) => {
+                    form.setFieldsValue({ definition_id: undefined })
+                    if (!value) {
+                      setDefinitionOptions([])
+                      return
+                    }
+                    try {
+                      const detail = await apis.get(value)
+                      const options = (detail.definitions || []).map((item) => ({ value: item.id, label: item.version }))
+                      setDefinitionOptions(options)
+                      if (options[0]) form.setFieldsValue({ definition_id: options[0].value })
+                    } catch (err) {
+                      setDefinitionOptions([])
+                      message.error(errorMessage(err, '加载 API 定义失败'))
+                    }
+                  }}
+                />
+              </Form.Item>
+              {selectedCatalog ? (
+                <Form.Item name="definition_id" label="定义版本" rules={[{ required: true, message: '请选择定义版本' }]}>
+                  <Select options={definitionOptions} placeholder="选择版本" />
+                </Form.Item>
+              ) : null}
+            </>
+          ) : null}
           <Form.Item name="service_id" label="所属服务" rules={[{ required: true, message: '请选择所属服务' }]}>
             <Select
               showSearch
