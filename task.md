@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-19
+> Last updated: 2026-12-23
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -226,7 +226,7 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 
 ---
 
-**Next action**: Architecture review items verified on `b4f4635` are addressed for tenant isolation, Kong ownership tags, shared login rate limiting, debug SSRF depth, audit-after-success, and delete retry states. Long-term control-plane work is recorded above. Remaining work before `v0.1.0` is a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+**Next action**: Product review findings are verified on `4669f8e` and decomposed in `Product Review Roadmap (2026-12-23)`. Implement PR1-01 (MCP protocol honesty) first. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。
@@ -239,4 +239,328 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 - [x] 前端：路由页「导入 OpenAPI」弹窗（选择服务、粘贴或上传文档、预览勾选、导入）
 - [x] 文档：`docs/02` 导入导出、`docs/07` 路由管理（含英文版）
 - [x] 验证：Go 测试（Docker）、重新构建并联调（Swagger 2 与 OpenAPI 3、重复导入全部无变化、正则路径经 Kong 生效、限流插件自动挂载、配额超限整体拒绝，测试资源已清理）；写操作走 `mutate` 组，要求可写角色
+
+---
+
+## Product Review Roadmap (2026-12-23)
+
+Planning-only change set. Verified against `main` at `4669f8e`. Design decisions, the verification table, and protocol / lifecycle facts live in `docs/11-product-review-roadmap.md` (English: `docs/11-product-review-roadmap.md.en`). Do not implement these product slices in the planning PR.
+
+Working defaults (review §12, non-blocking): target users = internal enterprise platform **and** multi-tenant SaaS; finish the **single Kong cluster** experience first while modeling clusters for later multi-cluster; evolve the existing Go + React architecture with no big-bang rewrite.
+
+Already true on `main` (do not reopen): multi-tenant RBAC, env switcher, live-sync CRUD with Kong rollback, snapshot / rollback / env-sync / decK dry-run diffs, OpenAPI route import, service detail tabs, API debug proxy, MCP proxy + rest_adapter runtime, structured plugin forms, audit export, alert history.
+
+### Verification highlights
+
+- [x] MCP UI offers SSE (`McpGateway.jsx`) and the API accepts `transport=sse`, while `MCPRuntimeGET` returns 405 and `pushServer` ignores `Transport`
+- [x] Service / route / plugin / MCP server / credential saves write the platform DB and sync Kong immediately; “保存版本快照” captures live state and does not publish a new config set
+- [x] Config snapshots and environment sync omit MCP servers and tools
+
+### Phase 1 — Product IA and operation flow
+
+Goal: users know where to start, in what order to work, and which protocol / save semantics are real. Kong Service / Route pages stay as advanced entries.
+
+- [ ] **PR1-01** P0 — Align MCP protocol claims with runtime  
+  Outcome: UI, API validation, and docs advertise only transports the runtime actually supports.  
+  Acceptance: rest_adapter cannot be saved as `sse` unless SSE is implemented; unsupported SSE is hidden or rejected with a clear error; Streamable HTTP copy states POST JSON-RPC and that GET SSE returns 405; capability source is server-side, reused by save and docs; tests cover reject/allow paths.  
+  Depends on: none  
+  PR slice: MCP transport validation + `McpGateway.jsx` options + handler tests
+
+- [ ] **PR1-02** P0 — Server-side MCP capability matrix  
+  Outcome: one capability document drives UI, connection/debug errors, and later publish checks.  
+  Acceptance: `GET` (or equivalent) returns streamable_http / sse / jsonrpc_post / tools / resources / prompts / initialize for the current runtime; rest_adapter reports GET SSE disabled, resources/prompts unsupported, tools supported; proxy mode reports “depends on upstream, not probed” until PR1-08; console reads this instead of hard-coding SSE as supported.  
+  Depends on: PR1-01  
+  PR slice: capability API + console consumption
+
+- [ ] **PR1-03** P0 — Navigation shell for seven business domains  
+  Outcome: primary nav matches Workbench / API / MCP / Traffic policy / Release / Observability / Platform; old URLs redirect.  
+  Acceptance: `Layout.jsx` groups match `docs/11` §6; `/services`, `/routes`, `/plugins`, `/debug`, `/guide`, `/mcp`, `/versions` remain reachable; tenant_user still cannot see org/platform admin items; command palette labels follow the new groups.  
+  Depends on: none (docs/11 decisions)  
+  PR slice: `Layout.jsx`, `App.jsx` redirects, palette copy
+
+- [ ] **PR1-04** P0 — API onboarding starts from a business task, not Kong object names  
+  Outcome: the guide and empty states tell the user to create an API (service+route mapping) and then test.  
+  Acceptance: `/guide` copy and steps describe API name, backend, path, auth, test; still creates Service + Route under the hood; success state links to service detail and debug; no Catalog tables required yet.  
+  Depends on: PR1-03  
+  PR slice: `Guide.jsx` + related empty-state copy
+
+- [ ] **PR1-05** P1 — Service detail becomes the API workspace (current mapping)  
+  Outcome: high-frequency route, plugin, quota, and debug work happens on `/services/:id`.  
+  Acceptance: plugin tab can add/edit/enable plugins for that service and its routes; debug stays in-context; list pages remain for cross-service ops; writes still live-sync and keep existing RBAC.  
+  Depends on: PR1-03  
+  PR slice: `ServiceDetail.jsx` plugin mutations
+
+- [ ] **PR1-06** P0 — MCP Gateway Server detail workspace  
+  Outcome: `/mcp/:id` holds overview, upstream fields, tools, policy, debug, and client config.  
+  Acceptance: list links to detail; rest_adapter tools/debug move out of list-only drawers or drawers open from detail; proxy mode hides tools/debug that runtime does not support; tenant isolation unchanged.  
+  Depends on: PR1-03, PR1-01  
+  PR slice: MCP detail route + page
+
+- [ ] **PR1-07** P0 — MCP onboarding flow  
+  Outcome: creating an MCP server follows mode → connection → auth/limit → tools (rest_adapter) → debug → client config.  
+  Acceptance: create is a stepped flow or equivalent wizard; proxy requires upstream URL; rest_adapter skips external URL; after save the user lands on detail with client config; save still live-syncs until Phase 2.  
+  Depends on: PR1-06, PR1-02  
+  PR slice: MCP create wizard
+
+- [ ] **PR1-08** P1 — MCP connection test for proxy mode  
+  Outcome: operators can test upstream reachability before trusting a proxy server.  
+  Acceptance: authenticated test hits only the stored upstream (SSRF controls similar to debug); result shows status/latency/error; rest_adapter continues to use runtime test; tenant_user gets 403 on mutate test if it is a write-class call.  
+  Depends on: PR1-06  
+  PR slice: proxy test API + detail action
+
+- [ ] **PR1-09** P0 — Split MCP Upstream from MCP Gateway Server (additive schema)  
+  Outcome: connection data lives on Upstream; Gateway Server keeps path, auth, limit, protocol.  
+  Acceptance: new `mcp_upstreams` (or equivalent) with tenant FK; existing `mcp_servers` rows backfilled; APIs remain backward compatible for one release; UI detail shows both objects; Kong push still uses the resolved upstream URL.  
+  Depends on: PR1-06  
+  PR slice: migration + model/repo/service + detail fields
+
+- [ ] **PR1-10** P1 — Unify debug entry and context  
+  Outcome: API debug and MCP debug share tenant/env context and a common result layout.  
+  Acceptance: service detail and `/debug` use the same panel; MCP debug stays on MCP detail; unmatched tenant/env cannot send; copy explains the Kong proxy pin.  
+  Depends on: PR1-05, PR1-06  
+  PR slice: debug panel reuse + MCP debug placement
+
+- [ ] **PR1-11** P1 — Plugin center vs resource policy  
+  Outcome: plugin list is discovery / advanced management; resource pages own day-to-day policy edits.  
+  Acceptance: plugin page explains scope (service/route only, matching current backend); MCP detail can edit auth and rate limit already stored on the server; no Effective Policies engine yet.  
+  Depends on: PR1-05, PR1-06  
+  PR slice: Plugins page copy + MCP policy section
+
+- [ ] **PR1-12** P1 — Workbench entry points  
+  Outcome: dashboard tells the user how to onboard an API or MCP server and shows current env live-sync status.  
+  Acceptance: empty and non-empty dashboard link to guide, services, MCP; prod banner remains until Phase 2 changes save semantics.  
+  Depends on: PR1-03  
+  PR slice: `Dashboard.jsx`
+
+### Phase 2 — Enterprise control plane and config release lifecycle
+
+Goal: trusted, auditable, rollback-able publish. Dev may keep labeled fast-apply; prod save must stop meaning “live on Kong” once PR2-07 lands.
+
+- [ ] **PR2-01** P0 — Single-cluster inventory  
+  Outcome: platform admins can view and edit the default Gateway Cluster (Admin URL, auth, status) without multi-cluster scheduling.  
+  Acceptance: API lists/gets/updates `kong_clusters`; runtime uses the default cluster Admin URL (config fallback remains); secrets are not returned in GET; UI under Platform; tenant users cannot manage clusters.  
+  Depends on: PR1-03  
+  PR slice: cluster API + platform page
+
+- [ ] **PR2-02** P0 — Show Control Plane / Data Plane health for the default cluster  
+  Outcome: operators see whether Admin API and proxy/health endpoints respond.  
+  Acceptance: read API reuses `/readyz` Kong probe plus cluster row `last_health_at`; UI shows healthy/unhealthy; no fake multi-DP inventory.  
+  Depends on: PR2-01  
+  PR slice: cluster health read + UI
+
+- [ ] **PR2-03** P0 — Revision model on top of `config_versions`  
+  Outcome: a revision is an immutable snapshot with cluster_id, tenant, env, and included resource kinds.  
+  Acceptance: creating a revision never mutates an old row’s snapshot; list/get remain tenant-scoped; MCP servers/tools can be added in PR2-04 without rewriting history.  
+  Depends on: PR2-01  
+  PR slice: config version immutability + cluster_id required
+
+- [ ] **PR2-04** P0 — Include MCP in revisions, snapshots, and environment sync  
+  Outcome: MCP Gateway Servers and tools travel with API config.  
+  Acceptance: snapshot/diff/rollback/env sync cover MCP; Kong MCP resources retagged/pushed on rollback; preview shows MCP adds/updates/deletes.  
+  Depends on: PR2-03, PR1-09  
+  PR slice: snapshot schema + sync/rollback paths + tests
+
+- [ ] **PR2-05** P0 — Deployment job model  
+  Outcome: every publish/rollback is a Deployment with status, logs, and failure reason.  
+  Acceptance: table + API list/get; statuses include pending/running/succeeded/failed; existing snapshot button can create a revision without claiming a Deployment until PR2-07.  
+  Depends on: PR2-03  
+  PR slice: migration + deployment service/API
+
+- [ ] **PR2-06** P0 — Validate + Diff against a revision  
+  Outcome: publish preview checks refs, route conflicts, plugin targets, and MCP protocol capabilities.  
+  Acceptance: validate returns field errors; diff reuses current preview; MCP SSE/unsupported capability fails validate when PR1-02 says unsupported.  
+  Depends on: PR2-04, PR2-05, PR1-02  
+  PR slice: validate endpoint + versions UI
+
+- [ ] **PR2-07** P0 — Draft save vs Deploy, with prod gate  
+  Outcome: prod (and optionally staging) saves desired state without pushing Kong; Deploy runs the existing push/rollback adapter.  
+  Acceptance: prod service/route/plugin/MCP server save does not call Kong; Deployment success updates Kong and records revision; failure leaves Kong on last success or rolls back per current adapter rules; **dev fast-apply** remains available and labeled; credentials may stay immediate and are documented as such.  
+  Depends on: PR2-06  
+  PR slice: write-path split + Deploy action (largest Phase 2 slice; keep UI copy in the same PR)
+
+- [ ] **PR2-08** P1 — Approve step gated by environment policy  
+  Outcome: prod Deploy requires an approver distinct from the editor when the policy is on.  
+  Acceptance: policy stored per tenant or platform; unauthorized deploy returns 403; audit records approve/reject; dev fast-apply skips approve.  
+  Depends on: PR2-07  
+  PR slice: approval fields + RBAC + UI
+
+- [ ] **PR2-09** P0 — Verify after Deploy and retry failed jobs  
+  Outcome: a Deployment reads Kong back for pushed IDs and can retry.  
+  Acceptance: verify marks succeeded only if owned Kong objects match desired IDs/fields used today; retry does not duplicate Kong objects; failure reason stored.  
+  Depends on: PR2-07  
+  PR slice: verify/retry worker or synchronous verify
+
+- [ ] **PR2-10** P0 — Rollback to last successful Deployment revision  
+  Outcome: rollback targets a successful revision, not an arbitrary live snapshot.  
+  Acceptance: UI lists successful deployments; rollback creates a new Deployment; prod still requires name confirm; preview diff remains.  
+  Depends on: PR2-09  
+  PR slice: rollback source change + UI
+
+- [ ] **PR2-11** P1 — Observed state and drift detection  
+  Outcome: platform can compare desired revision vs Kong for the default cluster.  
+  Acceptance: read-only drift report for services/routes/plugins/MCP Kong objects; untagged foreign objects reported, not auto-deleted; tenant scope respected.  
+  Depends on: PR2-09  
+  PR slice: Kong list/read adapter + drift API + UI
+
+- [ ] **PR2-12** P1 — Reconciler for the default cluster  
+  Outcome: drift can be repaired by re-applying the last successful revision.  
+  Acceptance: reconcile is an explicit Deployment or job; does not run as a silent prod overwrite without audit; uses existing ownership tags.  
+  Depends on: PR2-11  
+  PR slice: reconcile action
+
+- [ ] **PR2-13** P1 — Environment promotion uses Deployment  
+  Outcome: promoting dev → staging/prod creates a target revision and Deployment instead of live-copying into prod.  
+  Acceptance: preview remains; upstream host/port overrides remain; prod promotion follows the same approve/deploy/verify path as PR2-07/08.  
+  Depends on: PR2-07, PR2-04  
+  PR slice: env sync rewrite onto Deployment
+
+- [ ] **PR2-14** P2 — Outbox / async worker (optional after sync Deploy works)  
+  Outcome: Deploy can run out of process with durable jobs.  
+  Acceptance: crash mid-deploy leaves a retryable job; no double-create of Kong objects.  
+  Depends on: PR2-09  
+  PR slice: worker + job lock
+
+### Phase 3 — API and MCP ecosystem
+
+Goal: catalog, consumers, MCP governance, and unified operations on top of the control plane.
+
+- [ ] **PR3-01** P1 — API Catalog and Definition mapped to Service/Route  
+  Outcome: business users browse APIs without treating Kong Service as the product.  
+  Acceptance: CRUD for catalog entries; a definition stores metadata + OpenAPI optional; mapping points at existing services/routes; `/services` remains advanced.  
+  Depends on: PR1-03, PR1-05  
+  PR slice: catalog schema + API + list/detail
+
+- [ ] **PR3-02** P1 — API versions and OpenAPI on the definition  
+  Outcome: an API can keep versions and an uploaded schema.  
+  Acceptance: version list on API detail; OpenAPI stored and downloadable; existing route import can attach to a definition.  
+  Depends on: PR3-01  
+  PR slice: version/schema fields + UI
+
+- [ ] **PR3-03** P1 — API workspace tabs for publish history and traffic  
+  Outcome: API detail shows revisions/deployments and usage for mapped routes.  
+  Acceptance: tabs read existing dashboard breakdown and Phase 2 deployment list; empty states when no mapping.  
+  Depends on: PR3-01, PR2-05  
+  PR slice: API detail tabs
+
+- [ ] **PR3-04** P1 — Consumer / App  
+  Outcome: credentials belong to an application identity, not only the tenant default consumer.  
+  Acceptance: App CRUD; issuing a key selects an App; Kong consumer naming stays tenant-safe; existing credentials migrate to a default App.  
+  Depends on: PR1-03  
+  PR slice: apps table + credential issue flow
+
+- [ ] **PR3-05** P1 — API Subscription  
+  Outcome: an App is granted access to an API/route set.  
+  Acceptance: subscription records; enforcement at least documents current key-auth tenant-wide behavior and adds route ACL if Kong OSS plugins allow; otherwise subscription is inventory until enforcement lands in the same slice’s stated limit.  
+  Depends on: PR3-01, PR3-04  
+  PR slice: subscription API + UI
+
+- [ ] **PR3-06** P2 — Developer portal (read-only first)  
+  Outcome: callers see API docs, endpoint, and how to use a credential.  
+  Acceptance: authenticated tenant users can open docs generated from definition OpenAPI or route list; no public anonymous portal required in the first slice.  
+  Depends on: PR3-02, PR3-04  
+  PR slice: portal pages
+
+- [ ] **PR3-07** P1 — MCP Consumer  
+  Outcome: MCP clients are named identities with credentials.  
+  Acceptance: CRUD; client config references the consumer; reuses API key/JWT issuance.  
+  Depends on: PR1-06, PR3-04  
+  PR slice: MCP consumers
+
+- [ ] **PR3-08** P1 — MCP Tool-level authorization  
+  Outcome: a consumer can be limited to a subset of tools.  
+  Acceptance: runtime `tools/list` and `tools/call` enforce grants; default deny or default allow is explicit in the API; audit records denied calls.  
+  Depends on: PR3-07  
+  PR slice: grants table + runtime checks
+
+- [ ] **PR3-09** P2 — MCP Resources and Prompts  
+  Outcome: rest_adapter can expose resources/prompts only after runtime methods exist.  
+  Acceptance: capability matrix flips to supported; UI hidden until then; initialize advertises the new capabilities.  
+  Depends on: PR1-02  
+  PR slice: runtime methods + UI
+
+- [ ] **PR3-10** P2 — Multi-upstream MCP aggregation  
+  Outcome: one Gateway Server can publish tools from more than one Upstream with namespacing.  
+  Acceptance: tool name conflicts rejected or prefixed; auth boundary documented; runtime routes calls to the source upstream.  
+  Depends on: PR1-09, PR3-08  
+  PR slice: aggregation model + runtime
+
+- [ ] **PR3-11** P2 — Optional SSE / full Streamable HTTP  
+  Outcome: if product still wants SSE, implement GET stream and DELETE session on the runtime and Kong route, then enable the UI option.  
+  Acceptance: capability matrix true; GET no longer 405 when enabled; auth still required via Kong; tests cover enable/disable.  
+  Depends on: PR1-01, PR1-02  
+  PR slice: runtime SSE (only if product rejects “disable SSE”)
+
+- [ ] **PR3-12** P1 — MCP analytics  
+  Outcome: dashboard/workbench shows MCP request counts separately from REST routes.  
+  Acceptance: ingest identifies MCP gateway routes; 7-day series and per-server breakdown; tenant isolation.  
+  Depends on: PR1-06  
+  PR slice: usage attribution + UI
+
+- [ ] **PR3-13** P1 — Request logs  
+  Outcome: operators can search recent API/MCP requests by tenant, route, status.  
+  Acceptance: retention stated; no secrets in stored headers; query API paginated.  
+  Depends on: PR3-12  
+  PR slice: log store + UI
+
+- [ ] **PR3-14** P2 — Call tracing  
+  Outcome: a request id can be followed across Kong and MCP runtime.  
+  Acceptance: `X-Request-ID` already validated is propagated; UI shows the id on debug and logs.  
+  Depends on: PR3-13  
+  PR slice: correlation + UI
+
+- [ ] **PR3-15** P1 — Effective policies view  
+  Outcome: API or MCP detail shows service vs route plugins and the resulting enabled set.  
+  Acceptance: read-only; system-managed plugins badged; conflicts (duplicate rate-limiting) called out.  
+  Depends on: PR1-05, PR1-11  
+  PR slice: effective policy API + tab
+
+- [ ] **PR3-16** P2 — Kong Upstream / Target (and later Certificate / SNI)  
+  Outcome: backends can be load-balanced without overloading Service.host.  
+  Acceptance: Admin API client gains Upstream/Target; UI optional on service detail; live-sync or Deploy path follows the lifecycle then in force.  
+  Depends on: PR2-01  
+  PR slice: upstream/target CRUD
+
+- [ ] **PR3-17** P2 — Plugin scopes Global / Consumer  
+  Outcome: if still required, extend plugin targets beyond service/route.  
+  Acceptance: validation and Kong push support the new scopes; effective view includes them.  
+  Depends on: PR3-15  
+  PR slice: plugin scope expansion
+
+- [ ] **PR3-18** P2 — Usage export for billing  
+  Outcome: tenant usage CSV for a date range from `usage_stats`.  
+  Acceptance: platform_admin or tenant_admin only; no raw secrets.  
+  Depends on: none (usage_stats already persisted)  
+  PR slice: export endpoint + UI
+
+### Documentation debt found while verifying
+
+- [ ] **PRD-01** P1 — Fix English `docs/02-config-management.md.en` so it matches live-sync + snapshot semantics in the Chinese doc  
+  Depends on: none  
+  PR slice: docs only
+
+- [ ] **PRD-02** P2 — Align `docs/07` / `docs/07.en` with the actual JSX console (not the unused TypeScript/Zustand sketch) and add an MCP chapter  
+  Depends on: PR1-01  
+  PR slice: docs only
+
+- [ ] **PRD-03** P2 — Refresh stale checkboxes in `docs/09-roadmap.md` against `task.md`  
+  Depends on: none  
+  PR slice: docs only
+
+### Recommended implementation order
+
+1. PR1-01 → PR1-02 (protocol honesty)
+2. PR1-03 → PR1-04, PR1-12 (IA shell)
+3. PR1-05, PR1-06 → PR1-07, PR1-10, PR1-11
+4. PR1-09 → PR1-08
+5. PRD-01 (can land any time after planning)
+6. PR2-01 → PR2-02 → PR2-03 → PR2-04 → PR2-05 → PR2-06 → PR2-07
+7. PR2-09 → PR2-10 → PR2-13; PR2-08 when prod gate is required
+8. PR2-11 → PR2-12; PR2-14 only if sync Deploy is too slow
+9. PR3-01 → PR3-02 → PR3-03
+10. PR3-04 → PR3-05 → PR3-07 → PR3-08
+11. PR3-12 → PR3-13 → PR3-14; PR3-15
+12. PR3-06, PR3-09, PR3-10, PR3-11, PR3-16, PR3-17, PR3-18 as capacity allows
+13. PRD-02, PRD-03
+
+Phase 1 does not wait for Catalog tables. Phase 2 does not wait for multi-cluster. Phase 3 does not start a second control plane.
 
