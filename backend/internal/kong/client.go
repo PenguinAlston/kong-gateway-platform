@@ -132,6 +132,7 @@ type Service struct {
 	ConnectTimeout int      `json:"connect_timeout,omitempty"`
 	ReadTimeout    int      `json:"read_timeout,omitempty"`
 	WriteTimeout   int      `json:"write_timeout,omitempty"`
+	Retries        int      `json:"retries,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
 }
 
@@ -183,12 +184,71 @@ type ACLGroup struct {
 
 // Upstream is a Kong load-balancer Upstream.
 type Upstream struct {
-	ID        string   `json:"id,omitempty"`
-	Name      string   `json:"name,omitempty"`
-	Algorithm string   `json:"algorithm,omitempty"`
-	Slots     int      `json:"slots,omitempty"`
-	HashOn    string   `json:"hash_on,omitempty"`
-	Tags      []string `json:"tags,omitempty"`
+	ID               string        `json:"id,omitempty"`
+	Name             string        `json:"name,omitempty"`
+	Algorithm        string        `json:"algorithm,omitempty"`
+	Slots            int           `json:"slots,omitempty"`
+	HashOn           string        `json:"hash_on,omitempty"`
+	HashOnHeader     string        `json:"hash_on_header,omitempty"`
+	HashFallback     string        `json:"hash_fallback,omitempty"`
+	HashOnCookie     string        `json:"hash_on_cookie,omitempty"`
+	HashOnCookiePath string        `json:"hash_on_cookie_path,omitempty"`
+	HostHeader       string        `json:"host_header,omitempty"`
+	Healthchecks     *Healthchecks `json:"healthchecks,omitempty"`
+	Tags             []string      `json:"tags,omitempty"`
+}
+
+// Healthchecks is the Kong Upstream healthchecks record.
+type Healthchecks struct {
+	Active    *ActiveHealthcheck  `json:"active,omitempty"`
+	Passive   *PassiveHealthcheck `json:"passive,omitempty"`
+	Threshold float64             `json:"threshold,omitempty"`
+}
+
+// ActiveHealthcheck is Kong's active probe configuration.
+type ActiveHealthcheck struct {
+	Type                   string                `json:"type,omitempty"`
+	Timeout                int                   `json:"timeout,omitempty"`
+	Concurrency            int                   `json:"concurrency,omitempty"`
+	HTTPPath               string                `json:"http_path,omitempty"`
+	HTTPSVerifyCertificate *bool                 `json:"https_verify_certificate,omitempty"`
+	Healthy                ActiveHealthThreshold `json:"healthy"`
+	Unhealthy              ActiveHealthThreshold `json:"unhealthy"`
+}
+
+// PassiveHealthcheck is Kong's passive circuit-breaker configuration.
+type PassiveHealthcheck struct {
+	Type      string                 `json:"type,omitempty"`
+	Healthy   PassiveHealthThreshold `json:"healthy"`
+	Unhealthy PassiveHealthThreshold `json:"unhealthy"`
+}
+
+// ActiveHealthThreshold holds Kong active healthy/unhealthy counters.
+type ActiveHealthThreshold struct {
+	Interval     int   `json:"interval"`
+	Successes    int   `json:"successes,omitempty"`
+	HTTPFailures int   `json:"http_failures,omitempty"`
+	TCPFailures  int   `json:"tcp_failures,omitempty"`
+	Timeouts     int   `json:"timeouts,omitempty"`
+	HTTPStatuses []int `json:"http_statuses,omitempty"`
+}
+
+// PassiveHealthThreshold holds Kong passive healthy/unhealthy counters.
+type PassiveHealthThreshold struct {
+	Successes    int   `json:"successes,omitempty"`
+	HTTPFailures int   `json:"http_failures,omitempty"`
+	TCPFailures  int   `json:"tcp_failures,omitempty"`
+	Timeouts     int   `json:"timeouts,omitempty"`
+	HTTPStatuses []int `json:"http_statuses,omitempty"`
+}
+
+// UpstreamHealth is one row from GET /upstreams/{id}/health.
+type UpstreamHealth struct {
+	ID       string `json:"id"`
+	Target   string `json:"target"`
+	Weight   int    `json:"weight"`
+	Health   string `json:"health"`
+	Upstream *Ref   `json:"upstream,omitempty"`
 }
 
 // Target is one backend address on a Kong Upstream.
@@ -229,6 +289,10 @@ func (c *Client) ListUpstreams(ctx context.Context) ([]Upstream, error) {
 
 func (c *Client) ListTargets(ctx context.Context, upstreamID string) ([]Target, error) {
 	return listAll[Target](c, ctx, "/upstreams/"+url.PathEscape(upstreamID)+"/targets")
+}
+
+func (c *Client) ListUpstreamHealth(ctx context.Context, upstreamID string) ([]UpstreamHealth, error) {
+	return listAll[UpstreamHealth](c, ctx, "/upstreams/"+url.PathEscape(upstreamID)+"/health")
 }
 
 func listAll[T any](c *Client, ctx context.Context, path string) ([]T, error) {

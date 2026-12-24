@@ -163,8 +163,12 @@ func validateGatewayUpstreams(result *model.ValidateResult, snap model.Snapshot,
 		if snap.Environment != "" && upstream.Environment != "" && upstream.Environment != snap.Environment {
 			addFieldError(result, "gateway_upstream", label, "environment", "environment must match the revision")
 		}
+		if upstream.Algorithm != "" && !kongAlgorithmSupported(upstream.Algorithm) {
+			addFieldError(result, "gateway_upstream", label, "algorithm", "algorithm is not supported by Kong 3.9.5 OSS")
+		}
 		upstreams[upstream.ID] = upstream
 	}
+	enabledByUpstream := map[string]int{}
 	for _, target := range snap.GatewayTargets {
 		label := nameOrID(strings.TrimSpace(target.Target), target.ID)
 		if strings.TrimSpace(target.Target) == "" {
@@ -173,6 +177,9 @@ func validateGatewayUpstreams(result *model.ValidateResult, snap model.Snapshot,
 		if _, ok := upstreams[target.UpstreamID]; !ok {
 			addFieldError(result, "gateway_target", label, "upstream_id", "upstream "+target.UpstreamID+" is missing")
 		}
+		if target.Enabled || target.Status == "" || target.Status == "enabled" || target.Status == "active" {
+			enabledByUpstream[target.UpstreamID]++
+		}
 	}
 	for _, svc := range services {
 		if strings.TrimSpace(svc.UpstreamID) == "" {
@@ -180,6 +187,10 @@ func validateGatewayUpstreams(result *model.ValidateResult, snap model.Snapshot,
 		}
 		if _, ok := upstreams[svc.UpstreamID]; !ok {
 			addFieldError(result, "service", nameOrID(svc.Name, svc.ID), "upstream_id", "upstream "+svc.UpstreamID+" is missing")
+			continue
+		}
+		if enabledByUpstream[svc.UpstreamID] == 0 {
+			addFieldError(result, "service", nameOrID(svc.Name, svc.ID), "upstream_id", "attached upstream needs at least one enabled target")
 		}
 	}
 }

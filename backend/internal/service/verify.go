@@ -63,6 +63,10 @@ func (s *GatewayService) verifyService(ctx context.Context, result *model.Verify
 	compareString(result, "service", svc.ID, svc.Name, "host", s.expectedKongServiceHost(ctx, svc), live.Host)
 	compareString(result, "service", svc.ID, svc.Name, "port", strconv.Itoa(svc.Port), strconv.Itoa(live.Port))
 	compareString(result, "service", svc.ID, svc.Name, "path", svc.Path, live.Path)
+	compareString(result, "service", svc.ID, svc.Name, "connect_timeout", strconv.Itoa(defaultIfZero(svc.ConnectTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.ConnectTimeout))
+	compareString(result, "service", svc.ID, svc.Name, "write_timeout", strconv.Itoa(defaultIfZero(svc.WriteTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.WriteTimeout))
+	compareString(result, "service", svc.ID, svc.Name, "read_timeout", strconv.Itoa(defaultIfZero(svc.ReadTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.ReadTimeout))
+	compareString(result, "service", svc.ID, svc.Name, "retries", strconv.Itoa(defaultIfZero(svc.Retries, defaultKongRetries)), strconv.Itoa(live.Retries))
 }
 
 func (s *GatewayService) verifyGatewayUpstreams(ctx context.Context, result *model.VerifyResult, snap model.Snapshot) {
@@ -82,6 +86,19 @@ func (s *GatewayService) verifyGatewayUpstreams(ctx context.Context, result *mod
 		}
 		compareString(result, "gateway_upstream", upstream.ID, upstream.Name, "name", KongObjectName(upstream.TenantID, upstream.Environment, upstream.Name), live.Name)
 		compareString(result, "gateway_upstream", upstream.ID, upstream.Name, "algorithm", upstream.Algorithm, live.Algorithm)
+		if live.Healthchecks != nil && live.Healthchecks.Active != nil {
+			wantEnabled := "false"
+			if upstream.HealthCheck.ActiveEnabled {
+				wantEnabled = "true"
+			}
+			gotEnabled := "false"
+			if live.Healthchecks.Active.Healthy.Interval > 0 || live.Healthchecks.Active.Unhealthy.Interval > 0 {
+				gotEnabled = "true"
+			}
+			compareString(result, "gateway_upstream", upstream.ID, upstream.Name, "active_health_check", wantEnabled, gotEnabled)
+		} else if upstream.HealthCheck.ActiveEnabled {
+			addMismatch(result, "gateway_upstream", upstream.ID, upstream.Name, "healthchecks", "active", "", "kong upstream is missing healthchecks")
+		}
 	}
 	byID := map[string]model.GatewayUpstream{}
 	for _, upstream := range snap.GatewayUpstreams {
@@ -107,7 +124,7 @@ func (s *GatewayService) verifyGatewayUpstreams(ctx context.Context, result *mod
 			addMismatch(result, "gateway_target", target.ID, target.Target, "tags", "owned", strings.Join(live.Tags, ","), err.Error())
 		}
 		compareString(result, "gateway_target", target.ID, target.Target, "target", target.Target, live.Target)
-		compareString(result, "gateway_target", target.ID, target.Target, "weight", strconv.Itoa(target.Weight), strconv.Itoa(live.Weight))
+		compareString(result, "gateway_target", target.ID, target.Target, "weight", strconv.Itoa(kongTargetWeight(&target)), strconv.Itoa(live.Weight))
 	}
 }
 

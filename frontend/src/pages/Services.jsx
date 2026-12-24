@@ -171,7 +171,7 @@ export default function ServicesPage() {
           layout="vertical"
           validateTrigger="onBlur"
           onFinish={onSave}
-          initialValues={editing || { protocol: 'http', port: 80, path: '/', environment }}
+          initialValues={editing || { protocol: 'http', port: 80, path: '/', environment, connect_timeout: 60000, write_timeout: 60000, read_timeout: 60000, retries: 5 }}
         >
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入服务名称' }]}><Input autoComplete="off" /></Form.Item>
           <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
@@ -179,6 +179,10 @@ export default function ServicesPage() {
           <Form.Item name="host" label="主机" rules={[{ required: true, message: '请输入上游主机' }]}><Input placeholder="backend.internal" autoComplete="off" /></Form.Item>
           <Form.Item name="port" label="端口"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="path" label="路径"><Input /></Form.Item>
+          <Form.Item name="connect_timeout" label="连接超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="read_timeout" label="读取超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="write_timeout" label="写入超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="retries" label="重试次数"><InputNumber min={1} max={10} style={{ width: '100%' }} /></Form.Item>
         </Form>
       </Modal>
       <DangerConfirm

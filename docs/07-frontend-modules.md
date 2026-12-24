@@ -37,7 +37,7 @@ frontend/src/
 └── main.jsx
 ```
 
-页面文件：`Login.jsx`、`Dashboard.jsx`、`Apis.jsx`、`ApiDetail.jsx`、`Portal.jsx`、`PortalDetail.jsx`、`Guide.jsx`、`Services.jsx`、`ServiceDetail.jsx`、`Routes.jsx`、`Debug.jsx`、`McpGateway.jsx`、`McpOnboard.jsx`、`McpServerDetail.jsx`、`McpConsumers.jsx`、`Apps.jsx`、`Credentials.jsx`、`Quotas.jsx`、`Plugins.jsx`、`ConfigVersions.jsx`、`Alerts.jsx`、`RequestLogs.jsx`、`AuditLogs.jsx`、`Tenants.jsx`、`Clusters.jsx`。
+页面文件：`Login.jsx`、`Dashboard.jsx`、`Apis.jsx`、`ApiDetail.jsx`、`Portal.jsx`、`PortalDetail.jsx`、`Guide.jsx`、`Services.jsx`、`ServiceDetail.jsx`、`Upstreams.jsx`、`UpstreamCreate.jsx`、`UpstreamDetail.jsx`、`Routes.jsx`、`Debug.jsx`、`McpGateway.jsx`、`McpOnboard.jsx`、`McpServerDetail.jsx`、`McpConsumers.jsx`、`Apps.jsx`、`Credentials.jsx`、`Quotas.jsx`、`Plugins.jsx`、`ConfigVersions.jsx`、`Alerts.jsx`、`RequestLogs.jsx`、`AuditLogs.jsx`、`Tenants.jsx`、`Clusters.jsx`。
 
 ## 3. 导航与角色
 
@@ -46,7 +46,7 @@ frontend/src/
 | 分组 | 路由 |
 |------|------|
 | 工作台 | `/` |
-| API 管理 | `/apis`、`/apis/:id`、`/portal`、`/portal/:id`、`/guide`、`/services`、`/services/:id`、`/routes`、`/debug` |
+| API 管理 | `/apis`、`/apis/:id`、`/portal`、`/portal/:id`、`/guide`、`/services`、`/services/:id`、`/upstreams`、`/upstreams/new`、`/upstreams/:id`、`/routes`、`/debug` |
 | MCP 管理 | `/mcp`、`/mcp/new`、`/mcp/:id`、`/mcp/consumers` |
 | 流量治理 | `/apps`、`/credentials`、`/quotas`、`/plugins` |
 | 发布中心 | `/versions`（含 `#sync`、`#deck`、`#drift`） |
@@ -114,24 +114,39 @@ frontend/src/
 
 - 路由：创建、编辑、删除该服务下的路由
 - 插件：挂到当前服务或该服务的路由；结构化表单覆盖 `rate-limiting`、`key-auth`、`jwt`、`cors`、`ip-restriction`、`request-transformer`，可切换高级 JSON
-- 负载均衡：可选绑定 Kong Upstream / Target。绑定后 Service.host 使用 Upstream 名称。算法默认 round-robin。健康检查、Cookie/Header 哈希和 Certificate / SNI 不在本页表单中
+- 负载均衡：可选绑定 Kong Upstream / Target。绑定后 Service.host 使用 Upstream 名称。完整的节点、健康检查和超时配置在 `/upstreams/:id`
 - 生效策略：只读列出服务与路由插件、系统托管徽章，并提示重复的 rate-limiting
 - 限流配额
 - 在线测试：与 `/debug` 共用 `DebugPanel`
 
-### 5.7 全部路由 `/routes`
+### 5.7 Upstreams `/upstreams`
+
+`/upstreams` 列出当前环境的 Upstream、关联 Service、算法、节点数和 Kong 观测到的健康计数。未同步到 Kong 的草稿显示为未观测。
+
+`/upstreams/new` 按基本信息、后端节点、健康检查与超时三步创建，最后预览将写入的 Kong Upstream、Targets、healthchecks 和 Service 超时。
+
+`/upstreams/:id` 页签：
+
+- Overview：算法、关联服务、同步状态、健康计数
+- Targets：管理状态与健康状态分列。禁用节点会以权重 0 同步到 Kong
+- Load Balancing：只展示 Kong 3.9.5 OSS 实际支持的算法
+- Health Checks：主动/被动检查配置，以及 Kong `GET /upstreams/{id}/health` 的观测结果
+- Failover：连接/读/写超时和 retries，同步到关联 Service。非幂等重试不会显示为已由 Kong 执行
+- Metrics：当前没有节点级指标来源时明确说明，不展示虚构数字
+
+### 5.8 全部路由 `/routes`
 
 跨服务的高级路由列表。显示服务名、路径 Tag、方法和 `strip_path`。支持「导入 OpenAPI」：选择服务，粘贴或上传 Swagger 2.0 / OpenAPI 3，预览新建 / 更新 / 无变化后勾选导入；超配额时预览标红并整体拒绝。导入可附到 API 定义。
 
-### 5.8 在线调试 `/debug`
+### 5.9 在线调试 `/debug`
 
 高级入口。请求只打到平台配置的 Kong 数据面代理，沿用顶栏租户与环境。未选择租户，或路径在当前租户与环境下匹配不到路由时不能发送。结果包含状态码、耗时、响应头、响应体预览、匹配路由、`X-Request-ID` 和可复制 curl。
 
-### 5.9 插件中心 `/plugins`
+### 5.10 插件中心 `/plugins`
 
 用于发现和高级管理。日常策略在服务详情或 MCP 详情编辑。插件可挂到服务、路由、Consumer 或 Global。Global 仅 `platform_admin` 可创建，因为共享集群上的全局插件作用于所有租户和环境。系统托管插件有徽章，不能从本页删除。
 
-### 5.10 应用 `/apps` 与凭证 `/credentials`
+### 5.11 应用 `/apps` 与凭证 `/credentials`
 
 应用是凭证所属的调用方身份。默认应用承接迁移前的租户凭证，Kong Consumer 名为 `{tenant}--consumer--default`；新建应用使用 `{tenant}--app--{slug}`。
 

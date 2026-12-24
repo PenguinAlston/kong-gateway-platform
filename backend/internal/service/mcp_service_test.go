@@ -454,6 +454,20 @@ func (f *fakeKong) handler() http.HandlerFunc {
 			body.ID = f.next("up")
 			f.upstreams[body.ID] = body
 			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/upstreams/") && strings.HasSuffix(r.URL.Path, "/health"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/health")
+			list := make([]kong.UpstreamHealth, 0)
+			upstream, ok := f.upstreams[id]
+			health := "HEALTHCHECKS_OFF"
+			if ok && upstream.Healthchecks != nil && upstream.Healthchecks.Active != nil && (upstream.Healthchecks.Active.Healthy.Interval > 0 || upstream.Healthchecks.Active.Unhealthy.Interval > 0) {
+				health = "HEALTHY"
+			}
+			for _, item := range f.targets {
+				if item.Upstream != nil && item.Upstream.ID == id {
+					list = append(list, kong.UpstreamHealth{ID: item.ID, Target: item.Target, Weight: item.Weight, Health: health, Upstream: item.Upstream})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/upstreams/") && strings.HasSuffix(r.URL.Path, "/targets"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/upstreams/"), "/targets")
 			list := make([]kong.Target, 0)

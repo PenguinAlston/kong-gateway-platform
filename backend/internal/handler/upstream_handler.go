@@ -16,18 +16,18 @@ func ListGatewayUpstreams(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		var list []model.GatewayUpstream
+		var list []model.GatewayUpstreamSummary
 		if platformAdminGlobal(c) {
-			list, err = s.ListAllGatewayUpstreams(requestContext(c), c.Query("environment"))
+			list, err = s.ListGatewayUpstreamSummaries(requestContext(c), "", c.Query("environment"), true)
 		} else {
-			list, err = s.ListGatewayUpstreams(requestContext(c), tenantID, c.Query("environment"))
+			list, err = s.ListGatewayUpstreamSummaries(requestContext(c), tenantID, c.Query("environment"), false)
 		}
 		if err != nil {
 			writeError(c, err)
 			return
 		}
 		if list == nil {
-			list = []model.GatewayUpstream{}
+			list = []model.GatewayUpstreamSummary{}
 		}
 		c.JSON(http.StatusOK, list)
 	}
@@ -40,7 +40,7 @@ func GetGatewayUpstream(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		item, err := s.GetGatewayUpstream(requestContext(c), c.Param("id"), tenantID)
+		item, err := s.GetGatewayUpstreamSummary(requestContext(c), c.Param("id"), tenantID)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -57,12 +57,24 @@ func CreateGatewayUpstream(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			TenantID    string `json:"tenant_id"`
-			Name        string `json:"name"`
-			Algorithm   string `json:"algorithm"`
-			Slots       int    `json:"slots"`
-			HashOn      string `json:"hash_on"`
-			Environment string `json:"environment"`
+			TenantID         string                   `json:"tenant_id"`
+			Name             string                   `json:"name"`
+			DisplayName      string                   `json:"display_name"`
+			Description      string                   `json:"description"`
+			Algorithm        string                   `json:"algorithm"`
+			Slots            int                      `json:"slots"`
+			HashOn           string                   `json:"hash_on"`
+			HashOnHeader     string                   `json:"hash_on_header"`
+			HashFallback     string                   `json:"hash_fallback"`
+			HashOnCookie     string                   `json:"hash_on_cookie"`
+			HashOnCookiePath string                   `json:"hash_on_cookie_path"`
+			HostHeader       string                   `json:"host_header"`
+			HealthCheck      model.GatewayHealthCheck `json:"health_check"`
+			ConnectTimeout   int                      `json:"connect_timeout"`
+			WriteTimeout     int                      `json:"write_timeout"`
+			ReadTimeout      int                      `json:"read_timeout"`
+			Retries          int                      `json:"retries"`
+			Environment      string                   `json:"environment"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
@@ -74,8 +86,12 @@ func CreateGatewayUpstream(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		item := &model.GatewayUpstream{
-			TenantID: tenantID, Name: req.Name, Algorithm: req.Algorithm, Slots: req.Slots,
-			HashOn: req.HashOn, Environment: req.Environment, Status: "active",
+			TenantID: tenantID, Name: req.Name, DisplayName: req.DisplayName, Description: req.Description,
+			Algorithm: req.Algorithm, Slots: req.Slots, HashOn: req.HashOn, HashOnHeader: req.HashOnHeader,
+			HashFallback: req.HashFallback, HashOnCookie: req.HashOnCookie, HashOnCookiePath: req.HashOnCookiePath,
+			HostHeader: req.HostHeader, HealthCheck: req.HealthCheck, ConnectTimeout: req.ConnectTimeout,
+			WriteTimeout: req.WriteTimeout, ReadTimeout: req.ReadTimeout, Retries: req.Retries,
+			Environment: req.Environment, Status: "enabled",
 		}
 		if err := s.CreateGatewayUpstream(requestContext(c), item); err != nil {
 			writeError(c, err)
@@ -148,14 +164,20 @@ func CreateGatewayTarget(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			Target string `json:"target"`
-			Weight int    `json:"weight"`
+			Name    string `json:"name"`
+			Target  string `json:"target"`
+			Weight  int    `json:"weight"`
+			Enabled *bool  `json:"enabled"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
 			return
 		}
-		item := &model.GatewayTarget{UpstreamID: c.Param("id"), Target: req.Target, Weight: req.Weight, Status: "active"}
+		status := "enabled"
+		if req.Enabled != nil && !*req.Enabled {
+			status = "disabled"
+		}
+		item := &model.GatewayTarget{UpstreamID: c.Param("id"), Name: req.Name, Target: req.Target, Weight: req.Weight, Status: status, Enabled: status == "enabled"}
 		if err := s.CreateGatewayTarget(requestContext(c), item, tenantID); err != nil {
 			writeError(c, err)
 			return
@@ -171,18 +193,32 @@ func UpdateGatewayTarget(s *service.GatewayService) gin.HandlerFunc {
 			writeError(c, err)
 			return
 		}
-		var req model.GatewayTarget
+		var req struct {
+			Name    string `json:"name"`
+			Target  string `json:"target"`
+			Weight  int    `json:"weight"`
+			Enabled *bool  `json:"enabled"`
+			Status  string `json:"status"`
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
 			return
 		}
-		req.ID = c.Param("target_id")
-		req.UpstreamID = c.Param("id")
-		if err := s.UpdateGatewayTarget(requestContext(c), &req, tenantID); err != nil {
+		item := model.GatewayTarget{
+			ID: c.Param("target_id"), UpstreamID: c.Param("id"), Name: req.Name, Target: req.Target, Weight: req.Weight, Status: req.Status,
+		}
+		if req.Enabled != nil {
+			if *req.Enabled {
+				item.Status = "enabled"
+			} else {
+				item.Status = "disabled"
+			}
+		}
+		if err := s.UpdateGatewayTarget(requestContext(c), &item, tenantID); err != nil {
 			writeError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, req)
+		c.JSON(http.StatusOK, item)
 	}
 }
 
@@ -237,6 +273,101 @@ func DetachServiceUpstream(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, svc)
+	}
+}
+
+func GetGatewayUpstreamCapabilities() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusOK, service.GatewayUpstreamCapabilities())
+	}
+}
+
+func GetGatewayUpstreamHealth(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		item, err := s.GetGatewayUpstreamHealth(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func GetGatewayUpstreamMetrics(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if _, err := s.GetGatewayUpstream(requestContext(c), c.Param("id"), tenantID); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, s.GatewayUpstreamMetrics())
+	}
+}
+
+func UpdateGatewayHealthCheck(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req model.GatewayHealthCheck
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item, err := s.UpdateGatewayHealthCheck(requestContext(c), c.Param("id"), req, tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func UpdateGatewayFailoverPolicy(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		var req model.GatewayUpstream
+		if err := c.ShouldBindJSON(&req); err != nil {
+			writeBindError(c, err)
+			return
+		}
+		item, err := s.UpdateGatewayFailoverPolicy(requestContext(c), c.Param("id"), req, tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func ValidateGatewayUpstream(s *service.GatewayService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _, err := caller(c)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		result, err := s.ValidateGatewayUpstream(requestContext(c), c.Param("id"), tenantID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, result)
 	}
 }
 

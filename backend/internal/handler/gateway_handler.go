@@ -87,13 +87,17 @@ func CreateService(s *service.GatewayService) gin.HandlerFunc {
 			return
 		}
 		var req struct {
-			TenantID    string `json:"tenant_id"`
-			Name        string `json:"name"`
-			Protocol    string `json:"protocol"`
-			Host        string `json:"host"`
-			Port        int    `json:"port"`
-			Path        string `json:"path"`
-			Environment string `json:"environment"`
+			TenantID       string `json:"tenant_id"`
+			Name           string `json:"name"`
+			Protocol       string `json:"protocol"`
+			Host           string `json:"host"`
+			Port           int    `json:"port"`
+			Path           string `json:"path"`
+			Environment    string `json:"environment"`
+			ConnectTimeout int    `json:"connect_timeout"`
+			WriteTimeout   int    `json:"write_timeout"`
+			ReadTimeout    int    `json:"read_timeout"`
+			Retries        int    `json:"retries"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			writeBindError(c, err)
@@ -107,6 +111,7 @@ func CreateService(s *service.GatewayService) gin.HandlerFunc {
 		svc := &model.Service{
 			TenantID: tenantID, Name: req.Name, Protocol: req.Protocol, Host: req.Host,
 			Port: req.Port, Path: req.Path, Environment: req.Environment, Status: "active",
+			ConnectTimeout: req.ConnectTimeout, WriteTimeout: req.WriteTimeout, ReadTimeout: req.ReadTimeout, Retries: req.Retries,
 		}
 		if err := s.CreateService(requestContext(c), svc); err != nil {
 			writeError(c, err)
