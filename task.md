@@ -227,6 +227,18 @@ Earlier hardening from PR #5, PR #6, and PR #7 was left unchanged. Each claim be
 ---
 
 **Next action**: PR3-01 through PR3-18 are implemented on the stacked product-review branches, including optional SSE behind `MCP_SSE_ENABLED`. PRD-02 and PRD-03 documentation alignment is done on the stacked docs branch. Optional PR2-14 remains open. Certificate / SNI from the PR3-16 title is still later work. Remaining ops work before `v0.1.0` is still a live `docker compose up` smoke test, branch protection on `main`, and the version tag.
+
+## Upstream node governance P0 (2026-12-24)
+
+Single-cluster Upstream / Target governance on top of PR3-16. Kong 3.9.5 OSS remains the data plane. Platform stores desired state; observed health comes from Kong Admin API.
+
+- [x] Migration `019_upstream_governance.sql`: health-check JSON, hash/header fields, target management status separate from health, service timeouts and retries
+- [x] Active health checks mapped to Kong Upstream `healthchecks`; target health read from `GET /upstreams/{id}/health`
+- [x] Service connect/write/read timeouts and retries synced to Kong Service
+- [x] Capability matrix lists only algorithms Kong 3.9.5 OSS actually runs; sticky-sessions rejected
+- [x] Console Upstream list, create wizard, and detail tabs; metrics shown only when a real source exists
+- [x] Validate / Deploy / Verify / Drift include health checks, target weights, and service timeouts
+- [x] Tests for health mapping, disabled target weight 0, timeout sync, unsupported algorithm, and prod draft isolation
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。

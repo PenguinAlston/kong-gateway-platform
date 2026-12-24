@@ -57,10 +57,19 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 		if item.CreatedAt.IsZero() {
 			item.CreatedAt = now
 		}
+		health, marshalErr := marshalHealthCheck(item.HealthCheck)
+		if marshalErr != nil {
+			return marshalErr
+		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO gateway_upstreams (id, tenant_id, name, algorithm, slots, hash_on, environment, status, kong_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-			item.ID, tenantID, item.Name, item.Algorithm, item.Slots, item.HashOn, env, item.Status, item.KongID, item.CreatedAt); err != nil {
+			INSERT INTO gateway_upstreams (
+				id, tenant_id, name, display_name, description, algorithm, slots, hash_on, hash_on_header, hash_fallback,
+				hash_on_cookie, hash_on_cookie_path, host_header, health_check, connect_timeout, write_timeout, read_timeout,
+				retries, environment, status, kong_id, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)`,
+			item.ID, tenantID, item.Name, item.DisplayName, item.Description, item.Algorithm, item.Slots, item.HashOn,
+			item.HashOnHeader, item.HashFallback, item.HashOnCookie, item.HashOnCookiePath, item.HostHeader, health,
+			item.ConnectTimeout, item.WriteTimeout, item.ReadTimeout, item.Retries, env, item.Status, item.KongID, item.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -70,9 +79,12 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 			item.CreatedAt = now
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO gateway_targets (id, tenant_id, upstream_id, target, weight, environment, status, kong_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			item.ID, tenantID, item.UpstreamID, item.Target, item.Weight, env, item.Status, item.KongID, item.CreatedAt); err != nil {
+			INSERT INTO gateway_targets (
+				id, tenant_id, upstream_id, name, target, weight, enabled, environment, status, kong_id,
+				last_health_status, last_health_check_at, created_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			item.ID, tenantID, item.UpstreamID, item.Name, item.Target, item.Weight, item.Enabled, env, item.Status, item.KongID,
+			item.LastHealthStatus, item.LastHealthCheckAt, item.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -82,9 +94,10 @@ func (c *Catalog) Replace(ctx context.Context, tenantID, env string, services []
 			svc.CreatedAt = now
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			svc.ID, tenantID, svc.Name, svc.Protocol, svc.Host, svc.Port, svc.Path, svc.Status, svc.KongID, env, nullable(svc.UpstreamID), svc.CreatedAt); err != nil {
+			INSERT INTO services (id, tenant_id, name, protocol, host, port, path, status, kong_id, environment, upstream_id, connect_timeout, write_timeout, read_timeout, retries, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			svc.ID, tenantID, svc.Name, svc.Protocol, svc.Host, svc.Port, svc.Path, svc.Status, svc.KongID, env, nullable(svc.UpstreamID),
+			svc.ConnectTimeout, svc.WriteTimeout, svc.ReadTimeout, svc.Retries, svc.CreatedAt); err != nil {
 			return err
 		}
 	}

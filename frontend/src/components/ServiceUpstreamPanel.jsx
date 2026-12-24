@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
+import { Link } from 'react-router-dom'
 import { errorMessage, gatewayUpstreams, services } from '../api/client'
 import DangerConfirm from './DangerConfirm'
 import EmptyState from './EmptyState'
@@ -12,6 +13,7 @@ import { deleteHint, saveHint } from '../utils/lifecycle'
 export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onChanged }) {
   const [upstream, setUpstream] = useState(null)
   const [targets, setTargets] = useState([])
+  const [health, setHealth] = useState(null)
   const [options, setOptions] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -31,11 +33,13 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
       gatewayUpstreams.list(service.environment),
       upstreamID ? gatewayUpstreams.get(upstreamID) : Promise.resolve(null),
       upstreamID ? gatewayUpstreams.listTargets(upstreamID) : Promise.resolve([]),
+      upstreamID ? gatewayUpstreams.health(upstreamID).catch(() => null) : Promise.resolve(null),
     ])
-      .then(([rows, current, targetRows]) => {
+      .then(([rows, current, targetRows, healthRow]) => {
         setOptions(rows || [])
         setUpstream(current)
         setTargets(targetRows || [])
+        setHealth(healthRow)
       })
       .catch((err) => setError(errorMessage(err, '加载负载均衡失败')))
       .finally(() => setLoading(false))
@@ -160,6 +164,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
           <p>
             Upstream <Tag>{upstream?.name || service.upstream_id}</Tag>
             算法 <Tag>{upstream?.algorithm || 'round-robin'}</Tag>
+            {upstream?.id ? <Link to={`/upstreams/${upstream.id}`}>打开 Upstream 详情</Link> : null}
           </p>
           {canWrite && (
             <div style={{ marginBottom: 16, display: 'flex', gap: 12 }}>
@@ -177,6 +182,15 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
             columns={[
               { title: '地址', dataIndex: 'target', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
               { title: '权重', dataIndex: 'weight', width: 80, className: 'tabular-nums' },
+              { title: '管理状态', dataIndex: 'status', width: 100, render: (value) => <Tag>{value || 'enabled'}</Tag> },
+              {
+                title: '健康状态',
+                width: 110,
+                render: (_, row) => {
+                  const item = (health?.targets || []).find((entry) => entry.target_id === row.id)
+                  return <Tag>{item?.health_status || row.last_health_status || 'unknown'}</Tag>
+                },
+              },
               {
                 title: '操作',
                 width: 100,

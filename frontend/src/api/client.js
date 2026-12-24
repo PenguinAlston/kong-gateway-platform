@@ -123,6 +123,7 @@ export const services = {
 }
 
 export const gatewayUpstreams = {
+  capabilities: () => client.get('/upstreams/capabilities').then((r) => r.data),
   list: (environment) => client.get('/upstreams', { params: { environment } }).then((r) => r.data),
   get: (id) => client.get(`/upstreams/${id}`).then((r) => r.data),
   create: (data) => client.post('/upstreams', data).then((r) => r.data),
@@ -132,6 +133,11 @@ export const gatewayUpstreams = {
   createTarget: (id, data) => client.post(`/upstreams/${id}/targets`, data).then((r) => r.data),
   updateTarget: (id, targetId, data) => client.put(`/upstreams/${id}/targets/${targetId}`, data).then((r) => r.data),
   removeTarget: (id, targetId) => client.delete(`/upstreams/${id}/targets/${targetId}`).then((r) => r.data),
+  health: (id) => client.get(`/upstreams/${id}/health`).then((r) => r.data),
+  metrics: (id) => client.get(`/upstreams/${id}/metrics`).then((r) => r.data),
+  updateHealthCheck: (id, data) => client.put(`/upstreams/${id}/health-check`, data).then((r) => r.data),
+  updateFailover: (id, data) => client.put(`/upstreams/${id}/failover-policy`, data).then((r) => r.data),
+  validate: (id) => client.post(`/upstreams/${id}/validate`).then((r) => r.data),
 }
 
 export const routes = {

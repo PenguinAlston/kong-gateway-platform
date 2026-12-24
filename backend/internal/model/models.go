@@ -27,48 +27,157 @@ type Tenant struct {
 }
 
 type Service struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	Name        string    `json:"name"`
-	Protocol    string    `json:"protocol"`
-	Host        string    `json:"host"`
-	Port        int       `json:"port"`
-	Path        string    `json:"path"`
-	Status      string    `json:"status"`
-	KongID      string    `json:"kong_id"`
-	Environment string    `json:"environment"`
-	UpstreamID  string    `json:"upstream_id,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	TenantID       string    `json:"tenant_id"`
+	Name           string    `json:"name"`
+	Protocol       string    `json:"protocol"`
+	Host           string    `json:"host"`
+	Port           int       `json:"port"`
+	Path           string    `json:"path"`
+	Status         string    `json:"status"`
+	KongID         string    `json:"kong_id"`
+	Environment    string    `json:"environment"`
+	UpstreamID     string    `json:"upstream_id,omitempty"`
+	ConnectTimeout int       `json:"connect_timeout"`
+	WriteTimeout   int       `json:"write_timeout"`
+	ReadTimeout    int       `json:"read_timeout"`
+	Retries        int       `json:"retries"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// GatewayHealthCheck is the Upstream-scoped probe and circuit-breaker policy.
+// Kong executes these fields; the platform does not run its own target probes.
+type GatewayHealthCheck struct {
+	ActiveEnabled                bool   `json:"active_enabled"`
+	ActiveType                   string `json:"active_type"`
+	ActiveHTTPPath               string `json:"active_http_path"`
+	ActiveTimeout                int    `json:"active_timeout"`
+	HealthyInterval              int    `json:"healthy_interval"`
+	UnhealthyInterval            int    `json:"unhealthy_interval"`
+	HealthySuccesses             int    `json:"healthy_successes"`
+	UnhealthyHTTPFailures        int    `json:"unhealthy_http_failures"`
+	UnhealthyTCPFailures         int    `json:"unhealthy_tcp_failures"`
+	UnhealthyTimeouts            int    `json:"unhealthy_timeouts"`
+	ActiveHealthyHTTPStatuses    []int  `json:"active_healthy_http_statuses,omitempty"`
+	ActiveUnhealthyHTTPStatuses  []int  `json:"active_unhealthy_http_statuses,omitempty"`
+	PassiveEnabled               bool   `json:"passive_enabled"`
+	PassiveSuccesses             int    `json:"passive_successes"`
+	PassiveHTTPFailures          int    `json:"passive_http_failures"`
+	PassiveTCPFailures           int    `json:"passive_tcp_failures"`
+	PassiveTimeouts              int    `json:"passive_timeouts"`
+	PassiveHealthyHTTPStatuses   []int  `json:"passive_healthy_http_statuses,omitempty"`
+	PassiveUnhealthyHTTPStatuses []int  `json:"passive_unhealthy_http_statuses,omitempty"`
 }
 
 // GatewayUpstream is a Kong Upstream used to load-balance a Service.
 type GatewayUpstream struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	Name        string    `json:"name"`
-	Algorithm   string    `json:"algorithm"`
-	Slots       int       `json:"slots"`
-	HashOn      string    `json:"hash_on"`
-	Environment string    `json:"environment"`
-	Status      string    `json:"status"`
-	KongID      string    `json:"kong_id"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID               string             `json:"id"`
+	TenantID         string             `json:"tenant_id"`
+	Name             string             `json:"name"`
+	DisplayName      string             `json:"display_name"`
+	Description      string             `json:"description"`
+	Algorithm        string             `json:"algorithm"`
+	Slots            int                `json:"slots"`
+	HashOn           string             `json:"hash_on"`
+	HashOnHeader     string             `json:"hash_on_header"`
+	HashFallback     string             `json:"hash_fallback"`
+	HashOnCookie     string             `json:"hash_on_cookie"`
+	HashOnCookiePath string             `json:"hash_on_cookie_path"`
+	HostHeader       string             `json:"host_header"`
+	HealthCheck      GatewayHealthCheck `json:"health_check"`
+	ConnectTimeout   int                `json:"connect_timeout"`
+	WriteTimeout     int                `json:"write_timeout"`
+	ReadTimeout      int                `json:"read_timeout"`
+	Retries          int                `json:"retries"`
+	Environment      string             `json:"environment"`
+	Status           string             `json:"status"`
+	KongID           string             `json:"kong_id"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
 }
 
 // GatewayTarget is one backend address on a GatewayUpstream.
+// Status is the management state. LastHealthStatus is the last observed Kong health.
 type GatewayTarget struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	UpstreamID  string    `json:"upstream_id"`
-	Target      string    `json:"target"`
-	Weight      int       `json:"weight"`
-	Environment string    `json:"environment"`
-	Status      string    `json:"status"`
-	KongID      string    `json:"kong_id"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID                string     `json:"id"`
+	TenantID          string     `json:"tenant_id"`
+	UpstreamID        string     `json:"upstream_id"`
+	Name              string     `json:"name"`
+	Target            string     `json:"target"`
+	Weight            int        `json:"weight"`
+	Enabled           bool       `json:"enabled"`
+	Environment       string     `json:"environment"`
+	Status            string     `json:"status"`
+	KongID            string     `json:"kong_id"`
+	LastHealthStatus  string     `json:"last_health_status"`
+	LastHealthCheckAt *time.Time `json:"last_health_check_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+// GatewayUpstreamSummary adds list/detail counts that are not stored as desired state.
+type GatewayUpstreamSummary struct {
+	GatewayUpstream
+	Services       []string `json:"services"`
+	TargetCount    int      `json:"target_count"`
+	HealthyCount   int      `json:"healthy_count"`
+	UnhealthyCount int      `json:"unhealthy_count"`
+	HealthObserved bool     `json:"health_observed"`
+	SyncState      string   `json:"sync_state"`
+}
+
+// GatewayTargetHealth is one observed Kong health row plus the platform management state.
+type GatewayTargetHealth struct {
+	TargetID          string     `json:"target_id"`
+	Name              string     `json:"name"`
+	Target            string     `json:"target"`
+	Weight            int        `json:"weight"`
+	Enabled           bool       `json:"enabled"`
+	ManagementStatus  string     `json:"management_status"`
+	HealthStatus      string     `json:"health_status"`
+	KongHealth        string     `json:"kong_health,omitempty"`
+	Reason            string     `json:"reason,omitempty"`
+	Observed          bool       `json:"observed"`
+	LastHealthCheckAt *time.Time `json:"last_health_check_at,omitempty"`
+}
+
+// GatewayUpstreamHealth is the live health view for one Upstream.
+type GatewayUpstreamHealth struct {
+	UpstreamID     string                `json:"upstream_id"`
+	Observed       bool                  `json:"observed"`
+	SyncState      string                `json:"sync_state"`
+	Reason         string                `json:"reason,omitempty"`
+	HealthyCount   int                   `json:"healthy_count"`
+	UnhealthyCount int                   `json:"unhealthy_count"`
+	Targets        []GatewayTargetHealth `json:"targets"`
+}
+
+// GatewayUpstreamMetrics reports whether node-level traffic metrics have a real source.
+type GatewayUpstreamMetrics struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason"`
+}
+
+// GatewayCapability is one runtime feature and whether Kong 3.9.5 OSS can execute it.
+type GatewayCapability struct {
+	ID        string `json:"id"`
+	Supported bool   `json:"supported"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// GatewayUpstreamCapabilities is the source of truth for console algorithm and policy options.
+type GatewayUpstreamCapabilities struct {
+	KongVersion         string              `json:"kong_version"`
+	Algorithms          []GatewayCapability `json:"algorithms"`
+	ActiveHealthChecks  bool                `json:"active_health_checks"`
+	PassiveHealthChecks bool                `json:"passive_health_checks"`
+	TargetHealth        bool                `json:"target_health"`
+	ServiceTimeouts     bool                `json:"service_timeouts"`
+	ServiceRetries      bool                `json:"service_retries"`
+	MethodAwareRetries  bool                `json:"method_aware_retries"`
+	Draining            bool                `json:"draining"`
+	TargetMetrics       bool                `json:"target_metrics"`
 }
 
 type Route struct {

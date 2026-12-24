@@ -70,6 +70,7 @@ type KongGateway interface {
 	CreateTarget(ctx context.Context, upstreamID string, body kong.Target) (*kong.Target, error)
 	DeleteTarget(ctx context.Context, upstreamID, targetID string) error
 	ListTargets(ctx context.Context, upstreamID string) ([]kong.Target, error)
+	ListUpstreamHealth(ctx context.Context, upstreamID string) ([]kong.UpstreamHealth, error)
 }
 
 // UpstreamStore persists Kong Upstream and Target rows.
@@ -744,13 +745,29 @@ func (s *GatewayService) pushService(ctx context.Context, svc *model.Service) er
 	if err != nil {
 		return err
 	}
+	if svc.ConnectTimeout == 0 {
+		svc.ConnectTimeout = defaultKongTimeoutMs
+	}
+	if svc.WriteTimeout == 0 {
+		svc.WriteTimeout = defaultKongTimeoutMs
+	}
+	if svc.ReadTimeout == 0 {
+		svc.ReadTimeout = defaultKongTimeoutMs
+	}
+	if svc.Retries == 0 {
+		svc.Retries = defaultKongRetries
+	}
 	body := kong.Service{
-		Name:     KongObjectName(svc.TenantID, svc.Environment, svc.Name),
-		Protocol: svc.Protocol,
-		Host:     host,
-		Port:     svc.Port,
-		Path:     svc.Path,
-		Tags:     ownershipTags(svc.TenantID, svc.Environment, svc.ID, svc.UpdatedAt),
+		Name:           KongObjectName(svc.TenantID, svc.Environment, svc.Name),
+		Protocol:       svc.Protocol,
+		Host:           host,
+		Port:           svc.Port,
+		Path:           svc.Path,
+		ConnectTimeout: svc.ConnectTimeout,
+		WriteTimeout:   svc.WriteTimeout,
+		ReadTimeout:    svc.ReadTimeout,
+		Retries:        svc.Retries,
+		Tags:           ownershipTags(svc.TenantID, svc.Environment, svc.ID, svc.UpdatedAt),
 	}
 	if svc.KongID == "" {
 		created, err := s.kong.CreateService(ctx, body)
@@ -1253,6 +1270,9 @@ func prepareService(svc *model.Service) error {
 	if svc.Status == "" {
 		svc.Status = "active"
 	}
+	if err := prepareFailoverTimeouts(&svc.ConnectTimeout, &svc.WriteTimeout, &svc.ReadTimeout, &svc.Retries); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1307,6 +1327,18 @@ func mergeService(prev, incoming *model.Service) *model.Service {
 	}
 	if incoming.Environment != "" {
 		next.Environment = incoming.Environment
+	}
+	if incoming.ConnectTimeout != 0 {
+		next.ConnectTimeout = incoming.ConnectTimeout
+	}
+	if incoming.WriteTimeout != 0 {
+		next.WriteTimeout = incoming.WriteTimeout
+	}
+	if incoming.ReadTimeout != 0 {
+		next.ReadTimeout = incoming.ReadTimeout
+	}
+	if incoming.Retries != 0 {
+		next.Retries = incoming.Retries
 	}
 	return &next
 }

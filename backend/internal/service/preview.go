@@ -288,12 +288,20 @@ func gatewayUpstreamFields(before, after *model.GatewayUpstream) []model.FieldCh
 	if after != nil {
 		aName, aAlgo, aSlots, aHash, aStatus = after.Name, after.Algorithm, after.Slots, after.HashOn, after.Status
 	}
+	var bHealth, aHealth any
+	if before != nil {
+		bHealth = before.HealthCheck.ActiveEnabled
+	}
+	if after != nil {
+		aHealth = after.HealthCheck.ActiveEnabled
+	}
 	return fieldsOf(
 		fieldPair{"name", bName, aName},
 		fieldPair{"algorithm", bAlgo, aAlgo},
 		fieldPair{"slots", bSlots, aSlots},
 		fieldPair{"hash_on", bHash, aHash},
 		fieldPair{"status", bStatus, aStatus},
+		fieldPair{"active_health_check", bHealth, aHealth},
 	)
 }
 

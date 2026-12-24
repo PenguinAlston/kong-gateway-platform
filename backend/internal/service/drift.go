@@ -205,6 +205,10 @@ func (s *GatewayService) ObserveDrift(ctx context.Context, tenantID, env string,
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "host", s.expectedKongServiceHost(ctx, svc), live.Host)
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "port", strconv.Itoa(svc.Port), strconv.Itoa(live.Port))
 		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "path", svc.Path, live.Path)
+		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "connect_timeout", strconv.Itoa(defaultIfZero(svc.ConnectTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.ConnectTimeout))
+		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "write_timeout", strconv.Itoa(defaultIfZero(svc.WriteTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.WriteTimeout))
+		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "read_timeout", strconv.Itoa(defaultIfZero(svc.ReadTimeout, defaultKongTimeoutMs)), strconv.Itoa(live.ReadTimeout))
+		compareDriftField(&report, "service", svc.ID, svc.Name, svc.KongID, "retries", strconv.Itoa(defaultIfZero(svc.Retries, defaultKongRetries)), strconv.Itoa(live.Retries))
 	}
 	for _, rt := range desired.Routes {
 		report.Checked++
@@ -304,6 +308,17 @@ func (s *GatewayService) observeGatewayUpstreamDrift(ctx context.Context, report
 		compareOwnedTags(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, got.Tags, upstream.TenantID)
 		compareDriftField(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "name", KongObjectName(upstream.TenantID, upstream.Environment, upstream.Name), got.Name)
 		compareDriftField(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "algorithm", upstream.Algorithm, got.Algorithm)
+		if got.Healthchecks != nil && got.Healthchecks.Active != nil {
+			wantEnabled := "false"
+			if upstream.HealthCheck.ActiveEnabled {
+				wantEnabled = "true"
+			}
+			gotEnabled := "false"
+			if got.Healthchecks.Active.Healthy.Interval > 0 || got.Healthchecks.Active.Unhealthy.Interval > 0 {
+				gotEnabled = "true"
+			}
+			compareDriftField(report, "gateway_upstream", upstream.ID, upstream.Name, upstream.KongID, "active_health_check", wantEnabled, gotEnabled)
+		}
 	}
 	for _, target := range desired.GatewayTargets {
 		report.Checked++
@@ -319,7 +334,7 @@ func (s *GatewayService) observeGatewayUpstreamDrift(ctx context.Context, report
 		}
 		compareOwnedTags(report, "gateway_target", target.ID, target.Target, target.KongID, got.Tags, target.TenantID)
 		compareDriftField(report, "gateway_target", target.ID, target.Target, target.KongID, "target", target.Target, got.Target)
-		compareDriftField(report, "gateway_target", target.ID, target.Target, target.KongID, "weight", strconv.Itoa(target.Weight), strconv.Itoa(got.Weight))
+		compareDriftField(report, "gateway_target", target.ID, target.Target, target.KongID, "weight", strconv.Itoa(kongTargetWeight(&target)), strconv.Itoa(got.Weight))
 	}
 }
 

@@ -50,6 +50,7 @@ const paletteItems = [
   { path: '/portal', label: '开发者门户', hint: 'API 管理 · 只读文档、入口与凭证用法' },
   { path: '/guide', label: 'API 接入向导', hint: 'API 管理 · 名称、后端、路径、认证与测试' },
   { path: '/services', label: '服务（高级）', hint: 'API 管理 · Kong Service' },
+  { path: '/upstreams', label: 'Upstreams', hint: 'API 管理 · 后端节点、健康检查与故障转移' },
   { path: '/routes', label: '全部路由（高级）', hint: 'API 管理 · Kong Route' },
   { path: '/debug', label: '在线调试（高级）', hint: 'API 管理 · 独立调试入口' },
   { path: '/mcp', label: 'MCP 网关', hint: 'MCP 管理' },
@@ -87,6 +88,7 @@ function menuFor(role) {
         { key: '/portal', icon: <BookOutlined />, label: '开发者门户' },
         { key: '/guide', icon: <RocketOutlined />, label: 'API 接入向导' },
         { key: '/services', icon: <ApiOutlined />, label: '服务（高级）' },
+        { key: '/upstreams', icon: <CloudServerOutlined />, label: 'Upstreams' },
         { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由（高级）' },
         { key: '/debug', icon: <BugOutlined />, label: '在线调试（高级）' },
       ],
@@ -153,6 +155,7 @@ function selectedMenuKey(pathname, hash) {
   if (pathname === '/portal' || pathname.startsWith('/portal/')) return '/portal'
   if (pathname === '/apps' || pathname.startsWith('/apps/')) return '/apps'
   if (pathname.startsWith('/services')) return '/services'
+  if (pathname.startsWith('/upstreams')) return '/upstreams'
   if (pathname === '/mcp/new') return '/mcp/new'
   if (pathname === '/mcp/consumers') return '/mcp/consumers'
   if (pathname.startsWith('/mcp')) return '/mcp'

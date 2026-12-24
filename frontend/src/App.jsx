@@ -20,6 +20,9 @@ import AuditLogs from './pages/AuditLogs'
 import RequestLogs from './pages/RequestLogs'
 import Alerts from './pages/Alerts'
 import ServiceDetail from './pages/ServiceDetail'
+import Upstreams from './pages/Upstreams'
+import UpstreamCreate from './pages/UpstreamCreate'
+import UpstreamDetail from './pages/UpstreamDetail'
 import Debug from './pages/Debug'
 import Guide from './pages/Guide'
 import McpGateway from './pages/McpGateway'
@@ -58,6 +61,9 @@ export default function App() {
           <Route path="portal/:id" element={<PortalDetail />} />
           <Route path="services" element={<Services />} />
           <Route path="services/:id" element={<ServiceDetail />} />
+          <Route path="upstreams" element={<Upstreams />} />
+          <Route path="upstreams/new" element={<UpstreamCreate />} />
+          <Route path="upstreams/:id" element={<UpstreamDetail />} />
           <Route path="routes" element={<RoutesPage />} />
           <Route path="debug" element={<Debug />} />
           <Route path="mcp" element={<McpGateway />} />

@@ -325,6 +325,10 @@ func (s *GatewayService) AttachServiceUpstream(ctx context.Context, serviceID, u
 	}
 	prev := *svc
 	svc.UpstreamID = upstream.ID
+	svc.ConnectTimeout = upstream.ConnectTimeout
+	svc.WriteTimeout = upstream.WriteTimeout
+	svc.ReadTimeout = upstream.ReadTimeout
+	svc.Retries = upstream.Retries
 	if err := s.services.Update(ctx, svc); err != nil {
 		return nil, err
 	}
@@ -508,13 +512,7 @@ func (s *GatewayService) pushGatewayUpstream(ctx context.Context, item *model.Ga
 	if s.kong == nil {
 		return fmt.Errorf("%w: kong client is required", ErrInvalid)
 	}
-	body := kong.Upstream{
-		Name:      KongObjectName(item.TenantID, item.Environment, item.Name),
-		Algorithm: item.Algorithm,
-		Slots:     item.Slots,
-		HashOn:    item.HashOn,
-		Tags:      ownershipTags(item.TenantID, item.Environment, item.ID, item.UpdatedAt),
-	}
+	body := kongUpstreamBody(item)
 	if item.KongID == "" {
 		created, err := s.kong.CreateUpstream(ctx, body)
 		if err != nil {
@@ -554,7 +552,7 @@ func (s *GatewayService) pushGatewayTarget(ctx context.Context, upstream *model.
 	}
 	body := kong.Target{
 		Target: item.Target,
-		Weight: item.Weight,
+		Weight: kongTargetWeight(item),
 		Tags:   ownershipTags(item.TenantID, item.Environment, item.ID, item.UpdatedAt),
 	}
 	if item.KongID != "" {
@@ -562,7 +560,7 @@ func (s *GatewayService) pushGatewayTarget(ctx context.Context, upstream *model.
 		if err != nil && !kong.NotFound(err) {
 			return err
 		}
-		if err == nil && live.Target == item.Target && live.Weight == item.Weight {
+		if err == nil && live.Target == item.Target && live.Weight == kongTargetWeight(item) {
 			return nil
 		}
 		if err == nil {
@@ -661,6 +659,11 @@ func (s *GatewayService) ensureKongTargetOwned(ctx context.Context, target *mode
 
 func prepareGatewayUpstream(item *model.GatewayUpstream) error {
 	item.Name = strings.TrimSpace(item.Name)
+	item.DisplayName = strings.TrimSpace(item.DisplayName)
+	item.Description = strings.TrimSpace(item.Description)
+	item.HashOnHeader = strings.TrimSpace(item.HashOnHeader)
+	item.HashOnCookie = strings.TrimSpace(item.HashOnCookie)
+	item.HostHeader = strings.TrimSpace(item.HostHeader)
 	if item.Name == "" || item.TenantID == "" {
 		return fmt.Errorf("%w: name and tenant_id are required", ErrInvalid)
 	}
@@ -672,10 +675,8 @@ func prepareGatewayUpstream(item *model.GatewayUpstream) error {
 	if item.Algorithm == "" {
 		item.Algorithm = "round-robin"
 	}
-	switch item.Algorithm {
-	case "round-robin", "consistent-hashing", "least-connections":
-	default:
-		return fmt.Errorf("%w: algorithm must be round-robin, consistent-hashing, or least-connections", ErrInvalid)
+	if !kongAlgorithmSupported(item.Algorithm) {
+		return fmt.Errorf("%w: algorithm %s is not supported by Kong 3.9.5 OSS", ErrInvalid, item.Algorithm)
 	}
 	if item.Slots == 0 {
 		item.Slots = 10000
@@ -686,19 +687,49 @@ func prepareGatewayUpstream(item *model.GatewayUpstream) error {
 	if item.HashOn == "" {
 		item.HashOn = "none"
 	}
-	switch item.HashOn {
-	case "none", "consumer", "ip", "header", "cookie":
-	default:
-		return fmt.Errorf("%w: hash_on must be none, consumer, ip, header, or cookie", ErrInvalid)
+	if item.HashFallback == "" {
+		item.HashFallback = "none"
 	}
-	if item.Status == "" {
-		item.Status = "active"
+	if err := validateHashField(item.HashOn, "hash_on"); err != nil {
+		return err
+	}
+	if err := validateHashField(item.HashFallback, "hash_fallback"); err != nil {
+		return err
+	}
+	if item.HashOn == "header" && item.HashOnHeader == "" {
+		return fmt.Errorf("%w: hash_on_header is required when hash_on is header", ErrInvalid)
+	}
+	if item.HashOn == "cookie" && item.HashOnCookie == "" {
+		return fmt.Errorf("%w: hash_on_cookie is required when hash_on is cookie", ErrInvalid)
+	}
+	if item.HashOnCookiePath == "" {
+		item.HashOnCookiePath = "/"
+	}
+	if item.Algorithm != "consistent-hashing" {
+		item.HashOn = "none"
+		item.HashFallback = "none"
+	}
+	if err := prepareHealthCheck(&item.HealthCheck); err != nil {
+		return err
+	}
+	if err := prepareFailoverTimeouts(&item.ConnectTimeout, &item.WriteTimeout, &item.ReadTimeout, &item.Retries); err != nil {
+		return err
+	}
+	if item.Status == "" || item.Status == "active" {
+		item.Status = "enabled"
+	}
+	if item.Status != "enabled" && item.Status != "disabled" {
+		return fmt.Errorf("%w: status must be enabled or disabled", ErrInvalid)
+	}
+	if item.DisplayName == "" {
+		item.DisplayName = item.Name
 	}
 	return nil
 }
 
 func prepareGatewayTarget(item *model.GatewayTarget) error {
 	item.Target = strings.TrimSpace(item.Target)
+	item.Name = strings.TrimSpace(item.Name)
 	if item.Target == "" || item.UpstreamID == "" || item.TenantID == "" {
 		return fmt.Errorf("%w: target, upstream_id, and tenant_id are required", ErrInvalid)
 	}
@@ -713,11 +744,26 @@ func prepareGatewayTarget(item *model.GatewayTarget) error {
 	if item.Weight == 0 {
 		item.Weight = 100
 	}
-	if item.Weight < 0 || item.Weight > 65535 {
-		return fmt.Errorf("%w: weight must be between 0 and 65535", ErrInvalid)
+	if item.Weight < 1 || item.Weight > 65535 {
+		return fmt.Errorf("%w: weight must be between 1 and 65535", ErrInvalid)
 	}
-	if item.Status == "" {
-		item.Status = "active"
+	if item.Status == "" || item.Status == "active" {
+		item.Status = "enabled"
+		item.Enabled = true
+	}
+	switch item.Status {
+	case "enabled":
+		item.Enabled = true
+	case "disabled":
+		item.Enabled = false
+	default:
+		return fmt.Errorf("%w: target status must be enabled or disabled", ErrInvalid)
+	}
+	if item.LastHealthStatus == "" {
+		item.LastHealthStatus = "unknown"
+	}
+	if item.Name == "" {
+		item.Name = item.Target
 	}
 	env, err := NormalizeEnv(item.Environment)
 	if err != nil {
@@ -732,6 +778,12 @@ func mergeGatewayUpstream(prev, incoming *model.GatewayUpstream) *model.GatewayU
 	if incoming.Name != "" {
 		next.Name = incoming.Name
 	}
+	if incoming.DisplayName != "" {
+		next.DisplayName = incoming.DisplayName
+	}
+	if incoming.Description != "" {
+		next.Description = incoming.Description
+	}
 	if incoming.Algorithm != "" {
 		next.Algorithm = incoming.Algorithm
 	}
@@ -740,6 +792,33 @@ func mergeGatewayUpstream(prev, incoming *model.GatewayUpstream) *model.GatewayU
 	}
 	if incoming.HashOn != "" {
 		next.HashOn = incoming.HashOn
+	}
+	if incoming.HashOnHeader != "" {
+		next.HashOnHeader = incoming.HashOnHeader
+	}
+	if incoming.HashFallback != "" {
+		next.HashFallback = incoming.HashFallback
+	}
+	if incoming.HashOnCookie != "" {
+		next.HashOnCookie = incoming.HashOnCookie
+	}
+	if incoming.HashOnCookiePath != "" {
+		next.HashOnCookiePath = incoming.HashOnCookiePath
+	}
+	if incoming.HostHeader != "" {
+		next.HostHeader = incoming.HostHeader
+	}
+	if incoming.ConnectTimeout != 0 {
+		next.ConnectTimeout = incoming.ConnectTimeout
+	}
+	if incoming.WriteTimeout != 0 {
+		next.WriteTimeout = incoming.WriteTimeout
+	}
+	if incoming.ReadTimeout != 0 {
+		next.ReadTimeout = incoming.ReadTimeout
+	}
+	if incoming.Retries != 0 {
+		next.Retries = incoming.Retries
 	}
 	if incoming.Status != "" {
 		next.Status = incoming.Status
@@ -752,6 +831,9 @@ func mergeGatewayUpstream(prev, incoming *model.GatewayUpstream) *model.GatewayU
 
 func mergeGatewayTarget(prev, incoming *model.GatewayTarget) *model.GatewayTarget {
 	next := *prev
+	if incoming.Name != "" {
+		next.Name = incoming.Name
+	}
 	if incoming.Target != "" {
 		next.Target = incoming.Target
 	}

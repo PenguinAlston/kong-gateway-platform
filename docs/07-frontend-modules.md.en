@@ -37,7 +37,7 @@ frontend/src/
 └── main.jsx
 ```
 
-Page files: `Login.jsx`, `Dashboard.jsx`, `Apis.jsx`, `ApiDetail.jsx`, `Portal.jsx`, `PortalDetail.jsx`, `Guide.jsx`, `Services.jsx`, `ServiceDetail.jsx`, `Routes.jsx`, `Debug.jsx`, `McpGateway.jsx`, `McpOnboard.jsx`, `McpServerDetail.jsx`, `McpConsumers.jsx`, `Apps.jsx`, `Credentials.jsx`, `Quotas.jsx`, `Plugins.jsx`, `ConfigVersions.jsx`, `Alerts.jsx`, `RequestLogs.jsx`, `AuditLogs.jsx`, `Tenants.jsx`, `Clusters.jsx`.
+Page files: `Login.jsx`, `Dashboard.jsx`, `Apis.jsx`, `ApiDetail.jsx`, `Portal.jsx`, `PortalDetail.jsx`, `Guide.jsx`, `Services.jsx`, `ServiceDetail.jsx`, `Upstreams.jsx`, `UpstreamCreate.jsx`, `UpstreamDetail.jsx`, `Routes.jsx`, `Debug.jsx`, `McpGateway.jsx`, `McpOnboard.jsx`, `McpServerDetail.jsx`, `McpConsumers.jsx`, `Apps.jsx`, `Credentials.jsx`, `Quotas.jsx`, `Plugins.jsx`, `ConfigVersions.jsx`, `Alerts.jsx`, `RequestLogs.jsx`, `AuditLogs.jsx`, `Tenants.jsx`, `Clusters.jsx`.
 
 ## 3. Navigation and Roles
 
@@ -46,7 +46,7 @@ The sidebar is grouped into seven business domains: Workbench, API management, M
 | Group | Routes |
 |------|------|
 | Workbench | `/` |
-| API management | `/apis`, `/apis/:id`, `/portal`, `/portal/:id`, `/guide`, `/services`, `/services/:id`, `/routes`, `/debug` |
+| API management | `/apis`, `/apis/:id`, `/portal`, `/portal/:id`, `/guide`, `/services`, `/services/:id`, `/upstreams`, `/upstreams/new`, `/upstreams/:id`, `/routes`, `/debug` |
 | MCP management | `/mcp`, `/mcp/new`, `/mcp/:id`, `/mcp/consumers` |
 | Traffic policy | `/apps`, `/credentials`, `/quotas`, `/plugins` |
 | Release | `/versions` (including `#sync`, `#deck`, `#drift`) |
@@ -114,24 +114,32 @@ Steps: API name → backend → public path → auth → test. Save creates a Se
 
 - Routes: create, edit, and delete routes on that service
 - Plugins: attach to the current service or one of its routes. Structured forms cover `rate-limiting`, `key-auth`, `jwt`, `cors`, `ip-restriction`, and `request-transformer`, with an advanced JSON mode
-- Load balancing: optionally bind a Kong Upstream / Target. A bound service uses the Upstream name as `Service.host`. The algorithm defaults to round-robin. Health checks, cookie/header hashing, and Certificate / SNI are not on this form
+- Load balancing: optionally bind a Kong Upstream / Target. A bound service uses the Upstream name as `Service.host`. Full node, health-check, and timeout settings live on `/upstreams/:id`
 - Effective policies: read-only service vs route plugins, system-managed badges, and duplicate rate-limiting warnings
 - Rate-limit quota
 - Online test: shares `DebugPanel` with `/debug`
 
-### 5.7 All routes `/routes`
+### 5.7 Upstreams `/upstreams`
+
+`/upstreams` lists Upstreams for the current environment, attached Services, algorithm, target counts, and health counts observed from Kong. Drafts that are not on Kong show as unobserved.
+
+`/upstreams/new` creates an Upstream in three steps: basics, targets, then health checks and timeouts, followed by a preview of the Kong objects.
+
+`/upstreams/:id` tabs keep management status separate from health status. Disabled targets sync to Kong with weight 0. Algorithms come from the Kong 3.9.5 OSS capability list. Health is read from `GET /upstreams/{id}/health`. Timeouts and retries sync to attached Services. Node metrics stay unavailable until a real source exists.
+
+### 5.8 All routes `/routes`
 
 Cross-service advanced route list. Shows the service name, path tags, methods, and `strip_path`. “Import OpenAPI” lets the operator pick a service, paste or upload Swagger 2.0 / OpenAPI 3, preview create / update / unchanged, then import the selected rows. When the route quota is exceeded, the preview turns red and the import is rejected as a whole. Import can attach to an API definition.
 
-### 5.8 Online debug `/debug`
+### 5.9 Online debug `/debug`
 
 Advanced entry. Requests go only to the configured Kong data-plane proxy and reuse the top-bar tenant and environment. Send is blocked without a tenant, or when the path matches no route in the current tenant and environment. The result includes status, latency, headers, body preview, matched route, `X-Request-ID`, and copyable curl.
 
-### 5.9 Plugin center `/plugins`
+### 5.10 Plugin center `/plugins`
 
 Discovery and advanced management. Day-to-day policy is edited on service detail or MCP detail. Plugins can attach to a service, route, Consumer, or Global. Only `platform_admin` can create Global plugins, because a shared cluster applies them to every tenant and environment. System-managed plugins are badged and cannot be deleted here.
 
-### 5.10 Apps `/apps` and credentials `/credentials`
+### 5.11 Apps `/apps` and credentials `/credentials`
 
 An App is the caller identity that owns credentials. The default App keeps credentials that existed before Apps, with Kong Consumer name `{tenant}--consumer--default`. New Apps use `{tenant}--app--{slug}`.
 
