@@ -108,7 +108,7 @@ Signed-in tenant users can open read-only docs. Docs come from definition OpenAP
 
 ### 5.5 API onboarding guide `/guide`
 
-Steps: API name → backend → public path → auth → test. Save creates a Service and Route, optionally issues a credential, and tries to write an API catalog mapping. A BISHENG preset is included. Success links to API detail, service detail, and online debug.
+Steps: API name → backend → public path → auth → test. Save creates a Service and Route, optionally issues a credential, and tries to write an API catalog mapping. Success links to API detail, service detail, and online debug.
 
 ### 5.6 Services (advanced) `/services` and service detail `/services/:id`
 
@@ -202,7 +202,7 @@ Tabs:
 - Policy: edit auth, requests-per-minute, and the Tool authorization default (`allow` / `deny`)
 - Effective policies: read-only
 - Online debug: only when `tools.supported=true`. Covers `tools/list` and `tools/call`. Send is blocked without a tenant, or when the Server environment does not match the top bar
-- Client config: pick an MCP Consumer and copy a Cursor / BISHENG / Claude Desktop snippet
+- Client config: pick an MCP Consumer and copy a Cursor / Claude Desktop / other MCP client snippet
 
 `rest_adapter` Streamable HTTP uses POST JSON-RPC. `MCP_SSE_ENABLED` defaults to off, and the built-in runtime then returns 405 for `GET /mcp/runtime/:server_id`. When enabled, GET opens an SSE stream, DELETE ends the session, and the console offers SSE from the capability matrix.
 

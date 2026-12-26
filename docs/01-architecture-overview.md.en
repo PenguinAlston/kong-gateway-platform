@@ -9,18 +9,18 @@
 ## 1. Document Overview
 
 ### 1.1 Background
-Build an **independent, UI-configurable, multi-tenant** enterprise API gateway product around Kong Gateway. It can serve business systems such as Bisheng, and it can also be offered as a general-purpose gateway capability.
+Build an **independent, UI-configurable, multi-tenant** enterprise API gateway product around Kong Gateway.
 
 ### 1.2 Design Goals
 - UI-based configuration, to lower the barrier to use
 - Support for multi-tenancy, multiple users, and multiple environments
-- An independent product that can be reused across different business systems
+- An independent product that is not bound to a specific upstream service
 - Enterprise capabilities such as configuration publishing, rollback, and audit
 - Decoupled from Kong, interacting through standard interfaces
 
 ### 1.3 Design Principles
 - **Separate the data plane from the control plane**: Kong handles traffic; the management platform handles configuration and governance
-- **Independently reusable**: not bound to any specific business system
+- **Independently reusable**: not bound to any specific upstream service
 - **Declarative first**: support UI configuration, while remaining compatible with declarative tools such as decK
 - **Secure by default**: authentication, isolation, and audit are enabled by default
 
@@ -41,7 +41,7 @@ Build an **independent, UI-configurable, multi-tenant** enterprise API gateway p
                                │
           ┌────────────────────┼────────────────────┐
           ▼                    ▼                    ▼
-   Bisheng Backend      Other Services       Custom Services
+   Upstream A           Upstream B           Upstream C
           ▲
           │ Admin API
           │
@@ -67,7 +67,7 @@ Build an **independent, UI-configurable, multi-tenant** enterprise API gateway p
 |------|------|------|----------|
 | Data plane | Kong Gateway | Traffic processing and plugin execution | No |
 | Control plane | Gateway management platform | Configuration, tenants, permissions, publishing, and audit | Yes |
-| Business layer | Bisheng and others | Business logic | No |
+| Upstream services | Connected backends | Business logic | No |
 | Observability layer | Monitoring / logs | Metrics, logs, and alerts | Partially in-house |
 
 ---
@@ -152,19 +152,17 @@ Edit config → Save draft → Create version → Publish to Kong → Record aud
 
 ---
 
-## 8. Integration with Business Systems
-
-Using Bisheng as an example:
+## 8. Upstream Integration
 
 | Integration item | Approach |
 |--------|------|
-| Routing | Kong forwards the configured paths to the Bisheng backend |
+| Routing | Kong forwards the configured paths to the upstream service |
 | Authentication | The gateway authenticates centrally and propagates user information |
 | Tenant | Extract the tenant ID from the token/header and propagate it |
 | Rate limiting | Rate-limit by tenant/user at the gateway layer |
 | Logs | The gateway collects access logs centrally |
 
-Business systems should require as little modification as possible, and should rely mainly on header propagation.
+Upstream services should require as little modification as possible, and should rely mainly on header propagation.
 
 ---
 
@@ -230,6 +228,6 @@ Kubernetes deployment and multi-cluster management will be supported later.
 
 ## 13. Summary
 
-This architecture uses Kong as the data plane and a purpose-built management platform as the control plane, decoupled through the Admin API. As an independent product, the management platform provides enterprise capabilities such as multi-tenancy, UI configuration, publishing and rollback, and audit, and it can serve Bisheng and other business systems.
+This architecture uses Kong as the data plane and a purpose-built management platform as the control plane, decoupled through the Admin API. As an independent product, the management platform provides enterprise capabilities such as multi-tenancy, UI configuration, publishing and rollback, and audit.
 
 Core principle: **Kong handles traffic; the management platform handles configuration and governance.**

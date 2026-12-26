@@ -431,7 +431,7 @@ export default function McpServerDetailPage() {
       label: '客户端配置',
       children: server ? (
         <Card>
-          <Paragraph>将以下片段复制到 Cursor、BISHENG 或 Claude Desktop 的 MCP 配置中，并把占位符替换为该 MCP Consumer 签发的凭证。</Paragraph>
+          <Paragraph>将以下片段复制到 Cursor、Claude Desktop 或其他 MCP 客户端的配置中，并把占位符替换为该 MCP Consumer 签发的凭证。</Paragraph>
           <Select
             allowClear
             style={{ width: 360, marginBottom: 12 }}

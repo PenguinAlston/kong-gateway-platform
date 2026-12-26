@@ -16,13 +16,10 @@ const STEP_FIELDS = [
   ['auth'],
 ]
 
-const bishengPreset = {
-  service_name: 'bisheng',
+const guideDefaults = {
   protocol: 'http',
-  host: 'bisheng.internal',
-  port: 7860,
+  port: 8080,
   path: '/',
-  route_name: 'bisheng-api',
   route_path: '/api/v1',
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   strip_path: false,
@@ -128,12 +125,11 @@ export default function GuidePage() {
         layout="vertical"
         validateTrigger="onBlur"
         onFinish={onFinish}
-        initialValues={{ ...bishengPreset, environment }}
+        initialValues={{ ...guideDefaults, environment }}
         style={{ maxWidth: 640 }}
         disabled={!canWrite || Boolean(result)}
       >
         <div style={{ display: step === 0 ? 'block' : 'none' }}>
-          <Button style={{ marginBottom: 16 }} onClick={() => form.setFieldsValue(bishengPreset)}>使用毕昇 (BISHENG) 预设</Button>
           <Form.Item
             name="service_name"
             label="API 名称"

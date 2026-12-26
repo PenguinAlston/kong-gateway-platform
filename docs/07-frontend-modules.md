@@ -108,7 +108,7 @@ frontend/src/
 
 ### 5.5 API 接入向导 `/guide`
 
-步骤：API 名称 → 后端 → 对外路径 → 认证 → 测试。保存时创建 Service 与 Route，可选签发凭证，并尽量写入 API 目录映射。内置毕昇（BISHENG）预设。成功后链接到 API 详情、服务详情和在线调试。
+步骤：API 名称 → 后端 → 对外路径 → 认证 → 测试。保存时创建 Service 与 Route，可选签发凭证，并尽量写入 API 目录映射。成功后链接到 API 详情、服务详情和在线调试。
 
 ### 5.6 服务（高级）`/services` 与服务详情 `/services/:id`
 
@@ -209,7 +209,7 @@ frontend/src/
 - 策略：编辑认证、每分钟限流和 Tool 授权默认（`allow` / `deny`）
 - 生效策略：只读
 - 在线调试：仅当 `tools.supported=true`。覆盖 `tools/list` 与 `tools/call`。未选择租户，或 Server 环境与顶栏不一致时不能发送
-- 客户端配置：可选择 MCP Consumer，复制 Cursor / BISHENG / Claude Desktop 片段
+- 客户端配置：可选择 MCP Consumer，复制 Cursor / Claude Desktop 或其他 MCP 客户端片段
 
 `rest_adapter` 的 Streamable HTTP 使用 POST JSON-RPC。`MCP_SSE_ENABLED` 默认关闭，此时内置运行时 `GET /mcp/runtime/:server_id` 返回 405。开启后 GET 打开 SSE 流，DELETE 结束会话，控制台按能力矩阵提供 SSE 选项。
 
