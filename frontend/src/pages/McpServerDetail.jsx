@@ -1,8 +1,21 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  Alert, Button, Card, Descriptions, Form, InputNumber, Modal, Select, Skeleton, Space, Tabs, Tag, Typography, message,
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Form,
+  InputNumber,
+  Select,
+  Skeleton,
+  Space,
+  Tabs,
+  Tag,
+  Typography,
+  message,
 } from 'antd'
+import FormDrawer from '../components/FormDrawer'
 import { ArrowLeftOutlined, ApiOutlined, EditOutlined } from '@ant-design/icons'
 import { errorMessage, mcp, mcpConsumers, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -513,20 +526,19 @@ export default function McpServerDetailPage() {
           <Tabs activeKey={activeTab} onChange={openTab} items={tabItems} />
         </>
       ) : null}
-      <Modal
+      <FormDrawer
         title="编辑 MCP Server"
         open={editOpen}
-        onCancel={() => confirmDiscard(form, () => setEditOpen(false))}
-        onOk={() => form.submit()}
+        onClose={() => confirmDiscard(form, () => setEditOpen(false))}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
         maskClosable={!saving}
-        width={640}
+        width={560}
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave}>
           <McpServerFormFields capabilities={capabilities} editing={server} />
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 MCP Server"

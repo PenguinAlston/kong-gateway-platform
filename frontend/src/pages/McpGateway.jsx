@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Button, Form, Modal, Space, Table, Tag, message } from 'antd'
+import { Button, Form, Space, Table, Tag, message } from 'antd'
+import FormDrawer from '../components/FormDrawer'
 import { EditOutlined, PlusOutlined, ProfileOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -207,20 +208,19 @@ export default function McpGatewayPage() {
         ]}
       />
 
-      <Modal
+      <FormDrawer
         title="编辑 MCP Server"
         open={open}
-        onCancel={closeModal}
-        onOk={() => form.submit()}
+        onClose={closeModal}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
         maskClosable={!saving}
-        width={640}
+        width={560}
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave}>
           <McpServerFormFields capabilities={capabilities} editing={editing} />
         </Form>
-      </Modal>
+      </FormDrawer>
 
       <DangerConfirm
         open={Boolean(pending)}

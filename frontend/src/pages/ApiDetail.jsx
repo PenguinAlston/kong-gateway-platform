@@ -1,8 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  Alert, Button, Descriptions, Form, Input, Modal, Select, Skeleton, Space, Table, Tabs, Tag, Upload, message,
+  Alert,
+  Button,
+  Descriptions,
+  Form,
+  Input,
+  Select,
+  Skeleton,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+  Upload,
+  message,
 } from 'antd'
+import FormDrawer from '../components/FormDrawer'
+import FormModal from '../components/FormModal'
 import { ArrowLeftOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   apis, apps, configVersions, dashboard, deployments as deploymentApi, errorMessage, routes, services, subscriptions,
@@ -552,7 +566,7 @@ export default function ApiDetailPage() {
           />
         </>
       )}
-      <Modal
+      <FormModal
         title={editingVersion ? '编辑版本' : '新建版本'}
         open={versionOpen}
         onCancel={() => confirmDiscard(versionForm, () => { setVersionOpen(false); setEditingVersion(null) })}
@@ -568,8 +582,8 @@ export default function ApiDetailPage() {
             <Select options={[{ value: 'draft' }, { value: 'published' }, { value: 'deprecated' }]} />
           </Form.Item>
         </Form>
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title="授权应用访问该 API"
         open={subscriptionOpen}
         onCancel={() => confirmDiscard(subscriptionForm, () => setSubscriptionOpen(false))}
@@ -590,8 +604,8 @@ export default function ApiDetailPage() {
             <Select mode="multiple" allowClear options={mappedRouteOptions} />
           </Form.Item>
         </Form>
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title="映射服务或路由"
         open={mappingOpen}
         onCancel={() => confirmDiscard(mappingForm, () => setMappingOpen(false))}
@@ -622,25 +636,25 @@ export default function ApiDetailPage() {
             />
           </Form.Item>
         </Form>
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormDrawer
         title={openapiTarget ? `上传 OpenAPI · ${openapiTarget.version}` : '上传 OpenAPI'}
         open={openapiOpen}
-        onCancel={() => confirmDiscard(openapiForm, () => { setOpenapiOpen(false); setOpenapiTarget(null) })}
-        onOk={() => openapiForm.submit()}
+        onClose={() => confirmDiscard(openapiForm, () => { setOpenapiOpen(false); setOpenapiTarget(null) })}
+        onSubmit={() => openapiForm.submit()}
         confirmLoading={saving}
-        destroyOnClose
-        width={720}
+        maskClosable={!saving}
+        width={640}
       >
         <Form form={openapiForm} layout="vertical" onFinish={onSaveOpenAPI}>
           <Upload accept=".json,.yaml,.yml,.txt" maxCount={1} showUploadList={false} beforeUpload={beforeUpload}>
             <Button icon={<UploadOutlined />} style={{ marginBottom: 12 }}>选择文件</Button>
           </Upload>
           <Form.Item name="document" label="文档" rules={[{ required: true, message: '请粘贴或上传 Swagger / OpenAPI 文档' }]}>
-            <Input.TextArea rows={12} spellCheck={false} />
+            <Input.TextArea rows={16} spellCheck={false} />
           </Form.Item>
         </Form>
-      </Modal>
+      </FormDrawer>
       <OpenAPIImportModal
         open={importOpen}
         services={envServices}

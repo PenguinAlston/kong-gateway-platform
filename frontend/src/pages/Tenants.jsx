@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Table, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { currentUser, errorMessage, tenants, users } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -141,20 +143,26 @@ export default function TenantsPage() {
           { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
         ]}
       />
-      <Modal title="新建租户" open={open} onCancel={() => confirmDiscard(form, () => setOpen(false))} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
+      <FormModal title="新建租户" open={open} onCancel={() => confirmDiscard(form, () => setOpen(false))} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onCreate} initialValues={{ plan: 'free', quota_routes: 50, quota_qps: 100 }}>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入租户名称' }]}><Input /></Form.Item>
-          <Form.Item name="code" label="编码" rules={[{ required: true, message: '请输入租户编码' }]}><Input autoComplete="off" /></Form.Item>
+          <FormGrid>
+            <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入租户名称' }]}><Input /></Form.Item>
+            <Form.Item name="code" label="编码" rules={[{ required: true, message: '请输入租户编码' }]}><Input autoComplete="off" /></Form.Item>
+          </FormGrid>
           <Form.Item name="plan" label="套餐">
             <Select options={[{ value: 'free', label: '免费版' }, { value: 'pro', label: '专业版' }, { value: 'enterprise', label: '企业版' }]} />
           </Form.Item>
-          <Form.Item name="quota_routes" label="路由配额"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="quota_qps" label="QPS 配额"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="admin_username" label="租户管理员用户名"><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="admin_password" label="租户管理员密码"><Input.Password autoComplete="new-password" /></Form.Item>
+          <FormGrid>
+            <Form.Item name="quota_routes" label="路由配额"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="quota_qps" label="QPS 配额"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+          </FormGrid>
+          <FormGrid>
+            <Form.Item name="admin_username" label="租户管理员用户名"><Input autoComplete="off" /></Form.Item>
+            <Form.Item name="admin_password" label="租户管理员密码"><Input.Password autoComplete="new-password" /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
-      <Modal title="新建用户" open={userOpen} onCancel={() => confirmDiscard(userForm, () => setUserOpen(false))} onOk={() => userForm.submit()} confirmLoading={saving} destroyOnClose>
+      </FormModal>
+      <FormModal title="新建用户" open={userOpen} onCancel={() => confirmDiscard(userForm, () => setUserOpen(false))} onOk={() => userForm.submit()} confirmLoading={saving} destroyOnClose>
         <Form form={userForm} layout="vertical" validateTrigger="onBlur" onFinish={onUser} initialValues={{ role: 'tenant_user' }}>
           {isAdmin && (
             <Form.Item name="tenant_id" label="所属租户" rules={[{ required: true, message: '请选择租户' }]}>
@@ -165,13 +173,15 @@ export default function TenantsPage() {
               />
             </Form.Item>
           )}
-          <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="password" label="密码" rules={[{ required: true, min: 8, message: '密码至少 8 位' }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          <FormGrid>
+            <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}><Input autoComplete="off" /></Form.Item>
+            <Form.Item name="password" label="密码" rules={[{ required: true, min: 8, message: '密码至少 8 位' }]}><Input.Password autoComplete="new-password" /></Form.Item>
+          </FormGrid>
           <Form.Item name="role" label="角色">
             <Select options={[{ value: 'tenant_admin', label: '租户管理员' }, { value: 'tenant_user', label: '租户用户' }]} />
           </Form.Item>
         </Form>
-      </Modal>
+      </FormModal>
     </div>
   )
 }

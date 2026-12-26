@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Button, Form, Input, InputNumber, Modal, Select, Table, Tabs, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Table, Tabs, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { alertEvents, alertRules, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -163,13 +165,15 @@ export default function AlertsPage() {
           />
         ) },
       ]} />
-      <Modal title="新建告警" open={open} onCancel={() => confirmDiscard(form, () => setOpen(false))} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
+      <FormModal title="新建告警" open={open} onCancel={() => confirmDiscard(form, () => setOpen(false))} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onCreate} initialValues={{ metric: 'error_rate', threshold: 5, window_minutes: 5 }}>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入规则名称' }]}><Input /></Form.Item>
-          <Form.Item name="metric" label="指标">
-            <Select options={[{ value: 'error_rate', label: '错误率 %' }, { value: 'latency_ms', label: '平均延迟 ms' }]} />
-          </Form.Item>
-          <Form.Item name="threshold" label="阈值" rules={[{ required: true, message: '请输入阈值' }]}><InputNumber style={{ width: '100%' }} /></Form.Item>
+          <FormGrid>
+            <Form.Item name="metric" label="指标">
+              <Select options={[{ value: 'error_rate', label: '错误率 %' }, { value: 'latency_ms', label: '平均延迟 ms' }]} />
+            </Form.Item>
+            <Form.Item name="threshold" label="阈值" rules={[{ required: true, message: '请输入阈值' }]}><InputNumber style={{ width: '100%' }} /></Form.Item>
+          </FormGrid>
           <Form.Item name="window_minutes" label="冷却窗口（分钟）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
           <Form.Item
             name="webhook_url"
@@ -182,7 +186,7 @@ export default function AlertsPage() {
             <Input placeholder="https://hooks.example.com/alerts" />
           </Form.Item>
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除告警规则"

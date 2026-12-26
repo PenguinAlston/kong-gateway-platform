@@ -1,8 +1,21 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Select, Switch, Table, Tabs, Tag, message,
+  Alert,
+  Button,
+  Descriptions,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Switch,
+  Table,
+  Tabs,
+  Tag,
+  message,
 } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, gatewayUpstreams } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -278,14 +291,18 @@ export default function UpstreamDetailPage() {
           },
         ]}
       />
-      <Modal title="添加 Target" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
+      <FormModal title="添加 Target" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
         <Form form={form} layout="vertical" onFinish={onSaveTarget} initialValues={{ weight: 100, enabled: true }}>
-          <Form.Item name="name" label="节点名称"><Input /></Form.Item>
-          <Form.Item name="target" label="地址" rules={[{ required: true, message: '请输入 host:port' }]}><Input placeholder="10.0.0.11:8080" /></Form.Item>
-          <Form.Item name="weight" label="权重"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          <FormGrid>
+            <Form.Item name="name" label="节点名称"><Input /></Form.Item>
+            <Form.Item name="target" label="地址" rules={[{ required: true, message: '请输入 host:port' }]}><Input placeholder="10.0.0.11:8080" /></Form.Item>
+          </FormGrid>
+          <FormGrid>
+            <Form.Item name="weight" label="权重"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 Target"

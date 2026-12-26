@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-26
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -239,6 +239,15 @@ Single-cluster Upstream / Target governance on top of PR3-16. Kong 3.9.5 OSS rem
 - [x] Console Upstream list, create wizard, and detail tabs; metrics shown only when a real source exists
 - [x] Validate / Deploy / Verify / Drift include health checks, target weights, and service timeouts
 - [x] Tests for health mapping, disabled target weight 0, timeout sync, unsupported algorithm, and prod draft isolation
+
+## Console modal input UX (2026-12-26)
+
+Make create/edit dialogs usable without long page scrolling. Keep save semantics unchanged.
+
+- [x] Constrain every modal to the viewport: sticky title/actions, scroll only the form body, focus the first field
+- [x] Compact high-frequency forms (service, route, plugin, MCP, tenant) and collapse advanced timeout fields
+- [x] Move long-text editors (OpenAPI, YAML, MCP Tool/Resource/Prompt, MCP Server edit) into side drawers
+
 ## OpenAPI / Swagger Route Import (2026-12-20)
 
 在「全部路由」页导入 Swagger 2.0 / OpenAPI 3 文档：按路径合并为一条路由，带参数的路径转成精确正则，预览后勾选导入到已有的服务。

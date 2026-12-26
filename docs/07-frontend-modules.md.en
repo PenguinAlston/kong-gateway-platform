@@ -27,6 +27,9 @@ frontend/src/
 │   ├── EffectivePoliciesPanel.jsx
 │   ├── ServiceUpstreamPanel.jsx
 │   ├── OpenAPIImportModal.jsx
+│   ├── FormModal.jsx          # Viewport modal: sticky title/actions, scrolling body
+│   ├── FormDrawer.jsx         # Side drawer for long text and complex config
+│   ├── FormGrid.jsx           # Two-column layout for related fields
 │   └── PluginFields.jsx
 ├── context/ConsoleContext.jsx
 ├── hooks/                     # useConsoleLoad, useDebouncedValue
@@ -214,6 +217,9 @@ The current console actually follows:
 - Writes: `tenant_user` and a platform admin with no tenant selected cannot submit write actions
 - Dangerous actions: `DangerConfirm`; prod delete/rollback requires typing the resource name
 - Forms: blur validation, submit loading, confirm discard when closing an unsaved form
+- Dialogs: stay inside the viewport, keep title and save/cancel visible, scroll only the body, and focus the first field on open
+- Short forms: related fields sit in two columns; timeout and other advanced fields stay collapsed by default
+- Long text: OpenAPI, YAML, MCP Tool/Resource/Prompt, and MCP Server edit use a side drawer
 - Long text: ellipsis plus tooltip
 - Numeric columns: tabular figures
 - Keyboard: skip to main content, Ctrl/Cmd+K quick jump

@@ -1,4 +1,5 @@
-import { Alert, Form, Input, InputNumber, Select, Typography } from 'antd'
+import { Alert, Collapse, Form, Input, InputNumber, Select, Typography } from 'antd'
+import FormGrid from './FormGrid'
 import { ENVIRONMENTS } from '../utils/format'
 import {
   AUTH_OPTIONS,
@@ -20,22 +21,26 @@ export default function McpServerFormFields({ capabilities, editing }) {
 
   return (
     <>
-      <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}><Input autoComplete="off" /></Form.Item>
-      <Form.Item name="slug" label="Slug" extra="留空则根据名称生成，同一租户和环境内唯一"><Input autoComplete="off" /></Form.Item>
+      <FormGrid>
+        <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}><Input autoComplete="off" /></Form.Item>
+        <Form.Item name="slug" label="Slug" extra="留空则根据名称生成，同一租户和环境内唯一"><Input autoComplete="off" /></Form.Item>
+      </FormGrid>
       <Form.Item name="description" label="描述"><Input.TextArea rows={2} /></Form.Item>
-      <Form.Item name="env" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
-      <Form.Item name="mode" label="模式" rules={[{ required: true }]}>
-        <Select
-          options={MODE_OPTIONS}
-          disabled={Boolean(editing)}
-          onChange={(nextMode) => {
-            const allowed = allowedTransportOptions(capabilities, nextMode).map((item) => item.value)
-            if (!allowed.includes(form.getFieldValue('transport'))) {
-              form.setFieldsValue({ transport: allowed[0] || 'streamable_http' })
-            }
-          }}
-        />
-      </Form.Item>
+      <FormGrid>
+        <Form.Item name="env" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
+        <Form.Item name="mode" label="模式" rules={[{ required: true }]}>
+          <Select
+            options={MODE_OPTIONS}
+            disabled={Boolean(editing)}
+            onChange={(nextMode) => {
+              const allowed = allowedTransportOptions(capabilities, nextMode).map((item) => item.value)
+              if (!allowed.includes(form.getFieldValue('transport'))) {
+                form.setFieldsValue({ transport: allowed[0] || 'streamable_http' })
+              }
+            }}
+          />
+        </Form.Item>
+      </FormGrid>
       <Form.Item
         name="transport"
         label="传输协议"
@@ -73,14 +78,31 @@ export default function McpServerFormFields({ capabilities, editing }) {
         <Paragraph type="secondary">REST 转 MCP 会把 Kong 上游指向平台内置运行时，无需填写外部地址。</Paragraph>
       )}
       <Form.Item name="gateway_path" label="网关路径" extra="留空则使用 /mcp/<租户>/<slug>"><Input placeholder="/mcp/acme/orders" autoComplete="off" /></Form.Item>
-      <Form.Item name="auth_type" label="认证方式"><Select options={AUTH_OPTIONS} /></Form.Item>
-      <Form.Item name="rate_limit_rpm" label="每分钟限流"><InputNumber min={0} style={{ width: '100%' }} placeholder="0 表示不限流" /></Form.Item>
-      <Form.Item name="read_timeout_ms" label="读超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
-      <Form.Item name="write_timeout_ms" label="写超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
-      <Form.Item name="connect_timeout_ms" label="连接超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
-      {editing && (
-        <Form.Item name="status" label="状态"><Select options={[{ value: 'active', label: 'active' }, { value: 'disabled', label: 'disabled' }]} /></Form.Item>
-      )}
+      <FormGrid>
+        <Form.Item name="auth_type" label="认证方式"><Select options={AUTH_OPTIONS} /></Form.Item>
+        <Form.Item name="rate_limit_rpm" label="每分钟限流"><InputNumber min={0} style={{ width: '100%' }} placeholder="0 表示不限流" /></Form.Item>
+      </FormGrid>
+      <Collapse
+        className="advanced-settings"
+        ghost
+        defaultActiveKey={editing ? ['advanced'] : []}
+        items={[{
+          key: 'advanced',
+          label: '高级设置',
+          children: (
+            <>
+              <FormGrid>
+                <Form.Item name="read_timeout_ms" label="读超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item name="write_timeout_ms" label="写超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
+              </FormGrid>
+              <Form.Item name="connect_timeout_ms" label="连接超时 (ms)"><InputNumber min={1000} style={{ width: '100%' }} /></Form.Item>
+              {editing && (
+                <Form.Item name="status" label="状态"><Select options={[{ value: 'active', label: 'active' }, { value: 'disabled', label: 'disabled' }]} /></Form.Item>
+              )}
+            </>
+          ),
+        }]}
+      />
     </>
   )
 }

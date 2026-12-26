@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Select, Table, Tag, message } from 'antd'
+import { Alert, Button, Form, Input, Select, Table, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { apps, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -152,7 +154,7 @@ export default function AppsPage() {
           },
         ]}
       />
-      <Modal
+      <FormModal
         title={editing ? '编辑应用' : '新建应用'}
         open={open}
         destroyOnClose
@@ -161,10 +163,12 @@ export default function AppsPage() {
         onOk={() => form.submit()}
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave} initialValues={{ status: 'active' }}>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入应用名称' }]}><Input /></Form.Item>
-          <Form.Item name="slug" label="标识" extra={editing ? '创建后不能修改标识' : '留空则按名称生成'}>
-            <Input disabled={Boolean(editing)} />
-          </Form.Item>
+          <FormGrid>
+            <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入应用名称' }]}><Input /></Form.Item>
+            <Form.Item name="slug" label="标识" extra={editing ? '创建后不能修改标识' : '留空则按名称生成'}>
+              <Input disabled={Boolean(editing)} />
+            </Form.Item>
+          </FormGrid>
           <Form.Item name="description" label="说明"><Input.TextArea rows={3} /></Form.Item>
           {editing ? (
             <Form.Item name="status" label="状态">
@@ -172,7 +176,7 @@ export default function AppsPage() {
             </Form.Item>
           ) : null}
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除应用"

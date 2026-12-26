@@ -1,8 +1,26 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  Alert, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Switch, Table, Tabs, Tag, Tooltip, message,
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Form,
+  Input,
+  InputNumber,
+  Radio,
+  Select,
+  Skeleton,
+  Switch,
+  Table,
+  Tabs,
+  Tag,
+  Tooltip,
+  message,
 } from 'antd'
+import FormDrawer from '../components/FormDrawer'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { ArrowLeftOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, quotas, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -416,7 +434,7 @@ export default function ServiceDetailPage() {
           />
         </>
       )}
-      <Modal
+      <FormModal
         title="编辑路由"
         open={routeOpen}
         onCancel={() => confirmDiscard(routeForm, () => { setRouteOpen(false); setEditingRoute(null) })}
@@ -428,22 +446,24 @@ export default function ServiceDetailPage() {
         <Form form={routeForm} layout="vertical" validateTrigger="onBlur" onFinish={onSaveRoute}>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入路由名称' }]}><Input /></Form.Item>
           <Form.Item name="paths" label="路径（每行一个）" rules={[{ required: true, message: '请输入至少一条路径' }]}>
-            <Input.TextArea rows={4} placeholder="/api/users" />
+            <Input.TextArea rows={3} placeholder="/api/users" />
           </Form.Item>
-          <Form.Item name="methods" label="方法">
-            <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
-          </Form.Item>
-          <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+          <FormGrid>
+            <Form.Item name="methods" label="方法">
+              <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
+            </Form.Item>
+            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormDrawer
         title={editingPlugin ? '编辑插件' : '添加插件'}
         open={pluginOpen}
-        onCancel={() => confirmDiscard(pluginForm, () => { setPluginOpen(false); setEditingPlugin(null) })}
-        onOk={() => pluginForm.submit()}
+        onClose={() => confirmDiscard(pluginForm, () => { setPluginOpen(false); setEditingPlugin(null) })}
+        onSubmit={() => pluginForm.submit()}
         confirmLoading={savingPlugin}
-        destroyOnClose
-        width={720}
+        maskClosable={!savingPlugin}
+        width={640}
       >
         <Form form={pluginForm} layout="vertical" validateTrigger="onBlur" onFinish={onSavePlugin}>
           {editingPlugin && isSystemPlugin(editingPlugin) && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="这是系统托管插件，修改配置可能影响认证或限流。" />}
@@ -464,7 +484,7 @@ export default function ServiceDetailPage() {
             </Form.Item>
           ) : null}
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pendingRoute)}
         title="删除路由"
