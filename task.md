@@ -95,7 +95,7 @@
 - [x] **行内编辑与可读列表**：服务、路由（含 `strip_path` 和按环境过滤的服务选择）、插件（启用开关，挂到服务或路由）可编辑；列表显示服务名而不是 UUID；路径和方法用 Tag；系统托管插件有徽章
 - [x] **结构化插件表单**：`rate-limiting`、`key-auth`、`jwt`、`cors`、`ip-restriction`、`request-transformer` 用表单配置，可切换「高级 JSON 模式」并做客户端 JSON 校验
 - [x] **凭证体验**：租户范围说明、`expires_at` 日期选择和列表列、轮换旧密钥立即失效的二次确认
-- [x] **业务系统接入向导**：服务 → 路由 → 认证/限流 → 验证，内置毕昇 (BISHENG) 预设
+- [x] **API 接入向导**：服务 → 路由 → 认证/限流 → 验证
 - [x] **在线调试与 curl**：独立调试页和服务详情测试页，调用调试代理，一键复制 curl
 - [x] **告警历史与审计 diff UI**：仪表盘趋势与最近告警；告警历史页签；审计字段级 before/after；decK 导入前 dry-run 预览
 - [x] **测试**：覆盖 RBAC、预览 diff、增强环境同步、审计钩子、告警历史、调试代理 SSRF 防护、decK dry-run
@@ -258,6 +258,13 @@ Add a console assistant that can inspect gateway configuration and apply changes
 - [x] Add a console drawer for chat, confirmation cards, one-time secrets, and memory management
 - [x] Document `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` and assistant behavior in README and docs
 - [x] Keep assistant queries inside the current tenant; require a selected tenant before reading tenant configuration
+
+## Independent product copy (2026-12-26)
+
+Remove customer-specific positioning so the console and docs describe a standalone gateway product.
+
+- [x] Remove Bisheng and “other business systems” wording from architecture docs, frontend modules, and the API guide preset
+- [x] Keep MCP client copy generic: Cursor, Claude Desktop, or another MCP client
 
 ## Console modal input UX (2026-12-26)
 
