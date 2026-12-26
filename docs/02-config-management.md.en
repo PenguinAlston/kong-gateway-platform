@@ -10,21 +10,21 @@ The management platform's configuration center is responsible for:
 
 ## 2. Core Concepts
 
-`dev` keeps labeled fast-apply: saving a service, route, plugin, or MCP resource writes the platform database and syncs to Kong immediately, and skips approval. `staging` still live-syncs. `prod` saves write desired state only and do not call Kong. Deploy validates first, then uses the existing push adapter, and marks success only after Kong read-back matches the pushed IDs and fields. When the tenant or platform policy is on, prod Deploy needs an approver distinct from the editor; unauthorized Deploy returns 403. Failed Deployments can be retried without duplicating Kong objects. Credential issue, rotate, and revoke stay immediate.
+`dev` / `staging` saves of a service, route, plugin, or MCP resource take effect immediately and skip approval. `prod` saves write desired state only. Publish validates first, then applies the configuration, and marks success only after the applied IDs and fields match. When the tenant or platform policy is on, prod publish needs an approver distinct from the editor; unauthorized publish returns 403. Failed Deployments can be retried. Credential issue, rotate, and revoke stay immediate.
 
 | Concept | Description |
 |------|------|
-| Fast-apply | `dev` saves push to Kong immediately, and the console labels that behavior |
-| Desired state | `prod` saves update the platform database only; Kong stays on the last successful Deploy |
+| Immediate apply | `dev` / `staging` saves take effect immediately |
+| Desired state | `prod` saves update the platform database only; the gateway stays on the last successful publish |
 | Version snapshot | Records the full configuration at a point in time, with a version number, for comparison. New revisions include `mcp_upstreams`, `mcp_servers`, and `mcp_tools` |
-| Save version snapshot | Captures the current platform configuration. A `prod` snapshot does not push Kong and does not create a Deployment |
-| Deploy | Validates desired state, pushes Kong, records a revision after read-back succeeds, and creates a Deployment |
+| Save version snapshot | Captures the current platform configuration. A `prod` snapshot does not publish and does not create a Deployment |
+| Deploy | Validates desired state and publishes it, records a revision after verification succeeds, and creates a Deployment |
 | Approval | When the policy is on, prod Deploy needs another admin to approve or reject; audit records approve / reject |
 | Rollback | Restores only a revision recorded by a successful Deployment, not an undeployed snapshot, and creates a new Deployment job |
 | Drift detection | Read-only comparison of the last successful revision with Kong services, routes, plugins, and MCP objects on the default cluster. Untagged foreign objects are reported and not auto-deleted. Tenant scope hides other tenants' objects |
-| Reconcile | Creates an explicit Deployment, re-applies the last successful revision to the default cluster, and writes audit. It does not silently overwrite Kong with the current prod draft. When approval is on, prod Reconcile needs a distinct approver the same way Deploy does |
+| Reconcile | Creates an explicit Deployment, re-publishes the last successful revision to the default cluster, and writes audit. It does not silently publish the current prod draft. When approval is on, prod Reconcile needs a distinct approver the same way Deploy does |
 | Deployment | One Deploy, environment promotion, rollback, or Reconcile job with `pending` / `running` / `succeeded` / `failed`, logs, read-back verify, and a failure reason; failed jobs can be retried |
-| Credentials | Issue, rotate, and revoke still sync to Kong immediately and do not wait for Deploy |
+| Credentials | Issue, rotate, and revoke still take effect immediately and do not wait for Deploy |
 
 If an old snapshot has no MCP section (`resource_kinds` does not include MCP), rollback treats MCP as **not managed**: services, routes, and plugins are restored, and live MCP Gateway Servers, Upstreams, and Tools stay unchanged.
 
@@ -52,11 +52,11 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 ## 4. Save and Snapshot Flow
 
 ```
-1. `dev` / `staging` saves of a service / route / plugin / MCP resource write the platform database and push Kong immediately. `prod` saves write the platform database only
-2. Click "Save version snapshot" → record the current platform configuration, including MCP, without creating a Deployment; a `prod` snapshot does not push Kong
+1. `dev` / `staging` saves of a service / route / plugin / MCP resource write the platform database and take effect immediately. `prod` saves write the platform database only
+2. Click "Save version snapshot" → record the current platform configuration, including MCP, without creating a Deployment; a `prod` snapshot does not publish
 3. Snapshots are used for Diff comparison. `POST /api/v1/config/validate` checks refs, route conflicts, plugin targets, and MCP protocol capabilities. `POST /api/v1/config/diff` compares current config or a stored revision
-4. Click Deploy → validate, then push Kong; success records a revision and a Deployment. Failure leaves Kong on the last success, or cleans up this attempt when no successful baseline exists, and keeps the platform draft
-5. Rollback can select only a successful Deployment revision, then rewrites the platform database from that revision and syncs Kong; MCP resources are retagged and pushed
+4. Click publish → validate, then apply; success records a revision and a Deployment. Failure leaves the gateway on the last success, or cleans up this attempt when no successful baseline exists, and keeps the platform draft
+5. Rollback can select only a successful Deployment revision, then rewrites the platform database from that revision and publishes it; MCP resources are retagged and applied
 6. On failure, mark the version as failed and restore the pre-rollback state as far as possible; the Deployment is marked failed with a reason
 7. Rolling back to an old snapshot without an MCP section does not delete or rewrite live MCP resources
 8. Credential issue, rotate, and revoke stay immediate
@@ -67,14 +67,14 @@ If an old snapshot has no MCP section (`resource_kinds` does not include MCP), r
 - Select a revision from a successful Deployment
 - Preview the Diff, then confirm; prod still requires typing the revision name
 - Generate a new rollback version (marked with rollback_from) and create a Deployment
-- Push it to Kong again and read the objects back
+- Publish it again and verify that it took effect
 - Record an audit log
 
 ## 6. Multi-Environment Support
 
 - Each tenant can configure dev / staging / prod environments
 - Configuration can be promoted between environments (exported from a lower environment into a higher one). Promotion creates a target revision and Deployment, including MCP Gateway Servers, Upstreams, and Tools; an existing target MCP Upstream URL is kept by default, and upstream host/port overrides remain available
-- Promoting into prod no longer copies live into production Kong: it writes desired state, records a revision and Deployment, and follows the same approve / Deploy / verify path as a normal prod release
+- Promoting into prod no longer applies production changes immediately: it writes desired state, records a revision and Deployment, and follows the same approve / publish / verify path as a normal prod release
 
 ## 7. Import and Export
 

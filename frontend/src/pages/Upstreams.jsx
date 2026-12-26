@@ -155,7 +155,7 @@ export default function UpstreamsPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `仍被 Service 引用时删除会被拒绝。${deleteHint(liveSync, '删除会立即从 Kong 移除 Upstream 和 Targets。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
+        description={pending ? `仍被 Service 引用时删除会被拒绝。${deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

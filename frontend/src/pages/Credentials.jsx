@@ -140,7 +140,7 @@ export default function CredentialsPage() {
         showIcon
         style={{ marginBottom: 16 }}
         message="凭证属于应用，并按租户隔离"
-        description="签发时选择应用。未指定应用时写入默认应用。密钥不能跨租户使用。轮换后旧密钥会立即失效。凭证签发、轮换和吊销始终立即写入 Kong，不走草稿 Deploy。"
+        description="签发时选择应用。未指定应用时写入默认应用。密钥不能跨租户使用。轮换后旧密钥会立即失效。凭证签发、轮换和吊销始终立即生效，不走草稿发布。"
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">

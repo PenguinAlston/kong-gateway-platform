@@ -69,7 +69,7 @@ export default function ServicesPage() {
     try {
       if (editing) await services.update(editing.id, values)
       else await services.create(values)
-      message.success(editing ? '已更新，并同步到 Kong' : '已创建，并同步到 Kong')
+      message.success(editing ? '已更新' : '已创建')
       setOpen(false)
       form.resetFields()
       load()
@@ -214,7 +214,7 @@ export default function ServicesPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `将级联删除 ${pending.impact?.route_count || 0} 条路由和 ${pending.impact?.plugin_count || 0} 个插件。${deleteHint(liveSync, '此操作会立即作用到 Kong。', '此操作只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
+        description={pending ? `将级联删除 ${pending.impact?.route_count || 0} 条路由和 ${pending.impact?.plugin_count || 0} 个插件。${deleteHint(liveSync, '此操作会立即生效。', '此操作只更新期望配置，需发布后才会生效。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

@@ -62,15 +62,15 @@ Roles:
 - `tenant_admin`: manages resources in the current tenant.
 - `tenant_user`: read-only. Cannot see Platform. Create, update, delete, publish, rollback, sync, revoke, and MCP debug are rejected.
 
-The top bar also has the `dev | staging | prod` switcher, the onboarding guide, an alert badge, the user menu, and quick jump. `prod` shows a prominent warning. `dev` labels fast-apply: saving a service, route, plugin, or MCP server syncs to Kong immediately. `prod` saves write desired state only and need Deploy in the release center. Credential issue, rotate, and revoke always take effect immediately.
+The top bar also has the `dev | staging | prod` switcher, the onboarding guide, an alert badge, the user menu, and quick jump. `prod` shows a prominent warning. `dev` / `staging` saves take effect immediately. `prod` saves write desired state only and need publish in the release center. Credential issue, rotate, and revoke always take effect immediately.
 
 ## 4. Save Semantics
 
 `frontend/src/utils/lifecycle.js` supplies save and delete copy for the current environment:
 
-- `dev`: fast-apply; save syncs to Kong immediately
-- `staging`: save syncs to Kong immediately
-- `prod`: save writes desired state only; validate and Deploy before Kong changes
+- `dev`: save takes effect immediately
+- `staging`: save takes effect immediately
+- `prod`: save writes desired state only; validate and publish before the change takes effect
 
 Deleting a service shows the cascaded route and plugin counts. In `prod`, delete and rollback require typing the resource name.
 
@@ -83,7 +83,7 @@ Username and password. On success the console stores the token and user; tenant 
 ### 5.2 Workbench `/`
 
 - Onboarding links: API guide, API list, Services (advanced), MCP Server
-- Current-environment save status (fast-apply / live-sync / desired state)
+- Current-environment save status (immediate apply / desired state)
 - Counts of tenants, services, routes, and credentials
 - Separate 7-day REST and MCP call series
 - Usage by service, route, and MCP Server
@@ -124,11 +124,11 @@ Steps: API name → backend → public path → auth → test. Save creates a Se
 
 ### 5.7 Upstreams `/upstreams`
 
-`/upstreams` lists Upstreams for the current environment, attached Services, algorithm, target counts, and health counts observed from Kong. Drafts that are not on Kong show as unobserved.
+`/upstreams` lists Upstreams for the current environment, attached Services, algorithm, target counts, and observed health counts. Unpublished drafts show as unobserved.
 
 `/upstreams/new` creates an Upstream in three steps: basics, targets, then health checks and timeouts, followed by a preview of the Kong objects.
 
-`/upstreams/:id` tabs keep management status separate from health status. Disabled targets sync to Kong with weight 0. Algorithms come from the Kong 3.9.5 OSS capability list. Health is read from `GET /upstreams/{id}/health`. Timeouts and retries sync to attached Services. Node metrics stay unavailable until a real source exists.
+`/upstreams/:id` tabs keep management status separate from health status. Disabled targets take effect with weight 0. Algorithms come from the Kong 3.9.5 OSS capability list. Health is shown after the configuration is applied. Timeouts and retries apply to attached Services. Node metrics stay unavailable until a real source exists.
 
 ### 5.8 All routes `/routes`
 
@@ -146,11 +146,11 @@ Discovery and advanced management. Day-to-day policy is edited on service detail
 
 An App is the caller identity that owns credentials. The default App keeps credentials that existed before Apps, with Kong Consumer name `{tenant}--consumer--default`. New Apps use `{tenant}--app--{slug}`.
 
-The credentials page issues, rotates, and revokes API keys or JWTs for Apps in the current tenant. Issue selects an App and can set `expires_at`. The secret is shown once. After rotate, the old key stops working immediately, and the action needs confirmation. Credential changes always write Kong immediately.
+The credentials page issues, rotates, and revokes API keys or JWTs for Apps in the current tenant. Issue selects an App and can set `expires_at`. The secret is shown once. After rotate, the old key stops working immediately, and the action needs confirmation. Credential changes always take effect immediately.
 
 ### 5.11 Quotas and rate limits `/quotas`
 
-Shows the tenant route-count / QPS quota and syncs per-route limits to the Kong `rate-limiting` plugin.
+Shows the tenant route-count / QPS quota and sets per-route limits.
 
 ### 5.12 Config versions and rollback `/versions`
 
@@ -158,7 +158,7 @@ The release-center page includes:
 
 - Save version snapshot: records current services, routes, plugins, MCP, and Upstream/Target objects and creates a revision for later Diff
 - Validate and Diff
-- Deploy: validate, push Kong, and mark succeeded only after read-back. Failed jobs can be retried without duplicating Kong objects
+- Publish: validate, apply, and mark succeeded only after verification. Failed jobs can be retried
 - Prod approval: when the policy is on, Deploy and Reconcile need an approver distinct from the editor
 - Successful Deployment list and rollback: rollback can target only a successful Deployment revision
 - Drift detection: read-only compare of the last successful revision with the default cluster; untagged foreign objects are reported only

@@ -175,7 +175,7 @@ export default function GuidePage() {
             type="info"
             showIcon
             message={`将在 ${environment} 创建 API ${form.getFieldValue('service_name')}，对外路径 ${form.getFieldValue('route_path')}`}
-            description="确认后会立刻同步到 Kong。底层创建 Service 与 Route。若选择了认证，凭证明文只在下一步展示一次。创建完成后请到服务详情或在线调试做测试。"
+            description={`${saveHint(environment, liveSync)}底层创建 Service 与 Route。若选择了认证，凭证明文只在下一步展示一次。创建完成后请到服务详情或在线调试做测试。`}
           />
         )}
         {step === 5 && result && (

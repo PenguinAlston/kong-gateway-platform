@@ -91,7 +91,7 @@ export default function UpstreamDetailPage() {
     setSaving(true)
     try {
       await gatewayUpstreams.createTarget(id, values)
-      message.success(liveSync === false ? '已保存 Target 草稿' : 'Target 已同步到 Kong')
+      message.success(liveSync === false ? '已保存 Target 草稿' : 'Target 已保存')
       setOpen(false)
       form.resetFields()
       setReloadKey((value) => value + 1)
@@ -105,7 +105,7 @@ export default function UpstreamDetailPage() {
   const onToggleTarget = async (row, enabled) => {
     try {
       await gatewayUpstreams.updateTarget(id, row.id, { enabled, weight: row.weight, target: row.target, name: row.name })
-      message.success(enabled ? '已启用节点' : '已禁用节点，Kong 权重将变为 0')
+      message.success(enabled ? '已启用节点' : '已禁用节点，流量权重将变为 0')
       setReloadKey((value) => value + 1)
     } catch (err) {
       message.error(errorMessage(err, '更新节点失败'))
@@ -149,7 +149,7 @@ export default function UpstreamDetailPage() {
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <PageHeader
         title={upstream?.display_name || upstream?.name || 'Upstream 详情'}
-        description={`管理状态和健康状态分开显示。健康数据来自 Kong，未同步时不会显示为已生效。${saveHint(upstream?.environment, liveSync)}`}
+        description={`管理状态和健康状态分开显示。未发布的配置不会显示为已生效。${saveHint(upstream?.environment, liveSync)}`}
       />
       <Tabs
         items={[
@@ -164,7 +164,7 @@ export default function UpstreamDetailPage() {
                 <Descriptions.Item label="同步状态">{upstream?.sync_state || '-'}</Descriptions.Item>
                 <Descriptions.Item label="Targets">{upstream?.target_count ?? targets.length}</Descriptions.Item>
                 <Descriptions.Item label="健康 / 不健康">
-                  {upstream?.health_observed ? `${upstream.healthy_count} / ${upstream.unhealthy_count}` : '未从 Kong 观测'}
+                  {upstream?.health_observed ? `${upstream.healthy_count} / ${upstream.unhealthy_count}` : '尚未观测'}
                 </Descriptions.Item>
                 <Descriptions.Item label="描述" span={2}>{upstream?.description || '-'}</Descriptions.Item>
               </Descriptions>
@@ -218,7 +218,7 @@ export default function UpstreamDetailPage() {
             key: 'lb',
             label: 'Load Balancing',
             children: (
-              <Form form={lbForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.update(id, values), liveSync === false ? '已保存负载均衡草稿' : '负载均衡已同步到 Kong')}>
+              <Form form={lbForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.update(id, values), liveSync === false ? '已保存负载均衡草稿' : '负载均衡已保存')}>
                 <Form.Item name="algorithm" label="算法">
                   <Select options={(capabilities?.algorithms || []).filter((item) => item.supported).map((item) => ({ value: item.id, label: item.id }))} />
                 </Form.Item>
@@ -238,9 +238,9 @@ export default function UpstreamDetailPage() {
                   style={{ marginBottom: 16 }}
                   type={health?.observed ? 'success' : 'warning'}
                   showIcon
-                  message={health?.observed ? '健康状态已从 Kong 读取' : (health?.reason || '健康状态尚未观测')}
+                  message={health?.observed ? '健康状态已读取' : (health?.reason || '健康状态尚未观测')}
                 />
-                <Form form={healthForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.updateHealthCheck(id, values), liveSync === false ? '已保存健康检查草稿' : '健康检查已同步到 Kong')}>
+                <Form form={healthForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.updateHealthCheck(id, values), liveSync === false ? '已保存健康检查草稿' : '健康检查已保存')}>
                   <Form.Item name="active_enabled" label="主动健康检查" valuePropName="checked"><Switch /></Form.Item>
                   <Form.Item name="active_type" label="协议"><Select options={['http', 'https', 'tcp'].map((value) => ({ value }))} /></Form.Item>
                   <Form.Item name="active_http_path" label="路径"><Input /></Form.Item>
@@ -267,7 +267,7 @@ export default function UpstreamDetailPage() {
                   message="超时和重试写到关联 Service"
                   description="Kong Service.retries 会在代理失败时重试。它不按 GET/POST 区分，也不保证下一次选到不同节点。非幂等请求重试不会显示为已由 Kong 执行。"
                 />
-                <Form form={failoverForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.updateFailover(id, values), liveSync === false ? '已保存故障转移草稿' : '超时和重试已同步到关联 Service')}>
+                <Form form={failoverForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.updateFailover(id, values), liveSync === false ? '已保存故障转移草稿' : '超时和重试已保存')}>
                   <Form.Item name="retries" label="最大重试次数"><InputNumber min={1} max={10} style={{ width: '100%' }} /></Form.Item>
                   <Form.Item name="connect_timeout" label="连接超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                   <Form.Item name="read_timeout" label="读取超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
@@ -309,7 +309,7 @@ export default function UpstreamDetailPage() {
         environment={upstream?.environment}
         confirmName={pending?.target}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的 Target 会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPending(null)}
         onConfirm={onDeleteTarget}
       />

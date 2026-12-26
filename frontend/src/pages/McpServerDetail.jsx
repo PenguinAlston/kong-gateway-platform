@@ -186,7 +186,7 @@ export default function McpServerDetailPage() {
         environment: values.env || environment,
         rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
       })
-      message.success('已更新，并同步到 Kong')
+      message.success('已更新')
       setEditOpen(false)
       load()
     } catch (err) {
@@ -508,7 +508,7 @@ export default function McpServerDetailPage() {
               type="success"
               showIcon
               style={{ marginBottom: 16 }}
-              message="MCP Server 已保存，并同步到 Kong"
+              message="MCP Server 已保存"
               description={showTools
                 ? '请复制下方客户端配置。REST 转 MCP 还可继续添加 Tools 并做在线调试。'
                 : '请复制下方客户端配置，交给 MCP 客户端。代理模式的协议能力取决于上游。'}
@@ -545,7 +545,7 @@ export default function McpServerDetailPage() {
         environment={pending?.env}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={pending ? `将删除 ${pending.name} 及其 Kong 服务、路由和插件。${deleteHint(liveSync, '此操作会立即作用到 Kong。', '此操作只更新期望配置，需 Deploy 后才会从 Kong 移除。')}` : ''}
+        description={pending ? `将删除 ${pending.name} 及其关联网关服务、路由和插件。${deleteHint(liveSync, '此操作会立即生效。', '此操作只更新期望配置，需发布后才会生效。')}` : ''}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

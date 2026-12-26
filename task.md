@@ -240,6 +240,14 @@ Single-cluster Upstream / Target governance on top of PR3-16. Kong 3.9.5 OSS rem
 - [x] Validate / Deploy / Verify / Drift include health checks, target weights, and service timeouts
 - [x] Tests for health mapping, disabled target weight 0, timeout sync, unsupported algorithm, and prod draft isolation
 
+## Console copy: remove Kong sync wording (2026-12-26)
+
+Production console copy should describe save and publish, not data-plane sync. Backend live-sync / Deploy behavior stays unchanged.
+
+- [x] Replace console success toasts, buttons, banners, and lifecycle hints that say「同步到 Kong」/「作用到 Kong」
+- [x] Keep prod save-vs-publish and credential-immediate semantics in product language
+- [x] Align README, `docs/02`, `docs/07`, and `docs/12` (and English companions) with the same copy
+
 ## Console modal input UX (2026-12-26)
 
 Make create/edit dialogs usable without long page scrolling. Keep save semantics unchanged.

@@ -89,7 +89,7 @@ export default function RoutesPage() {
       const body = payload(values)
       if (editing) await routes.update(editing.id, body)
       else await routes.create(body)
-      message.success(editing ? '已更新，并同步到 Kong' : '已创建，并同步到 Kong')
+      message.success(editing ? '已更新' : '已创建')
       setOpen(false)
       load()
     } catch (err) {
@@ -216,7 +216,7 @@ export default function RoutesPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的对应路由会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

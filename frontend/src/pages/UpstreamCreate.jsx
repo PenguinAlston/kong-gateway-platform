@@ -111,7 +111,7 @@ export default function UpstreamCreatePage() {
       if (values.service_id) {
         await services.attachUpstream(values.service_id, { upstream_id: created.id })
       }
-      message.success(liveSync === false ? '已保存 Upstream 草稿' : 'Upstream 已同步到 Kong')
+      message.success(liveSync === false ? '已保存 Upstream 草稿' : 'Upstream 已保存')
       navigate(`/upstreams/${created.id}`)
     } catch (err) {
       if (err?.errorFields) return
@@ -246,7 +246,7 @@ export default function UpstreamCreatePage() {
                 timeouts: '绑定 Service 后写入 connect/write/read timeout 与 retries',
               },
             }, null, 2)}</pre>
-            <Text type="secondary">健康状态要等配置真正同步到 Kong 后，才会从 Admin API 读取。</Text>
+            <Text type="secondary">健康状态要等配置发布并生效后，才会显示观测结果。</Text>
           </div>
         ) : null}
       </Form>

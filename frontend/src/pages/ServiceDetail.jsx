@@ -119,7 +119,7 @@ export default function ServiceDetailPage() {
         methods: values.methods || [],
         strip_path: values.strip_path !== false,
       })
-      message.success('路由已创建，并同步到 Kong')
+      message.success('路由已创建')
       form.resetFields()
       load()
     } catch (err) {
@@ -141,7 +141,7 @@ export default function ServiceDetailPage() {
         methods: values.methods || [],
         strip_path: Boolean(values.strip_path),
       })
-      message.success('路由已更新，并同步到 Kong')
+      message.success('路由已更新')
       setRouteOpen(false)
       setEditingRoute(null)
       load()
@@ -171,7 +171,7 @@ export default function ServiceDetailPage() {
     setSavingRate(true)
     try {
       await routes.setRateLimit(values.route_id, { second: values.second, minute: values.minute || 0 })
-      message.success('限流已同步到 Kong')
+      message.success('限流已保存')
     } catch (err) {
       message.error(errorMessage(err, '更新限流失败'))
     } finally {
@@ -197,7 +197,7 @@ export default function ServiceDetailPage() {
       }
       if (editingPlugin) await plugins.update(editingPlugin.id, body)
       else await plugins.create(body)
-      message.success('已保存，并同步到 Kong')
+      message.success('已保存')
       setPluginOpen(false)
       setEditingPlugin(null)
       load()
@@ -219,7 +219,7 @@ export default function ServiceDetailPage() {
         service_id: row.service_id || id,
         route_id: row.route_id || undefined,
       })
-      message.success(checked ? '插件已启用，并同步到 Kong' : '插件已停用，并同步到 Kong')
+      message.success(checked ? '插件已启用' : '插件已停用')
       load()
     } catch (err) {
       message.error(errorMessage(err, '更新插件失败'))
@@ -419,7 +419,7 @@ export default function ServiceDetailPage() {
                         </Form.Item>
                         <Form.Item name="second" label="每秒" rules={[{ required: true, message: '请输入每秒限流' }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                         <Form.Item name="minute" label="每分钟"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-                        <Button type="primary" htmlType="submit" loading={savingRate}>同步到 Kong</Button>
+                        <Button type="primary" htmlType="submit" loading={savingRate}>保存</Button>
                       </Form>
                     )}
                   </Card>
@@ -491,7 +491,7 @@ export default function ServiceDetailPage() {
         environment={pendingRoute?.environment || service?.environment}
         confirmName={pendingRoute?.name}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的对应路由会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPendingRoute(null)}
         onConfirm={onDeleteRoute}
       />
@@ -501,7 +501,7 @@ export default function ServiceDetailPage() {
         environment={pendingPlugin?.environment || service?.environment}
         confirmName={pendingPlugin?.name}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的插件会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPendingPlugin(null)}
         onConfirm={onDeletePlugin}
       />
