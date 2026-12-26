@@ -165,7 +165,7 @@ export default function ApisPage() {
           layout="vertical"
           validateTrigger="onBlur"
           onFinish={onSave}
-          initialValues={editing || { environment, status: 'active' }}
+          initialValues={editing || { environment, status: 'active', access_policy: 'tenant_open' }}
         >
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入 API 名称' }]}><Input autoComplete="off" /></Form.Item>
           <FormGrid>
@@ -173,6 +173,13 @@ export default function ApisPage() {
             <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
           </FormGrid>
           <Form.Item name="description" label="描述"><Input.TextArea rows={3} /></Form.Item>
+          <Form.Item name="access_policy" label="访问策略" extra="创建订阅不会自动改变该策略。">
+            <Select options={[
+              { value: 'tenant_open', label: '租户开放' },
+              { value: 'subscription_required', label: '需要订阅' },
+              { value: 'deny_all', label: '全部拒绝' },
+            ]} />
+          </Form.Item>
           {!editing && <Form.Item name="version" label="初始版本" extra="默认 v1"><Input placeholder="v1" autoComplete="off" /></Form.Item>}
           {editing && (
             <Form.Item name="status" label="状态">

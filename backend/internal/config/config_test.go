@@ -58,9 +58,29 @@ func TestValidateAcceptsProductionSecrets(t *testing.T) {
 		UsageIngestToken: "production-usage-token",
 		APIKeyHashSecret: "production-api-key-hash-secret-32ch",
 		MCPRuntimeSecret: "production-mcp-runtime-secret-32ch",
+		KongAdminURL:     "http://kong:8001",
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("strong production secrets rejected: %v", err)
+	}
+}
+
+func TestValidateRejectsPublicKongAdminWithoutAuth(t *testing.T) {
+	cfg := &Config{
+		AppEnv:           EnvProduction,
+		JWTSecret:        "production-jwt-secret-value-32chars",
+		AdminPassword:    "production-admin",
+		UsageIngestToken: "production-usage-token",
+		APIKeyHashSecret: "production-api-key-hash-secret-32ch",
+		MCPRuntimeSecret: "production-mcp-runtime-secret-32ch",
+		KongAdminURL:     "https://admin.example.com",
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected public Kong Admin URL without auth to fail")
+	}
+	cfg.KongAdminAuth.Token = "admin-token"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("authenticated public admin rejected: %v", err)
 	}
 }
 

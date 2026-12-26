@@ -259,6 +259,22 @@ Add a console assistant that can inspect gateway configuration and apply changes
 - [x] Document `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` and assistant behavior in README and docs
 - [x] Keep assistant queries inside the current tenant; require a selected tenant before reading tenant configuration
 
+## Security and reliability hardening (2026-12-27)
+
+Close the verified P0 and P1 gaps, and remove the remaining Bisheng repository description.
+
+- [x] Bind assistant conversations, messages, and memories to the current user and tenant
+- [x] Claim a pending assistant action atomically before executing it
+- [x] Make API access an explicit policy so the first subscription does not change authorization by itself
+- [x] Restore the previous Kong target when a live target update fails after delete
+- [x] Serialize deployments per tenant and environment, and fail interrupted running jobs so they can be retried
+- [x] Store MCP SSE sessions in Redis so replicas share them
+- [x] Enforce MCP tool grants on aggregated proxy tool lists and calls
+- [x] Run MCP runtime as its own process, separate from the management API
+- [x] Require a production Kong Admin API safety check
+- [x] Accept the current and previous MCP runtime secrets during rotation
+- [ ] Remove Bisheng from the GitHub repository description. GitHub About still reads “支持 Bisheng 及其他业务系统”; this environment cannot update repository metadata.
+
 ## Console modal input UX (2026-12-26)
 
 Make create/edit dialogs usable without long page scrolling. Keep save semantics unchanged.

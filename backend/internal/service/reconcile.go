@@ -30,6 +30,11 @@ func (s *ConfigService) ReconcileCluster(ctx context.Context, tenantID, env, use
 	if err != nil {
 		return model.ReconcileResult{}, err
 	}
+	unlock, err := s.lockDeploy(ctx, tenantID, env)
+	if err != nil {
+		return model.ReconcileResult{Drift: before}, err
+	}
+	defer unlock()
 	job, err := s.beginDeployment(ctx, tenantID, env, userID, model.DeploymentActionReconcile, revision.ClusterID)
 	if err != nil {
 		return model.ReconcileResult{Drift: before}, err
@@ -66,6 +71,11 @@ func (s *ConfigService) RetryReconcile(ctx context.Context, tenantID, deployment
 	if err != nil {
 		return model.ReconcileResult{}, err
 	}
+	unlock, err := s.lockDeploy(ctx, job.TenantID, job.Environment)
+	if err != nil {
+		return model.ReconcileResult{Drift: before}, err
+	}
+	defer unlock()
 	now := time.Now().UTC()
 	job.Status = model.DeploymentStatusRunning
 	job.FailureReason = ""

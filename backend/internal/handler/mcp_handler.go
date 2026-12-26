@@ -530,9 +530,9 @@ func TestMCPServer(mcp *service.MCPService, runtime *service.MCPRuntime) gin.Han
 	}
 }
 
-func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
+func MCPRuntimePOST(runtime *service.MCPRuntime, secrets ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !mcpRuntimeAuthorized(c, secret) {
+		if !mcpRuntimeAuthorized(c, secrets...) {
 			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "mcp runtime secret required")
 			return
 		}
@@ -564,13 +564,13 @@ func MCPRuntimePOST(runtime *service.MCPRuntime, secret string) gin.HandlerFunc 
 	}
 }
 
-func MCPRuntimeGET(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
+func MCPRuntimeGET(runtime *service.MCPRuntime, secrets ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !service.MCPSSEEnabled() {
 			writeMCPRuntimeMethodNotAllowed(c, "POST", "GET SSE stream is not enabled on this runtime; send JSON-RPC with POST")
 			return
 		}
-		if runtime == nil || !mcpRuntimeAuthorized(c, secret) {
+		if runtime == nil || !mcpRuntimeAuthorized(c, secrets...) {
 			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "mcp runtime secret required")
 			return
 		}
@@ -602,13 +602,13 @@ func MCPRuntimeGET(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
 	}
 }
 
-func MCPRuntimeDELETE(runtime *service.MCPRuntime, secret string) gin.HandlerFunc {
+func MCPRuntimeDELETE(runtime *service.MCPRuntime, secrets ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !service.MCPSSEEnabled() {
 			writeMCPRuntimeMethodNotAllowed(c, "POST", "DELETE session teardown is not enabled on this runtime")
 			return
 		}
-		if runtime == nil || !mcpRuntimeAuthorized(c, secret) {
+		if runtime == nil || !mcpRuntimeAuthorized(c, secrets...) {
 			writeJSONError(c, http.StatusUnauthorized, "unauthorized", "mcp runtime secret required")
 			return
 		}
@@ -639,16 +639,22 @@ func writeMCPRuntimeMethodNotAllowed(c *gin.Context, allow, message string) {
 	})
 }
 
-func mcpRuntimeAuthorized(c *gin.Context, secret string) bool {
+func mcpRuntimeAuthorized(c *gin.Context, secrets ...string) bool {
 	got := strings.TrimSpace(c.GetHeader(mcpRuntimeHeader))
-	want := strings.TrimSpace(secret)
-	if want == "" || got == "" {
+	if got == "" {
 		return false
 	}
-	if len(got) != len(want) {
-		return false
+	matched := false
+	for _, secret := range secrets {
+		want := strings.TrimSpace(secret)
+		if want == "" || len(got) != len(want) {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+			matched = true
+		}
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	return matched
 }
 
 type mcpServerRequest struct {

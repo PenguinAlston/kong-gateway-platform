@@ -904,6 +904,7 @@ type APICatalog struct {
 	Slug           string    `json:"slug"`
 	Description    string    `json:"description"`
 	Status         string    `json:"status"`
+	AccessPolicy   string    `json:"access_policy"`
 	CurrentVersion string    `json:"current_version,omitempty"`
 	MappingCount   int       `json:"mapping_count"`
 	HasOpenAPI     bool      `json:"has_openapi"`

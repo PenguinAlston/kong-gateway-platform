@@ -38,6 +38,12 @@ function formatTime(value) {
   return String(value).replace('T', ' ').replace('Z', '')
 }
 
+function accessPolicyLabel(value) {
+  if (value === 'subscription_required') return '需要订阅'
+  if (value === 'deny_all') return '全部拒绝'
+  return '租户开放'
+}
+
 function downloadText(filename, text) {
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -324,6 +330,7 @@ export default function ApiDetailPage() {
             <Descriptions.Item label="当前版本">{api?.current_version || '-'}</Descriptions.Item>
             <Descriptions.Item label="映射">{api?.mapping_count ?? (api?.mappings || []).length}</Descriptions.Item>
             <Descriptions.Item label="描述">{api?.description || '-'}</Descriptions.Item>
+            <Descriptions.Item label="访问策略">{accessPolicyLabel(api?.access_policy)}</Descriptions.Item>
           </Descriptions>
           <Tabs
             items={[
@@ -449,19 +456,39 @@ export default function ApiDetailPage() {
                       showIcon
                       style={{ marginBottom: 16 }}
                       message="订阅授权与当前鉴权范围"
-                      description={enforcement?.summary || '没有订阅时，key-auth / jwt 仍是租户级：该租户任一凭证都可调用租户路由。出现有效订阅后，映射路由使用 Kong OSS ACL 插件，只允许已订阅应用的 Consumer。'}
+                      description={enforcement?.summary || '访问范围由 API 的 access_policy 决定。创建订阅不会自动改变策略。tenant_open 保持租户级 key-auth；subscription_required 只允许已订阅应用；deny_all 拒绝全部调用。'}
                     />
                     {canWrite && (
-                      <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 16 }} onClick={() => { subscriptionForm.resetFields(); setSubscriptionOpen(true) }}>
-                        授权应用
-                      </Button>
+                      <Space style={{ marginBottom: 16 }} wrap>
+                        <Select
+                          style={{ minWidth: 240 }}
+                          value={api?.access_policy || 'tenant_open'}
+                          options={[
+                            { value: 'tenant_open', label: '租户开放：任一租户凭证可调用' },
+                            { value: 'subscription_required', label: '需要订阅：仅已订阅应用可调用' },
+                            { value: 'deny_all', label: '全部拒绝' },
+                          ]}
+                          onChange={async (value) => {
+                            try {
+                              await apis.update(id, { ...api, access_policy: value })
+                              message.success('已更新访问策略')
+                              load()
+                            } catch (err) {
+                              message.error(errorMessage(err, '更新访问策略失败'))
+                            }
+                          }}
+                        />
+                        <Button type="primary" icon={<PlusOutlined />} onClick={() => { subscriptionForm.resetFields(); setSubscriptionOpen(true) }}>
+                          授权应用
+                        </Button>
+                      </Space>
                     )}
                     <Table
                       rowKey="id"
                       size="small"
                       pagination={false}
                       dataSource={subscriptionList}
-                      locale={{ emptyText: <EmptyState description="还没有订阅。此时该 API 仍按租户级 key-auth 放行。" /> }}
+                      locale={{ emptyText: <EmptyState description="还没有订阅。是否放行取决于上方访问策略，创建订阅本身不会改变策略。" /> }}
                       columns={[
                         { title: '应用', dataIndex: 'app_name', render: (value, row) => <EllipsisText value={value || row.app_id} maxWidth={160} /> },
                         { title: '路由', dataIndex: 'route_ids', render: (value) => (value && value.length ? value.join(', ') : '全部映射路由') },
@@ -667,7 +694,7 @@ export default function ApiDetailPage() {
         open={Boolean(pendingSubscription)}
         title="取消订阅"
         confirmLoading={confirming}
-        description="取消后该应用不再属于此 API 的 ACL 允许组。若这是最后一条订阅，映射路由会回到租户级 key-auth。"
+        description="取消后该应用不再属于此 API 的 ACL 允许组。访问策略保持不变；若策略是需要订阅且没有剩余订阅，映射路由会拒绝调用。"
         onCancel={() => setPendingSubscription(null)}
         onConfirm={onDeleteSubscription}
       />

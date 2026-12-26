@@ -555,6 +555,7 @@ func (s *GatewayService) pushGatewayTarget(ctx context.Context, upstream *model.
 		Weight: kongTargetWeight(item),
 		Tags:   ownershipTags(item.TenantID, item.Environment, item.ID, item.UpdatedAt),
 	}
+	var previousLive *kong.Target
 	if item.KongID != "" {
 		live, err := s.kong.GetTarget(ctx, upstream.KongID, item.KongID)
 		if err != nil && !kong.NotFound(err) {
@@ -564,6 +565,7 @@ func (s *GatewayService) pushGatewayTarget(ctx context.Context, upstream *model.
 			return nil
 		}
 		if err == nil {
+			previousLive = live
 			if delErr := s.kong.DeleteTarget(ctx, upstream.KongID, item.KongID); delErr != nil {
 				return delErr
 			}
@@ -572,6 +574,18 @@ func (s *GatewayService) pushGatewayTarget(ctx context.Context, upstream *model.
 	}
 	created, err := s.kong.CreateTarget(ctx, upstream.KongID, body)
 	if err != nil {
+		if previousLive != nil {
+			if restored, restoreErr := s.kong.CreateTarget(ctx, upstream.KongID, kong.Target{
+				Target: previousLive.Target,
+				Weight: previousLive.Weight,
+				Tags:   previousLive.Tags,
+			}); restoreErr != nil {
+				return fmt.Errorf("%w; restore previous kong target: %v", err, restoreErr)
+			} else {
+				item.KongID = restored.ID
+				_ = s.upstreams.UpdateTarget(ctx, item)
+			}
+		}
 		return err
 	}
 	item.KongID = created.ID
@@ -592,7 +606,24 @@ func (s *GatewayService) replaceGatewayTargetOnKong(ctx context.Context, upstrea
 		}
 		next.KongID = ""
 	}
-	return s.pushGatewayTarget(ctx, upstream, next)
+	if err := s.pushGatewayTarget(ctx, upstream, next); err != nil {
+		if prev.KongID != "" && upstream.KongID != "" {
+			restored, restoreErr := s.kong.CreateTarget(ctx, upstream.KongID, kong.Target{
+				Target: prev.Target,
+				Weight: kongTargetWeight(prev),
+				Tags:   ownershipTags(prev.TenantID, prev.Environment, prev.ID, prev.UpdatedAt),
+			})
+			if restoreErr != nil {
+				return fmt.Errorf("%w; restore previous kong target: %v", err, restoreErr)
+			}
+			prev.KongID = restored.ID
+			if saveErr := s.upstreams.UpdateTarget(ctx, prev); saveErr != nil {
+				return fmt.Errorf("%w; save restored kong target id: %v", err, saveErr)
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *GatewayService) deleteGatewayUpstreamFromKong(ctx context.Context, upstream *model.GatewayUpstream, targets []model.GatewayTarget) error {

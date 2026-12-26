@@ -28,6 +28,11 @@ func (s *ConfigService) Deploy(ctx context.Context, tenantID, env, userID, summa
 	if err := s.ensureDeployApproved(ctx, tenantID, env); err != nil {
 		return model.DeployResult{}, err
 	}
+	unlock, err := s.lockDeploy(ctx, tenantID, env)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	defer unlock()
 	desired, err := s.gateway.Snapshot(ctx, tenantID, env)
 	if err != nil {
 		return model.DeployResult{}, err
@@ -120,6 +125,11 @@ func (s *ConfigService) RetryDeployment(ctx context.Context, tenantID, deploymen
 	if err := s.ensureDeployApproved(ctx, job.TenantID, job.Environment); err != nil {
 		return model.DeployResult{}, err
 	}
+	unlock, err := s.lockDeploy(ctx, job.TenantID, job.Environment)
+	if err != nil {
+		return model.DeployResult{}, err
+	}
+	defer unlock()
 	desired, err := s.gateway.Snapshot(ctx, job.TenantID, job.Environment)
 	if err != nil {
 		return model.DeployResult{}, err

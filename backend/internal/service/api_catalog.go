@@ -16,6 +16,10 @@ import (
 const (
 	apiCatalogStatusActive   = "active"
 	apiCatalogStatusDisabled = "disabled"
+	apiAccessTenantOpen      = "tenant_open"
+	apiAccessSubscription    = "subscription_required"
+	apiAccessDenyAll         = "deny_all"
+	apiDenyAllACLGroup       = "platform-deny-all"
 	apiDefinitionDraft       = "draft"
 	apiDefinitionPublished   = "published"
 	apiDefinitionDeprecated  = "deprecated"
@@ -242,11 +246,19 @@ func (s *APICatalogService) Update(ctx context.Context, incoming *model.APICatal
 	if incoming.Environment != "" {
 		next.Environment = incoming.Environment
 	}
+	if strings.TrimSpace(incoming.AccessPolicy) != "" {
+		next.AccessPolicy = incoming.AccessPolicy
+	}
 	if err := s.prepareCatalog(&next, false); err != nil {
 		return nil, err
 	}
 	if err := s.store.UpdateCatalog(ctx, &next); err != nil {
 		return nil, err
+	}
+	if prev.AccessPolicy != next.AccessPolicy {
+		if err := s.syncACL(ctx, next.ID, next.TenantID); err != nil {
+			return nil, err
+		}
 	}
 	if err := recordChange(ctx, s.auditor, "api_catalog.update", "api_catalog", next.ID, next.TenantID, prev, next); err != nil {
 		return nil, err
@@ -690,6 +702,13 @@ func (s *APICatalogService) prepareCatalog(item *model.APICatalog, creating bool
 	}
 	if item.Status != apiCatalogStatusActive && item.Status != apiCatalogStatusDisabled {
 		return fmt.Errorf("%w: status must be active or disabled", ErrInvalid)
+	}
+	item.AccessPolicy = strings.TrimSpace(item.AccessPolicy)
+	if item.AccessPolicy == "" {
+		item.AccessPolicy = apiAccessTenantOpen
+	}
+	if item.AccessPolicy != apiAccessTenantOpen && item.AccessPolicy != apiAccessSubscription && item.AccessPolicy != apiAccessDenyAll {
+		return fmt.Errorf("%w: access_policy must be tenant_open, subscription_required, or deny_all", ErrInvalid)
 	}
 	_ = creating
 	return nil

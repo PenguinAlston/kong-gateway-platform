@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
 
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/model"
@@ -52,10 +53,15 @@ func (s *mcpSession) close() {
 type mcpSessionStore struct {
 	mu       sync.Mutex
 	sessions map[string]*mcpSession
+	redis    *redis.Client
 }
 
 func newMCPSessionStore() *mcpSessionStore {
 	return &mcpSessionStore{sessions: map[string]*mcpSession{}}
+}
+
+func mcpSessionKey(sessionID string) string {
+	return "mcp:session:" + sessionID
 }
 
 func (s *mcpSessionStore) create(serverID string) *mcpSession {
@@ -68,9 +74,12 @@ func (s *mcpSessionStore) create(serverID string) *mcpSession {
 		closed:    make(chan struct{}),
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.expireLocked(now)
 	s.sessions[session.ID] = session
+	s.mu.Unlock()
+	if s.redis != nil {
+		_ = s.redis.Set(context.Background(), mcpSessionKey(session.ID), serverID, mcpSessionIdleTTL).Err()
+	}
 	return session
 }
 
@@ -79,16 +88,44 @@ func (s *mcpSessionStore) get(serverID, sessionID string) (*mcpSession, bool) {
 	if sessionID == "" {
 		return nil, false
 	}
+	if s.redis != nil {
+		stored, err := s.redis.Get(context.Background(), mcpSessionKey(sessionID)).Result()
+		if err != nil || stored != serverID {
+			s.mu.Lock()
+			if session, ok := s.sessions[sessionID]; ok {
+				delete(s.sessions, sessionID)
+				session.close()
+			}
+			s.mu.Unlock()
+			return nil, false
+		}
+		_ = s.redis.Expire(context.Background(), mcpSessionKey(sessionID), mcpSessionIdleTTL).Err()
+	}
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expireLocked(now)
 	session, ok := s.sessions[sessionID]
 	if !ok || session.ServerID != serverID {
-		return nil, false
+		if s.redis == nil {
+			return nil, false
+		}
+		session = &mcpSession{
+			ID:        sessionID,
+			ServerID:  serverID,
+			CreatedAt: now,
+			LastSeen:  now,
+			closed:    make(chan struct{}),
+		}
+		s.sessions[sessionID] = session
 	}
 	session.LastSeen = now
 	return session, true
+}
+
+func (s *mcpSessionStore) alive(serverID, sessionID string) bool {
+	_, ok := s.get(serverID, sessionID)
+	return ok
 }
 
 func (s *mcpSessionStore) delete(serverID, sessionID string) bool {
@@ -96,11 +133,18 @@ func (s *mcpSessionStore) delete(serverID, sessionID string) bool {
 	if sessionID == "" {
 		return false
 	}
+	if s.redis != nil {
+		stored, err := s.redis.Get(context.Background(), mcpSessionKey(sessionID)).Result()
+		if err != nil || stored != serverID {
+			return false
+		}
+		_ = s.redis.Del(context.Background(), mcpSessionKey(sessionID)).Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session, ok := s.sessions[sessionID]
 	if !ok || session.ServerID != serverID {
-		return false
+		return s.redis != nil
 	}
 	delete(s.sessions, sessionID)
 	session.close()
@@ -122,6 +166,12 @@ func (r *MCPRuntime) sessionsOrInit() *mcpSessionStore {
 		r.sessions = newMCPSessionStore()
 	}
 	return r.sessions
+}
+
+// UseRedisSessions stores MCP SSE sessions in Redis so replicas share them.
+func (r *MCPRuntime) UseRedisSessions(client *redis.Client) {
+	store := r.sessionsOrInit()
+	store.redis = client
 }
 
 func (r *MCPRuntime) lookupRuntimeServer(ctx context.Context, serverID string) (*model.MCPServer, int, any) {
@@ -199,6 +249,9 @@ func (r *MCPRuntime) StreamGET(ctx context.Context, w io.Writer, flush func(), s
 		case <-session.closed:
 			return nil
 		case <-ticker.C:
+			if !r.sessionsOrInit().alive(server.ID, session.ID) {
+				return nil
+			}
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return err
 			}
