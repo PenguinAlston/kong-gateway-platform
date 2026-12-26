@@ -126,6 +126,10 @@ services:
       ADMIN_PASSWORD: admin123
       USAGE_INGEST_TOKEN: dev-usage-token
       USAGE_INGEST_URL: http://backend:8080/api/v1/internal/usage
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
     ports:
       - "8080:8080"
     healthcheck:

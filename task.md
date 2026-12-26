@@ -248,6 +248,17 @@ Production console copy should describe save and publish, not data-plane sync. B
 - [x] Keep prod save-vs-publish and credential-immediate semantics in product language
 - [x] Align README, `docs/02`, `docs/07`, and `docs/12` (and English companions) with the same copy
 
+## Console AI assistant (2026-12-26)
+
+Add a console assistant that can inspect gateway configuration and apply changes from natural language. Writes reuse existing services, RBAC, tenant isolation, save/publish semantics, and audit. Secrets never enter model context or long-term memory.
+
+- [x] Persist conversations, messages, pending actions, and user/tenant memories
+- [x] Call an OpenAI-compatible chat completions API with tools; read tools run immediately
+- [x] Queue write tools, including API/MCP onboard, plugins, credentials, and prod Deploy, until the operator confirms
+- [x] Add a console drawer for chat, confirmation cards, one-time secrets, and memory management
+- [x] Document `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` and assistant behavior in README and docs
+- [x] Keep assistant queries inside the current tenant; require a selected tenant before reading tenant configuration
+
 ## Console modal input UX (2026-12-26)
 
 Make create/edit dialogs usable without long page scrolling. Keep save semantics unchanged.

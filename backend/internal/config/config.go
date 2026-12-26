@@ -56,6 +56,10 @@ type Config struct {
 	MCPRuntimeSecret    string
 	KongProxyPublicURL  string
 	MCPSSEEnabled       bool
+	LLMBaseURL          string
+	LLMAPIKey           string
+	LLMModel            string
+	LLMTimeoutSeconds   int
 }
 
 const DefaultMCPRuntimeSecret = "dev-mcp-runtime-secret"
@@ -87,6 +91,10 @@ func Load() (*Config, error) {
 		MCPRuntimeSecret:    viper.GetString("MCP_RUNTIME_SECRET"),
 		KongProxyPublicURL:  viper.GetString("KONG_PROXY_PUBLIC_URL"),
 		MCPSSEEnabled:       viper.GetBool("MCP_SSE_ENABLED"),
+		LLMBaseURL:          strings.TrimRight(strings.TrimSpace(viper.GetString("LLM_BASE_URL")), "/"),
+		LLMAPIKey:           strings.TrimSpace(viper.GetString("LLM_API_KEY")),
+		LLMModel:            strings.TrimSpace(viper.GetString("LLM_MODEL")),
+		LLMTimeoutSeconds:   viper.GetInt("LLM_TIMEOUT_SECONDS"),
 		KongAdminAuth: kong.Auth{
 			Token:        viper.GetString("KONG_ADMIN_TOKEN"),
 			Username:     viper.GetString("KONG_ADMIN_USERNAME"),
@@ -120,6 +128,15 @@ func Load() (*Config, error) {
 	}
 	if cfg.RedisURL == "" {
 		cfg.RedisURL = "redis://localhost:6379/0"
+	}
+	if cfg.LLMBaseURL == "" {
+		cfg.LLMBaseURL = "https://api.openai.com/v1"
+	}
+	if cfg.LLMModel == "" {
+		cfg.LLMModel = "gpt-4o-mini"
+	}
+	if cfg.LLMTimeoutSeconds <= 0 {
+		cfg.LLMTimeoutSeconds = 60
 	}
 	if cfg.JWTIssuer == "" {
 		cfg.JWTIssuer = "kong-gateway-platform"

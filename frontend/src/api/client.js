@@ -292,6 +292,18 @@ export const mcpConsumers = {
   replaceGrants: (id, data) => client.put(`/mcp/consumers/${id}/grants`, data).then((r) => r.data),
 }
 
+export const assistant = {
+  status: () => client.get('/assistant/status').then((r) => r.data),
+  conversations: () => client.get('/assistant/conversations').then((r) => r.data),
+  conversation: (id) => client.get(`/assistant/conversations/${id}`).then((r) => r.data),
+  chat: (data) => client.post('/assistant/chat', data, { timeout: 120000 }).then((r) => r.data),
+  confirm: (id, data) => client.post(`/assistant/actions/${id}/confirm`, data || {}, { timeout: 120000 }).then((r) => r.data),
+  reject: (id) => client.post(`/assistant/actions/${id}/reject`).then((r) => r.data),
+  memories: () => client.get('/assistant/memories').then((r) => r.data),
+  remember: (data) => client.post('/assistant/memories', data).then((r) => r.data),
+  forget: (id) => client.delete(`/assistant/memories/${id}`).then((r) => r.data),
+}
+
 export const errorMessage = (err, fallback) => err?.response?.data?.error || fallback
 
 export default client

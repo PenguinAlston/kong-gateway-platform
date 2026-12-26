@@ -25,10 +25,12 @@ import {
   AppstoreOutlined,
   ClusterOutlined,
   BookOutlined,
+  CommentOutlined,
 } from '@ant-design/icons'
 import { auth, clearSession } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import CommandPalette from './CommandPalette'
+import AssistantDrawer from './AssistantDrawer'
 
 const { Header, Sider, Content } = AntLayout
 
@@ -168,6 +170,7 @@ export default function Layout() {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sider_collapsed') === '1')
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
   const {
     user, role, tenantID, environment, tenantOptions, alertCount, canWrite, scopeKey, selectTenant, selectEnvironment,
   } = useConsole()
@@ -259,6 +262,9 @@ export default function Layout() {
             <Button icon={<SearchOutlined />} onClick={() => setPaletteOpen(true)} aria-label="打开快速跳转，快捷键 Ctrl+K">
               快速跳转
             </Button>
+            <Button icon={<CommentOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开配置助手">
+              助手
+            </Button>
             <Button icon={<RocketOutlined />} onClick={() => navigate('/guide')}>接入向导</Button>
             <Badge count={alertCount} size="small">
               <Button icon={<AlertOutlined />} onClick={() => navigate('/alerts')} aria-label={`告警，当前 ${alertCount} 条`}>
@@ -309,6 +315,7 @@ export default function Layout() {
         onClose={() => setPaletteOpen(false)}
         onSelect={(item) => navigate(item.path)}
       />
+      <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </AntLayout>
   )
 }

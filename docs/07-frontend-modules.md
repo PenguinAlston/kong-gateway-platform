@@ -30,6 +30,7 @@ frontend/src/
 │   ├── FormModal.jsx          # 视口内弹窗：标题和操作固定，内容区滚动
 │   ├── FormDrawer.jsx         # 长文本与复杂配置侧栏
 │   ├── FormGrid.jsx           # 相关字段两列排布
+│   ├── AssistantDrawer.jsx    # 配置助手：查询、确认写入、记忆
 │   └── PluginFields.jsx
 ├── context/ConsoleContext.jsx
 ├── hooks/                     # useConsoleLoad、useDebouncedValue
@@ -62,7 +63,7 @@ frontend/src/
 - `tenant_admin`：管理本租户资源。
 - `tenant_user`：只读。看不到平台管理。创建、修改、删除、发布、回滚、同步、吊销和 MCP 调试返回拒绝。
 
-顶栏还有环境切换 `dev | staging | prod`、接入向导、告警角标、用户菜单和快速跳转。`prod` 有醒目警告。`dev` / `staging` 保存后立即生效。`prod` 保存只写期望配置，需到发布中心发布。凭证签发、轮换和吊销始终立即生效。
+顶栏还有环境切换 `dev | staging | prod`、接入向导、配置助手、告警角标、用户菜单和快速跳转。`prod` 有醒目警告。`dev` / `staging` 保存后立即生效。`prod` 保存只写期望配置，需到发布中心发布。凭证签发、轮换和吊销始终立即生效。
 
 ## 4. 保存语义
 
@@ -230,4 +231,5 @@ MCP 客户端是具名身份，绑定一个应用。可签发 API Key 或 JWT，
 - 长文本：省略号 + Tooltip
 - 数字列：等宽数字
 - 键盘：跳到主要内容、Ctrl/Cmd+K 快速跳转
+- 配置助手：顶栏打开侧栏。查询立即执行，范围只含当前租户；写操作先出预览，确认后才调用现有保存/发布接口。密钥只展示一次。记忆按用户和租户保存，不能写入密钥
 - 空状态：说明下一步，并在可写时提供创建入口
