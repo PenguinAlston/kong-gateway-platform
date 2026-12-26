@@ -30,6 +30,7 @@ frontend/src/
 │   ├── FormModal.jsx          # Viewport modal: sticky title/actions, scrolling body
 │   ├── FormDrawer.jsx         # Side drawer for long text and complex config
 │   ├── FormGrid.jsx           # Two-column layout for related fields
+│   ├── AssistantDrawer.jsx    # Config assistant: inspect, confirm writes, memory
 │   └── PluginFields.jsx
 ├── context/ConsoleContext.jsx
 ├── hooks/                     # useConsoleLoad, useDebouncedValue
@@ -223,4 +224,5 @@ The current console actually follows:
 - Long text: ellipsis plus tooltip
 - Numeric columns: tabular figures
 - Keyboard: skip to main content, Ctrl/Cmd+K quick jump
+- Config assistant: the top bar opens a drawer. Reads run immediately. Writes show a preview and call the existing save/publish APIs only after confirmation. Secrets are shown once. Memories are scoped to the user and tenant and cannot store secrets
 - Empty states: explain the next step and, when writable, offer a create action

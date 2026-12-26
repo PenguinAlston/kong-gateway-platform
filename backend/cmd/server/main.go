@@ -15,6 +15,7 @@ import (
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/config"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/handler"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/kong"
+	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/llm"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/middleware"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/migrate"
 	"github.com/PenguinAlston/kong-gateway-platform/backend/internal/repository"
@@ -144,6 +145,14 @@ func main() {
 	subscriptionService := service.NewSubscriptionService(subscriptionRepo, appRepo, appService, apiCatalogRepo, routeRepo, kongClient, gatewayService)
 	subscriptionService.SetAuditor(auditService)
 	apiCatalogService.SetACLSync(subscriptionService)
+	assistantRepo := repository.NewAssistantRepo(db)
+	llmClient := llm.NewClient(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel, time.Duration(cfg.LLMTimeoutSeconds)*time.Second)
+	assistantRuntime := &service.AssistantRuntime{
+		Gateway: gatewayService, MCP: mcpService, MCPConsumer: mcpConsumerService, Catalog: apiCatalogService,
+		Credentials: credentialService, Apps: appService, Config: configService, Alerts: alertService,
+		Audit: auditService, Tenants: tenantService, Store: assistantRepo,
+	}
+	assistantService := service.NewAssistantService(assistantRepo, llmClient, assistantRuntime)
 
 	r := gin.Default()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -181,6 +190,15 @@ func main() {
 			protected.POST("/environments/sync/preview", handler.PreviewSync(gatewayService))
 			protected.GET("/config/export", handler.ExportConfig(configService))
 			protected.GET("/alert-rules", handler.ListAlerts(alertService))
+			protected.GET("/assistant/status", handler.GetAssistantStatus(assistantService))
+			protected.GET("/assistant/conversations", handler.ListAssistantConversations(assistantService))
+			protected.GET("/assistant/conversations/:id", handler.GetAssistantConversation(assistantService))
+			protected.POST("/assistant/chat", handler.ChatAssistant(assistantService))
+			protected.GET("/assistant/memories", handler.ListAssistantMemories(assistantService))
+			protected.POST("/assistant/memories", handler.CreateAssistantMemory(assistantService))
+			protected.DELETE("/assistant/memories/:id", handler.DeleteAssistantMemory(assistantService))
+			protected.POST("/assistant/actions/:id/confirm", handler.ConfirmAssistantAction(assistantService))
+			protected.POST("/assistant/actions/:id/reject", handler.RejectAssistantAction(assistantService))
 
 			protected.GET("/clusters", middleware.RequireRole("platform_admin"), handler.ListClusters(clusterService))
 			protected.GET("/clusters/default/health", middleware.RequireRole("platform_admin"), handler.GetDefaultClusterHealth(clusterService))
@@ -374,7 +392,7 @@ func main() {
 		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      120 * time.Second,
+		WriteTimeout:      180 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	listener, err := net.Listen("tcp", ":"+cfg.Port)

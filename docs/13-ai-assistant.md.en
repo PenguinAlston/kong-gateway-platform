@@ -1,0 +1,39 @@
+# Console Configuration Assistant
+
+The configuration assistant sits in the console top bar. It inspects gateway configuration for the current tenant and environment, and it can request changes from natural language.
+
+## 1. Capabilities
+
+- Read APIs, services, routes, plugins, upstreams, MCP, apps, credential metadata, deployments, drift, alerts, and audit logs
+- Create or update APIs, MCP, plugins, rate limits, credentials, and alerts from natural language, and run validate, deploy, rollback, and reconcile
+- Keep conversation history and long-term memory
+
+The assistant does not call the Kong Admin API and does not bypass save semantics. It uses the same backend services as the console, so RBAC, tenant isolation, immediate apply in `dev` / `staging`, desired state plus publish in `prod`, and immediate credential changes still apply.
+
+## 2. Write Confirmation
+
+Read tools run immediately. Write tools only create a preview. The operator must confirm before anything is written. Read-only users, and a platform admin with no tenant selected, can only query.
+
+After a credential is issued or rotated, the secret is shown once in the confirmation result. It is not stored in conversation history or long-term memory.
+
+## 3. Memory
+
+- Session memory: recent messages in the current conversation; older turns are summarized
+- Working context: every turn injects the current role, tenant, environment, and page
+- Long-term memory: preferences and naming habits scoped to the user and tenant, visible and deletable in the assistant drawer
+- Live configuration is not memory. Every query reads the platform database again
+
+Memory and user input that contain secrets, passwords, or tokens are rejected.
+
+## 4. Model Configuration
+
+The backend uses an OpenAI-compatible `/chat/completions` endpoint:
+
+| Variable | Meaning |
+|------|------|
+| `LLM_BASE_URL` | Defaults to `https://api.openai.com/v1` |
+| `LLM_API_KEY` | When empty, the assistant entry stays visible but cannot chat |
+| `LLM_MODEL` | Defaults to `gpt-4o-mini` |
+| `LLM_TIMEOUT_SECONDS` | Defaults to 60 |
+
+The same settings can target DeepSeek, Tongyi, or another compatible gateway if it supports chat completions and tool calls.

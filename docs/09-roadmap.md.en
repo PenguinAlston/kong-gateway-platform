@@ -62,6 +62,7 @@ These items are checked in `task.md` and match the current console:
 - [x] Plugin scopes extended to Global / Consumer
 - [x] Single-cluster inventory, drift detection, and Reconcile
 - [x] Console docs in `docs/07` rewritten against the current JSX pages, with an MCP chapter
+- [x] Console configuration assistant: inspect config, confirm natural-language writes, session and long-term memory, OpenAI-compatible model API
 
 ## Still unfinished
 

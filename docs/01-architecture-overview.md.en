@@ -84,6 +84,7 @@ Build an **independent, UI-configurable, multi-tenant** enterprise API gateway p
 - Configuration versions and publishing
 - Audit logs
 - Monitoring and alert configuration
+- Config assistant: inspect configuration and request changes in natural language; writes require confirmation
 
 ### 4.2 Management Backend
 - User authentication and RBAC
@@ -93,6 +94,7 @@ Build an **independent, UI-configurable, multi-tenant** enterprise API gateway p
 - Credential and policy management
 - Audit log service
 - Environment and cluster management
+- Config assistant: OpenAI-compatible model plus platform tools, reusing existing permissions, tenant isolation, and audit
 
 ### 4.3 Configuration Center
 - Support for drafts, versions, publishing, and rollback
