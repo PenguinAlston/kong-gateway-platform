@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload, message } from 'antd'
+import { Alert, Button, Form, Input, Select, Space, Table, Tag, Typography, Upload, message } from 'antd'
+import FormDrawer from './FormDrawer'
 import { ArrowLeftOutlined, FileTextOutlined, ImportOutlined, UploadOutlined } from '@ant-design/icons'
 import { apis, errorMessage, routes } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -113,12 +114,12 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
   const importable = (plan?.routes || []).filter((row) => row.status !== 'unchanged')
 
   return (
-    <Modal
+    <FormDrawer
       title="导入 OpenAPI / Swagger 路由"
       open={open}
-      onCancel={close}
-      destroyOnClose
+      onClose={close}
       width={820}
+      autoFocus={step === 'input'}
       footer={step === 'input' ? [
         <Button key="cancel" onClick={() => confirmDiscard(form, onClose)}>取消</Button>,
         <Button key="preview" type="primary" loading={previewing} onClick={() => form.submit()}>解析并预览</Button>,
@@ -195,7 +196,7 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
               noStyle
               rules={[{ required: true, message: '请粘贴文档或选择文件' }]}
             >
-              <Input.TextArea rows={10} spellCheck={false} placeholder={'{\n  "openapi": "3.0.3",\n  "paths": { "/pets": { "get": { ... } } }\n}'} />
+              <Input.TextArea rows={14} spellCheck={false} placeholder={'{\n  "openapi": "3.0.3",\n  "paths": { "/pets": { "get": { ... } } }\n}'} />
             </Form.Item>
           </Form.Item>
         </Form>
@@ -257,6 +258,6 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
           </Typography.Paragraph>
         </>
       )}
-    </Modal>
+    </FormDrawer>
   )
 }

@@ -50,6 +50,7 @@ export default function App() {
         },
       }}
       form={{ validateMessages: { required: '请填写${label}' } }}
+      modal={{ centered: true }}
     >
       <Routes>
         <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <Login />} />

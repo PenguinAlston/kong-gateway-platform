@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, Badge, Button, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, message } from 'antd'
+import { Alert, Badge, Button, Descriptions, Form, Input, Select, Space, Table, Tag, message } from 'antd'
+import FormModal from '../components/FormModal'
 import { EditOutlined, ReloadOutlined } from '@ant-design/icons'
 import { clusters, currentUser, errorMessage } from '../api/client'
 import PageHeader from '../components/PageHeader'
@@ -172,7 +173,7 @@ export default function ClustersPage() {
           ) },
         ]}
       />
-      <Modal
+      <FormModal
         title="编辑默认集群"
         open={open}
         onCancel={() => confirmDiscard(form, () => { setOpen(false); setEditing(null) })}
@@ -232,7 +233,7 @@ export default function ClustersPage() {
             }}
           </Form.Item>
         </Form>
-      </Modal>
+      </FormModal>
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
+import { Button, Collapse, Form, Input, InputNumber, Select, Table, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -157,7 +159,7 @@ export default function ServicesPage() {
           ) : <Link to={`/services/${row.id}`}>查看</Link> },
         ]}
       />
-      <Modal
+      <FormModal
         title={editing ? '编辑服务' : '新建服务'}
         open={open}
         onCancel={closeModal}
@@ -174,17 +176,38 @@ export default function ServicesPage() {
           initialValues={editing || { protocol: 'http', port: 80, path: '/', environment, connect_timeout: 60000, write_timeout: 60000, read_timeout: 60000, retries: 5 }}
         >
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入服务名称' }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
-          <Form.Item name="protocol" label="协议"><Select options={[{ value: 'http' }, { value: 'https' }]} /></Form.Item>
-          <Form.Item name="host" label="主机" rules={[{ required: true, message: '请输入上游主机' }]}><Input placeholder="backend.internal" autoComplete="off" /></Form.Item>
-          <Form.Item name="port" label="端口"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
+          <FormGrid>
+            <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
+            <Form.Item name="protocol" label="协议"><Select options={[{ value: 'http' }, { value: 'https' }]} /></Form.Item>
+          </FormGrid>
+          <FormGrid>
+            <Form.Item name="host" label="主机" rules={[{ required: true, message: '请输入上游主机' }]}><Input placeholder="backend.internal" autoComplete="off" /></Form.Item>
+            <Form.Item name="port" label="端口"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
+          </FormGrid>
           <Form.Item name="path" label="路径"><Input /></Form.Item>
-          <Form.Item name="connect_timeout" label="连接超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="read_timeout" label="读取超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="write_timeout" label="写入超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="retries" label="重试次数"><InputNumber min={1} max={10} style={{ width: '100%' }} /></Form.Item>
+          <Collapse
+            className="advanced-settings"
+            ghost
+            defaultActiveKey={editing ? ['advanced'] : []}
+            items={[{
+              key: 'advanced',
+              label: '高级设置',
+              children: (
+                <>
+                  <FormGrid>
+                    <Form.Item name="connect_timeout" label="连接超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+                    <Form.Item name="read_timeout" label="读取超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+                  </FormGrid>
+                  <FormGrid>
+                    <Form.Item name="write_timeout" label="写入超时（毫秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+                    <Form.Item name="retries" label="重试次数"><InputNumber min={1} max={10} style={{ width: '100%' }} /></Form.Item>
+                  </FormGrid>
+                </>
+              ),
+            }]}
+          />
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除服务"
