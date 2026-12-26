@@ -55,7 +55,7 @@ export default function QuotasPage() {
     setSavingRate(true)
     try {
       await routes.setRateLimit(values.route_id, { second: values.second, minute: values.minute || 0 })
-      message.success('限流已同步到 Kong')
+      message.success('限流已保存')
     } catch (err) {
       message.error(errorMessage(err, '更新失败'))
     } finally {
@@ -79,7 +79,7 @@ export default function QuotasPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <PageHeader title="配额与限流" description="查看租户路由/QPS 配额，并把路由限流同步到 Kong。" />
+      <PageHeader title="配额与限流" description="查看租户路由/QPS 配额，并设置路由限流。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Card title="租户配额">
         {loading ? <Skeleton active /> : (
@@ -107,7 +107,7 @@ export default function QuotasPage() {
           </Form.Item>
           <Form.Item name="second" label="每秒请求数" rules={[{ required: true, message: '请输入每秒请求数' }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="minute" label="每分钟请求数"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-          {canWrite && <Button type="primary" htmlType="submit" loading={savingRate}>同步到 Kong</Button>}
+          {canWrite && <Button type="primary" htmlType="submit" loading={savingRate}>保存</Button>}
         </Form>
       </Card>
     </Space>

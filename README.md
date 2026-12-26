@@ -16,9 +16,9 @@ docker compose up -d
 
 默认管理员账号: `admin` / `admin123`（仅 `APP_ENV=development`）
 
-浏览器跨域来源由 `CORS_ALLOWED_ORIGINS` 白名单控制。Kong Admin API 如需认证，可设置 `KONG_ADMIN_TOKEN`、`KONG_ADMIN_USERNAME`/`KONG_ADMIN_PASSWORD` 或 `KONG_ADMIN_API_KEY`。生产环境设置 `APP_ENV=production`，并提供足够长且非默认的 `JWT_SECRET`、`ADMIN_PASSWORD`、`USAGE_INGEST_TOKEN`、`API_KEY_HASH_SECRET` 和 `MCP_RUNTIME_SECRET`；不要把 Kong Admin `8001` 发布到公网。`dev` 保存仍立即同步到 Kong，并在控制台标明快速应用；`prod` 保存只写期望配置，Deploy 校验后才推 Kong。凭证变更仍立即生效。凭证属于应用（Consumer / App）；没有 API 订阅时 key-auth 仍按租户放行，出现订阅后映射路由使用 Kong OSS ACL。配置版本快照用于对比和回滚。
+浏览器跨域来源由 `CORS_ALLOWED_ORIGINS` 白名单控制。Kong Admin API 如需认证，可设置 `KONG_ADMIN_TOKEN`、`KONG_ADMIN_USERNAME`/`KONG_ADMIN_PASSWORD` 或 `KONG_ADMIN_API_KEY`。生产环境设置 `APP_ENV=production`，并提供足够长且非默认的 `JWT_SECRET`、`ADMIN_PASSWORD`、`USAGE_INGEST_TOKEN`、`API_KEY_HASH_SECRET` 和 `MCP_RUNTIME_SECRET`；不要把 Kong Admin `8001` 发布到公网。`dev` / `staging` 保存后立即生效；`prod` 保存只写期望配置，发布校验后才生效。凭证变更仍立即生效。凭证属于应用（Consumer / App）；没有 API 订阅时 key-auth 仍按租户放行，出现订阅后映射路由使用 Kong OSS ACL。配置版本快照用于对比和回滚。
 
-Upstream 管理在 `/upstreams`：一个 Upstream 可挂多个 Target，Kong 3.9.5 负责加权轮询、主动健康检查和 Service 超时重试。健康状态从 Kong Admin API 读取；未同步的草稿不会显示为已生效。节点级流量指标在接入日志或 Prometheus 之前保持不可用。
+Upstream 管理在 `/upstreams`：一个 Upstream 可挂多个 Target，Kong 3.9.5 负责加权轮询、主动健康检查和 Service 超时重试。健康状态在配置生效后才会显示；未发布的草稿不会显示为已生效。节点级流量指标在接入日志或 Prometheus 之前保持不可用。
 
 MCP 网关把外部 MCP Server 或平台 REST API 注册为 Kong 路由。`rest_adapter` 模式由 Kong 注入 `X-MCP-Runtime-Secret` 后转发到后端 `POST /mcp/runtime/:server_id`；直接访问该运行时而不经过 Kong 会被拒绝。`MCP_SSE_ENABLED` 默认关闭：运行时只接受 JSON-RPC POST，`GET /mcp/runtime/:server_id` 返回 405，因此 `rest_adapter` 不能保存 `transport=sse`。开启后 GET 打开 SSE 流，DELETE 结束会话，能力矩阵与控制台同步提供 SSE 选项；GET/DELETE 仍要求 Kong 注入的运行时密钥。`initialize` 声明 `tools`、`resources` 与 `prompts`。`proxy` 模式在只有一个 Upstream 时由 Kong 把 GET/POST/DELETE 转到上游；附加多个 Upstream 后改由平台运行时按 namespace 聚合 Tools。平台不实现上游协议；单上游 `proxy` 的 `transport=sse` 只作为客户端提示保存。连接数据存放在 MCP Upstream，Gateway Server 保留路径、认证、限流和协议。代理模式可在详情页对已存储的上游做连接测试。协议能力以 `GET /api/v1/mcp/capabilities` 为准。控制台测试走已认证的 `POST /api/v1/mcp/servers/:id/test`。详见 `docs/12-mcp-gateway.md`。
 

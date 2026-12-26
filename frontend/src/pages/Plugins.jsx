@@ -107,7 +107,7 @@ export default function PluginsPage() {
       }
       if (editing) await plugins.update(editing.id, body)
       else await plugins.create(body)
-      message.success('已保存，并同步到 Kong')
+      message.success('已保存')
       setOpen(false)
       load()
     } catch (err) {
@@ -252,7 +252,7 @@ export default function PluginsPage() {
         environment={pending?.environment}
         confirmName={pending?.name}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的插件会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPending(null)}
         onConfirm={onDelete}
       />

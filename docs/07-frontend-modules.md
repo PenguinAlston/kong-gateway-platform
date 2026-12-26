@@ -59,15 +59,15 @@ frontend/src/
 - `tenant_admin`：管理本租户资源。
 - `tenant_user`：只读。看不到平台管理。创建、修改、删除、发布、回滚、同步、吊销和 MCP 调试返回拒绝。
 
-顶栏还有环境切换 `dev | staging | prod`、接入向导、告警角标、用户菜单和快速跳转。`prod` 有醒目警告。`dev` 标明快速应用：服务、路由、插件和 MCP 保存会立即同步到 Kong。`prod` 保存只写期望配置，需到发布中心 Deploy。凭证签发、轮换和吊销始终立即生效。
+顶栏还有环境切换 `dev | staging | prod`、接入向导、告警角标、用户菜单和快速跳转。`prod` 有醒目警告。`dev` / `staging` 保存后立即生效。`prod` 保存只写期望配置，需到发布中心发布。凭证签发、轮换和吊销始终立即生效。
 
 ## 4. 保存语义
 
 `frontend/src/utils/lifecycle.js` 按当前环境给出保存/删除提示：
 
-- `dev`：快速应用，保存后立即同步到 Kong
-- `staging`：保存后立即同步到 Kong
-- `prod`：保存只写入期望配置，需校验并 Deploy 后才作用到 Kong
+- `dev`：保存后立即生效
+- `staging`：保存后立即生效
+- `prod`：保存只写入期望配置，需校验并发布后才会生效
 
 删除服务前会展示级联的路由和插件数量。`prod` 下删除或回滚需要输入资源名确认。
 
@@ -80,7 +80,7 @@ frontend/src/
 ### 5.2 工作台 `/`
 
 - 接入入口：API 接入向导、API 列表、服务（高级）、MCP Server
-- 当前环境保存状态（快速应用 / 保存即同步 / 期望配置）
+- 当前环境保存状态（立即生效 / 期望配置）
 - 租户、服务、路由、凭证计数
 - 近 7 日 REST 调用与 MCP 调用分开展示
 - 按服务、按路由、按 MCP Server 的用量
@@ -121,14 +121,14 @@ frontend/src/
 
 ### 5.7 Upstreams `/upstreams`
 
-`/upstreams` 列出当前环境的 Upstream、关联 Service、算法、节点数和 Kong 观测到的健康计数。未同步到 Kong 的草稿显示为未观测。
+`/upstreams` 列出当前环境的 Upstream、关联 Service、算法、节点数和观测到的健康计数。未发布的草稿显示为未观测。
 
 `/upstreams/new` 按基本信息、后端节点、健康检查与超时三步创建，最后预览将写入的 Kong Upstream、Targets、healthchecks 和 Service 超时。
 
 `/upstreams/:id` 页签：
 
 - Overview：算法、关联服务、同步状态、健康计数
-- Targets：管理状态与健康状态分列。禁用节点会以权重 0 同步到 Kong
+- Targets：管理状态与健康状态分列。禁用节点会以权重 0 生效
 - Load Balancing：只展示 Kong 3.9.5 OSS 实际支持的算法
 - Health Checks：主动/被动检查配置，以及 Kong `GET /upstreams/{id}/health` 的观测结果
 - Failover：连接/读/写超时和 retries，同步到关联 Service。非幂等重试不会显示为已由 Kong 执行
@@ -150,11 +150,11 @@ frontend/src/
 
 应用是凭证所属的调用方身份。默认应用承接迁移前的租户凭证，Kong Consumer 名为 `{tenant}--consumer--default`；新建应用使用 `{tenant}--app--{slug}`。
 
-凭证页签发、轮换、吊销当前租户应用下的 API Key 或 JWT。签发时选择应用，可设置 `expires_at`。密钥明文只展示一次。轮换后旧密钥立即失效，操作需二次确认。凭证变更始终立即写入 Kong。
+凭证页签发、轮换、吊销当前租户应用下的 API Key 或 JWT。签发时选择应用，可设置 `expires_at`。密钥明文只展示一次。轮换后旧密钥立即失效，操作需二次确认。凭证变更始终立即生效。
 
 ### 5.11 配额与限流 `/quotas`
 
-查看租户路由数 / QPS 配额，并把路由限流同步到 Kong `rate-limiting` 插件。
+查看租户路由数 / QPS 配额，并设置路由限流。
 
 ### 5.12 配置版本与回滚 `/versions`
 
@@ -162,7 +162,7 @@ frontend/src/
 
 - 保存版本快照：记录当前服务、路由、插件、MCP 与 Upstream/Target，并创建供后续 Diff 使用的修订
 - 校验与 Diff
-- Deploy：先校验，再推 Kong，读回校验通过后记为成功。失败任务可重试，且不会重复创建 Kong 对象
+- 发布：先校验，再生效，校验通过后记为成功。失败任务可重试
 - prod 审批：策略开启时，Deploy 与 Reconcile 需要与编辑人不同的审批人
 - 成功 Deployment 列表与回滚：只能回滚到成功 Deployment 的修订
 - 漂移检测：只读对比最近成功修订与默认集群；未打平台标签的外来对象只报告

@@ -190,7 +190,7 @@ export default function ConfigVersionsPage() {
         load()
         return
       }
-      message.success('已 Deploy 到 Kong，并完成读回校验')
+      message.success('已发布，并完成生效校验')
       setDeployDiff(null)
       setDeployCheck(null)
       load()
@@ -360,7 +360,7 @@ export default function ConfigVersionsPage() {
       if (result?.verify && result.verify.ok === false) {
         message.error('Reconcile 后读回校验未通过')
       } else {
-        message.success('已按最近成功修订重新应用到 Kong，并记录 Deployment 与审计')
+        message.success('已按最近成功修订重新发布，并记录 Deployment 与审计')
       }
       setReconcileOpen(false)
       setDrift(result?.drift || null)
@@ -402,8 +402,8 @@ export default function ConfigVersionsPage() {
     setPreviewing(`verify-${row.id}`)
     try {
       const result = await deploymentApi.verify(row.id)
-      if (result?.ok) message.success('Kong 读回与期望配置一致')
-      else message.error('Kong 读回与期望配置不一致')
+      if (result?.ok) message.success('生效配置与期望配置一致')
+      else message.error('生效配置与期望配置不一致')
       setJobDetail(await deploymentApi.get(row.id))
     } catch (err) {
       message.error(errorMessage(err, '校验失败'))
@@ -454,7 +454,7 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。Deploy 会先校验，再把期望配置推到 Kong，读回校验通过后才记为成功。失败任务可重试且不会重复创建 Kong 对象。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群；Reconcile 会显式创建 Deployment 并写审计。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。Deploy 会先校验，再推送到 Kong，读回校验通过后才记为成功。若开启审批，prod Deploy 与 Reconcile 需要另一位审批人批准。保存快照只记录当前期望配置，不会推 Kong。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
+      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。发布会先校验，再生效配置，校验通过后才记为成功。失败任务可重试。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群；Reconcile 会显式创建 Deployment 并写审计。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。发布会先校验，再生效配置，校验通过后才记为成功。若开启审批，prod 发布与 Reconcile 需要另一位审批人批准。保存快照只记录当前期望配置，不会发布。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {environment === 'prod' ? (
         <Alert
@@ -470,7 +470,7 @@ export default function ConfigVersionsPage() {
           ) : null}
         />
       ) : null}
-      {fastApply ? <Alert type="info" showIcon style={{ marginBottom: 16 }} message="dev 快速应用会跳过审批，保存仍立即同步到 Kong。" /> : null}
+      {fastApply ? <Alert type="info" showIcon style={{ marginBottom: 16 }} message="dev 保存后立即生效，并跳过审批。" /> : null}
       {approvalRequired ? (
         <Space style={{ marginBottom: 16 }} wrap>
           <Tag color={latestApproval?.status === 'approved' ? 'green' : latestApproval?.status === 'rejected' ? 'red' : 'gold'}>
@@ -517,14 +517,14 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
-      <PageHeader title="观测状态与漂移" description="只读对比最近成功修订与默认集群上的 Kong 对象。未打平台标签的外来对象只报告、不自动删除。租户只能看到本租户范围和未标记对象。" />
+      <PageHeader title="观测状态与漂移" description="只读对比最近成功修订与默认集群上的已生效对象。未打平台标签的外来对象只报告、不自动删除。租户只能看到本租户范围和未标记对象。" />
       {drift ? (
         <div id="drift" style={{ marginBottom: 24 }}>
           <Alert
             type={drift.in_sync ? 'success' : 'warning'}
             showIcon
             style={{ marginBottom: 12 }}
-            message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与 Kong 一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
+            message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与已生效配置一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
           />
           <Table
             size="small"
@@ -561,7 +561,7 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
-      <PageHeader title="Deployment 任务" description="Deploy、环境提升和回滚会生成带状态、日志和失败原因的任务。成功前会读回 Kong 校验已推送对象。失败任务可重试。保存版本快照只创建修订。" />
+      <PageHeader title="Deployment 任务" description="发布、环境提升和回滚会生成带状态、日志和失败原因的任务。成功前会校验已生效对象。失败任务可重试。保存版本快照只创建修订。" />
       <Table
         rowKey="id"
         loading={loading}
@@ -662,7 +662,7 @@ export default function ConfigVersionsPage() {
           type={importPlan?.plan?.valid ? 'success' : 'error'}
           showIcon
           style={{ marginBottom: 12 }}
-          message={importPlan?.plan?.valid ? '预检通过，尚未写入数据库或 Kong' : '存在冲突，不能导入'}
+          message={importPlan?.plan?.valid ? '预检通过，尚未写入配置' : '存在冲突，不能导入'}
         />
         <Table size="small" pagination={false} rowKey={(row, index) => `c-${index}`} dataSource={importPlan?.plan?.creates || []} columns={[{ title: '创建', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
         <Table size="small" pagination={false} rowKey={(row, index) => `u-${index}`} dataSource={importPlan?.plan?.updates || []} columns={[{ title: '更新', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
@@ -686,7 +686,7 @@ export default function ConfigVersionsPage() {
           type={environment === 'prod' ? 'warning' : 'info'}
           showIcon
           style={{ marginBottom: 12 }}
-          message={environment === 'prod' ? (approvalRequired ? 'Deploy 会在审批通过后把当前期望配置推到生产 Kong，读回校验通过后才记为成功。' : 'Deploy 会把当前期望配置推到生产 Kong，读回校验通过后记录修订与 Deployment。') : 'Deploy 会校验当前配置并推送到 Kong，读回校验通过后记录修订与 Deployment。'}
+          message={environment === 'prod' ? (approvalRequired ? '发布会在审批通过后让当前期望配置生效，校验通过后才记为成功。' : '发布会让当前期望配置生效，校验通过后记录修订与 Deployment。') : '发布会校验当前配置并使其生效，校验通过后记录修订与 Deployment。'}
         />
         <ValidateErrors result={deployCheck} />
         <DiffView diff={deployDiff} />
@@ -735,7 +735,7 @@ export default function ConfigVersionsPage() {
         okButtonProps={{ danger: syncBody?.to === 'prod' }}
       >
         {syncBody?.to === 'prod' ? (
-          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={policy?.require_prod_approval ? '提升到 prod 会写入期望配置并创建待发布 Deployment。审批通过后 Deploy，读回校验通过才作用到生产 Kong。上游 Host/Port 覆盖仍生效。' : '提升到 prod 会写入期望配置，并走 Deploy 校验、推送和读回。上游 Host/Port 覆盖仍生效。'} />
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={policy?.require_prod_approval ? '提升到 prod 会写入期望配置并创建待发布 Deployment。审批通过后发布，校验通过才生效。上游 Host/Port 覆盖仍生效。' : '提升到 prod 会写入期望配置，并走发布校验与生效确认。上游 Host/Port 覆盖仍生效。'} />
         ) : (
           <Alert type="info" showIcon style={{ marginBottom: 12 }} message="提升会写入目标环境，并创建目标修订与 Deployment。上游 Host/Port 覆盖仍生效。" />
         )}
@@ -754,7 +754,7 @@ export default function ConfigVersionsPage() {
           type={environment === 'prod' ? 'warning' : 'info'}
           showIcon
           style={{ marginBottom: 12 }}
-          message={environment === 'prod' ? 'Reconcile 会显式创建 Deployment，把最近一次成功修订重新应用到默认集群，并写审计。它不会把当前 prod 草稿静默覆盖到 Kong，也不会删除未标记的外来对象。若开启审批，需要与编辑人不同的审批人批准。' : 'Reconcile 会显式创建 Deployment，按最近成功修订修复默认集群漂移，并写审计。未标记外来对象不会被删除。'}
+          message={environment === 'prod' ? 'Reconcile 会显式创建 Deployment，把最近一次成功修订重新发布到默认集群，并写审计。它不会把当前 prod 草稿静默发布，也不会删除未标记的外来对象。若开启审批，需要与编辑人不同的审批人批准。' : 'Reconcile 会显式创建 Deployment，按最近成功修订修复默认集群漂移，并写审计。未标记外来对象不会被删除。'}
         />
         {approvalRequired ? (
           <Space wrap>

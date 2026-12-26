@@ -59,7 +59,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
     setSaving(true)
     try {
       await services.enableLoadBalance(service.id)
-      message.success(liveSync === false ? '已保存负载均衡草稿' : '已启用负载均衡，并同步到 Kong')
+      message.success(liveSync === false ? '已保存负载均衡草稿' : '已启用负载均衡')
       refresh()
     } catch (err) {
       message.error(errorMessage(err, '启用负载均衡失败'))
@@ -73,7 +73,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
     setSaving(true)
     try {
       await services.attachUpstream(service.id, values)
-      message.success(liveSync === false ? '已保存 Upstream 绑定' : '已绑定 Upstream，并同步到 Kong')
+      message.success(liveSync === false ? '已保存 Upstream 绑定' : '已绑定 Upstream')
       refresh()
     } catch (err) {
       message.error(errorMessage(err, '绑定 Upstream 失败'))
@@ -101,7 +101,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
     setSaving(true)
     try {
       await gatewayUpstreams.createTarget(upstream.id, values)
-      message.success(liveSync === false ? '已保存 Target 草稿' : 'Target 已同步到 Kong')
+      message.success(liveSync === false ? '已保存 Target 草稿' : 'Target 已保存')
       setOpen(false)
       form.resetFields()
       refresh()
@@ -225,7 +225,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
         environment={service.environment}
         confirmName={pending?.target}
         confirmLoading={confirming}
-        description={deleteHint(liveSync, '删除后 Kong 上的 Target 会立即移除。', '删除只更新期望配置，需 Deploy 后才会从 Kong 移除。')}
+        description={deleteHint(liveSync, '删除后立即生效。', '删除只更新期望配置，需发布后才会生效。')}
         onCancel={() => setPending(null)}
         onConfirm={onDeleteTarget}
       />

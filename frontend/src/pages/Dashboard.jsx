@@ -41,14 +41,11 @@ function UsageTrend({ series, max, empty, color }) {
   )
 }
 
-function liveSyncCopy(environment, liveSync, fastApply) {
+function saveStatusCopy(environment, liveSync) {
   if (liveSync === false) {
-    return `当前环境 ${environment} 的保存只写入期望配置，不会立即同步到 Kong。请到发布中心校验并 Deploy。凭证变更仍立即生效。`
+    return `当前环境 ${environment} 的保存只写入期望配置。请到发布中心发布后才会生效。凭证变更仍立即生效。`
   }
-  if (fastApply) {
-    return `当前环境 ${environment}：开发环境快速应用，保存即同步到 Kong。版本快照用于对比和回滚，不会单独发布一套新配置。`
-  }
-  return `当前环境 ${environment}：保存即同步到 Kong。版本快照用于对比和回滚，不会单独发布一套新配置。`
+  return `当前环境 ${environment}：保存后立即生效。版本快照用于对比和回滚，不会单独发布一套新配置。`
 }
 
 export default function Dashboard() {
@@ -90,7 +87,6 @@ export default function Dashboard() {
   const mcpTotal = Number(data.mcp_request_count || mcpSeries.reduce((sum, point) => sum + Number(point.request_count || 0), 0))
   const currentEnv = envRows.find((row) => row.name === environment)
   const liveSync = currentEnv ? Boolean(currentEnv.live_sync) : environment !== 'prod'
-  const fastApply = currentEnv ? Boolean(currentEnv.fast_apply) : environment === 'dev'
   const isEmpty = !loading && !error && Number(data.service_count || 0) === 0 && Number(data.route_count || 0) === 0
 
   const onExport = async () => {
@@ -123,8 +119,8 @@ export default function Dashboard() {
         type={liveSync ? 'info' : 'warning'}
         showIcon
         style={{ marginBottom: 16 }}
-        message={liveSync ? (fastApply ? '开发环境快速应用' : '保存即同步') : '保存为期望配置'}
-        description={liveSyncCopy(environment, liveSync, fastApply)}
+        message={liveSync ? '保存后立即生效' : '保存为期望配置'}
+        description={saveStatusCopy(environment, liveSync)}
       />
       <Card title="开始接入" style={{ marginBottom: 24 }}>
         {isEmpty ? (

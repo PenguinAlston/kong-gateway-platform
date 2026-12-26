@@ -287,21 +287,13 @@ export default function Layout() {
             description="未选择租户，列表为跨租户只读视图。选择租户后才能创建、修改、发布或删除。"
           />
         )}
-        {environment === 'dev' && (
-          <Alert
-            type="info"
-            showIcon
-            banner
-            message="当前环境是 dev。快速应用已开启：服务、路由、插件和 MCP 保存会立即同步到 Kong。"
-          />
-        )}
         {environment === 'prod' && (
           <Alert
             className="prod-banner"
             type="warning"
             showIcon
             banner
-            message="当前环境是 prod。保存只写入期望配置，不会立即作用到 Kong。请到发布中心校验并 Deploy。删除和回滚仍需输入资源名称确认。凭证签发、轮换和吊销仍立即生效。"
+            message="当前环境是 prod。保存只写入期望配置，需到发布中心发布后才会生效。删除和回滚仍需输入资源名称确认。凭证签发、轮换和吊销仍立即生效。"
           />
         )}
         {!canWrite && role === 'tenant_user' && (

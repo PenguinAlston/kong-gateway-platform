@@ -79,7 +79,7 @@ export default function McpOnboardPage() {
         rate_limit_rpm: values.rate_limit_rpm > 0 ? values.rate_limit_rpm : null,
         upstream_url: values.mode === 'rest_adapter' ? '' : values.upstream_url,
       })
-      message.success('已创建，并同步到 Kong')
+      message.success('已创建')
       navigate(`/mcp/${created.id}?tab=client&onboard=1`)
     } catch (err) {
       message.error(errorMessage(err, '保存失败'))
@@ -182,8 +182,8 @@ export default function McpOnboardPage() {
             showIcon
             message={`将在 ${form.getFieldValue('env') || environment} 创建 ${modeLabel(form.getFieldValue('mode'))}：${form.getFieldValue('name') || ''}`}
             description={showTools
-              ? '确认后会立刻同步到 Kong。随后打开详情页的客户端配置；请继续添加 Tools 并做在线调试。'
-              : '确认后会立刻同步到 Kong。随后打开详情页的客户端配置。代理模式不提供平台 Tools 与运行时调试。'}
+              ? `${saveHint(form.getFieldValue('env') || environment, liveSync)}随后打开详情页的客户端配置；请继续添加 Tools 并做在线调试。`
+              : `${saveHint(form.getFieldValue('env') || environment, liveSync)}随后打开详情页的客户端配置。代理模式不提供平台 Tools 与运行时调试。`}
           />
         )}
         <Space style={{ marginTop: 24 }}>
