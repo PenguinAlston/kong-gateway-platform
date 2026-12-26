@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, message } from 'antd'
+import FormDrawer from '../components/FormDrawer'
+import FormModal from '../components/FormModal'
 import { configVersions, currentUser, deployments as deploymentApi, environments, errorMessage, releaseApprovals, releasePolicy, services as serviceApi } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
@@ -622,33 +624,33 @@ export default function ConfigVersionsPage() {
           <Button htmlType="submit" style={{ marginTop: 12 }} loading={previewing === 'sync'}>预览环境提升</Button>
         </Form>
       )}
-      <Modal
+      <FormDrawer
         title="decK YAML"
         open={open}
-        onCancel={() => setOpen(false)}
-        onOk={() => setOpen(false)}
-        width={720}
+        onClose={() => setOpen(false)}
+        width={640}
+        autoFocus={false}
         footer={[
           <CopyButton key="copy" text={yaml}>复制 YAML</CopyButton>,
           <Button key="close" type="primary" onClick={() => setOpen(false)}>关闭</Button>,
         ]}
       >
-        <Input.TextArea rows={16} value={yaml} readOnly />
-      </Modal>
-      <Modal
+        <Input.TextArea rows={20} value={yaml} readOnly />
+      </FormDrawer>
+      <FormDrawer
         title="导入 decK YAML"
         open={importOpen}
-        onCancel={() => confirmDiscard(form, () => setImportOpen(false))}
-        onOk={() => form.submit()}
+        onClose={() => confirmDiscard(form, () => setImportOpen(false))}
+        onSubmit={() => form.submit()}
         confirmLoading={previewing === 'import'}
         okText="预检"
-        destroyOnClose
+        width={640}
       >
         <Form form={form} layout="vertical" onFinish={onImport}>
-          <Form.Item name="yaml" label="YAML" rules={[{ required: true, message: '请粘贴 YAML' }]}><Input.TextArea rows={12} spellCheck={false} /></Form.Item>
+          <Form.Item name="yaml" label="YAML" rules={[{ required: true, message: '请粘贴 YAML' }]}><Input.TextArea rows={16} spellCheck={false} /></Form.Item>
         </Form>
-      </Modal>
-      <Modal
+      </FormDrawer>
+      <FormModal
         title="decK 导入预检"
         open={Boolean(importPlan)}
         onCancel={() => setImportPlan(null)}
@@ -667,12 +669,12 @@ export default function ConfigVersionsPage() {
         <Table size="small" pagination={false} rowKey={(row, index) => `c-${index}`} dataSource={importPlan?.plan?.creates || []} columns={[{ title: '创建', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
         <Table size="small" pagination={false} rowKey={(row, index) => `u-${index}`} dataSource={importPlan?.plan?.updates || []} columns={[{ title: '更新', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }]} />
         <Table size="small" pagination={false} rowKey={(row, index) => `x-${index}`} dataSource={importPlan?.plan?.conflicts || []} columns={[{ title: '冲突', dataIndex: 'kind' }, { title: '名称', dataIndex: 'name' }, { title: '原因', dataIndex: 'reason' }]} />
-      </Modal>
-      <Modal title={`保存 ${environment} 版本快照`} open={Boolean(publishDiff)} onCancel={() => { setPublishDiff(null); setPublishCheck(null) }} onOk={onPublish} confirmLoading={busy} width={860} okText="确认保存">
+      </FormModal>
+      <FormModal title={`保存 ${environment} 版本快照`} open={Boolean(publishDiff)} onCancel={() => { setPublishDiff(null); setPublishCheck(null) }} onOk={onPublish} confirmLoading={busy} width={860} okText="确认保存">
         <ValidateErrors result={publishCheck} />
         <DiffView diff={publishDiff} />
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={`Deploy ${environment} 期望配置`}
         open={Boolean(deployDiff)}
         onCancel={() => { setDeployDiff(null); setDeployCheck(null) }}
@@ -690,8 +692,8 @@ export default function ConfigVersionsPage() {
         />
         <ValidateErrors result={deployCheck} />
         <DiffView diff={deployDiff} />
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={validateResult?.version_id ? '修订校验' : `校验 ${environment} 当前配置`}
         open={Boolean(validateResult)}
         onCancel={() => setValidateResult(null)}
@@ -700,8 +702,8 @@ export default function ConfigVersionsPage() {
         footer={[<Button key="close" type="primary" onClick={() => setValidateResult(null)}>关闭</Button>]}
       >
         <ValidateErrors result={validateResult} />
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={revisionDiff ? `对照 v${revisionDiff.row.version_number} 的 Diff` : '修订 Diff'}
         open={Boolean(revisionDiff)}
         onCancel={() => setRevisionDiff(null)}
@@ -710,7 +712,7 @@ export default function ConfigVersionsPage() {
         footer={[<Button key="close" type="primary" onClick={() => setRevisionDiff(null)}>关闭</Button>]}
       >
         <DiffView diff={revisionDiff?.diff} />
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(rollback)}
         title="回滚到成功 Deployment"
@@ -724,7 +726,7 @@ export default function ConfigVersionsPage() {
       >
         <DiffView diff={rollback?.diff} />
       </DangerConfirm>
-      <Modal
+      <FormModal
         title="环境提升预览"
         open={Boolean(syncDiff)}
         onCancel={() => setSyncDiff(null)}
@@ -740,8 +742,8 @@ export default function ConfigVersionsPage() {
           <Alert type="info" showIcon style={{ marginBottom: 12 }} message="提升会写入目标环境，并创建目标修订与 Deployment。上游 Host/Port 覆盖仍生效。" />
         )}
         <DiffView diff={syncDiff} />
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={`Reconcile ${environment} 到最近成功修订`}
         open={reconcileOpen}
         onCancel={() => setReconcileOpen(false)}
@@ -762,20 +764,20 @@ export default function ConfigVersionsPage() {
             {canWrite ? <Button loading={busy} onClick={onRequestReconcileApproval}>提交 Reconcile 审批</Button> : null}
           </Space>
         ) : null}
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormDrawer
         title="Deployment 日志"
         open={Boolean(jobDetail)}
-        onCancel={() => setJobDetail(null)}
-        onOk={() => setJobDetail(null)}
-        width={720}
+        onClose={() => setJobDetail(null)}
+        width={640}
+        autoFocus={false}
         footer={[<Button key="close" type="primary" onClick={() => setJobDetail(null)}>关闭</Button>]}
       >
         <p>状态：{jobDetail?.status || '-'}</p>
         {jobDetail?.failure_reason ? <Alert type="error" showIcon style={{ marginBottom: 12 }} message={jobDetail.failure_reason} /> : null}
         {jobDetail?.verify_result ? <Input.TextArea rows={6} value={jobDetail.verify_result} readOnly style={{ marginBottom: 12 }} /> : null}
-        <Input.TextArea rows={12} value={jobDetail?.logs || ''} readOnly />
-      </Modal>
+        <Input.TextArea rows={16} value={jobDetail?.logs || ''} readOnly />
+      </FormDrawer>
     </div>
   )
 }

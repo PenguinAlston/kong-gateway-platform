@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd'
+import { Button, Form, Input, Select, Switch, Table, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { EditOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
 import { apis, errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -167,7 +169,7 @@ export default function RoutesPage() {
           ) : null },
         ]}
       />
-      <Modal
+      <FormModal
         title={editing ? '编辑路由' : '新建路由'}
         open={open}
         onCancel={() => confirmDiscard(form, () => setOpen(false))}
@@ -178,25 +180,29 @@ export default function RoutesPage() {
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave} initialValues={formValues}>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入路由名称' }]}><Input /></Form.Item>
-          <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
-          <Form.Item name="service_id" label="所属服务" rules={[{ required: true, message: '请选择所属服务' }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={svcList.filter((item) => !environment || item.environment === environment).map((item) => ({
-                value: item.id, label: `${item.name} (${item.environment})`,
-              }))}
-            />
-          </Form.Item>
+          <FormGrid>
+            <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
+            <Form.Item name="service_id" label="所属服务" rules={[{ required: true, message: '请选择所属服务' }]}>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                options={svcList.filter((item) => !environment || item.environment === environment).map((item) => ({
+                  value: item.id, label: `${item.name} (${item.environment})`,
+                }))}
+              />
+            </Form.Item>
+          </FormGrid>
           <Form.Item name="paths" label="路径（每行一个）" rules={[{ required: true, message: '请输入至少一条路径' }]}>
-            <Input.TextArea rows={4} placeholder="/api/users" />
+            <Input.TextArea rows={3} placeholder="/api/users" />
           </Form.Item>
-          <Form.Item name="methods" label="方法">
-            <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
-          </Form.Item>
-          <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+          <FormGrid>
+            <Form.Item name="methods" label="方法">
+              <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
+            </Form.Item>
+            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
+      </FormModal>
       <OpenAPIImportModal
         open={importOpen}
         services={svcList}

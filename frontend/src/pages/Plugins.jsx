@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Form, Modal, Radio, Select, Table, Tag, Tooltip, message } from 'antd'
+import { Alert, Button, Form, Radio, Select, Table, Tag, Tooltip, message } from 'antd'
+import FormDrawer from '../components/FormDrawer'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { apps, errorMessage, plugins, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -198,14 +199,14 @@ export default function PluginsPage() {
           ) : null },
         ]}
       />
-      <Modal
+      <FormDrawer
         title={editing ? '编辑插件' : '启用插件'}
         open={open}
-        onCancel={() => confirmDiscard(form, () => setOpen(false))}
-        onOk={() => form.submit()}
+        onClose={() => confirmDiscard(form, () => setOpen(false))}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
-        width={720}
+        maskClosable={!saving}
+        width={640}
       >
         <Form
           form={form}
@@ -245,7 +246,7 @@ export default function PluginsPage() {
             <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Global 插件由 Kong 应用到整个集群，不限于当前租户或环境。" />
           ) : null}
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除插件"

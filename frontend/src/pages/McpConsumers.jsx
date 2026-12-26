@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, Form, Input, Modal, Select, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Checkbox, Form, Input, Select, Table, Tag, Typography, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { apps, errorMessage, mcp, mcpConsumers } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -221,7 +223,7 @@ export default function McpConsumersPage() {
           },
         ]}
       />
-      <Modal
+      <FormModal
         title={editing ? '编辑 MCP Consumer' : '新建 MCP Consumer'}
         open={open}
         destroyOnClose
@@ -230,10 +232,12 @@ export default function McpConsumersPage() {
         onOk={() => form.submit()}
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSave} initialValues={{ status: 'active' }}>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}><Input /></Form.Item>
-          <Form.Item name="slug" label="标识" extra={editing ? '创建后不能修改标识' : '留空则按名称生成'}>
-            <Input disabled={Boolean(editing)} />
-          </Form.Item>
+          <FormGrid>
+            <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}><Input /></Form.Item>
+            <Form.Item name="slug" label="标识" extra={editing ? '创建后不能修改标识' : '留空则按名称生成'}>
+              <Input disabled={Boolean(editing)} />
+            </Form.Item>
+          </FormGrid>
           {!editing ? (
             <Form.Item name="app_id" label="绑定应用" extra="留空则自动创建 mcp-{slug} 应用，凭证签发给该应用">
               <Select
@@ -249,8 +253,8 @@ export default function McpConsumersPage() {
             </Form.Item>
           ) : null}
         </Form>
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={issuing ? `为 ${issuing.name} 签发凭证` : '签发凭证'}
         open={Boolean(issuing)}
         destroyOnClose
@@ -280,8 +284,8 @@ export default function McpConsumersPage() {
             )}
           />
         ) : null}
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title={grantTarget ? `${grantTarget.name} 的 Tool 授权` : 'Tool 授权'}
         open={Boolean(grantTarget)}
         confirmLoading={grantSaving}
@@ -307,7 +311,7 @@ export default function McpConsumersPage() {
           options={grantTools.map((tool) => ({ value: tool.id, label: tool.name }))}
           onChange={setGrantSelected}
         />
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 MCP Consumer"

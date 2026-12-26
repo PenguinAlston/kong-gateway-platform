@@ -27,6 +27,9 @@ frontend/src/
 │   ├── EffectivePoliciesPanel.jsx
 │   ├── ServiceUpstreamPanel.jsx
 │   ├── OpenAPIImportModal.jsx
+│   ├── FormModal.jsx          # 视口内弹窗：标题和操作固定，内容区滚动
+│   ├── FormDrawer.jsx         # 长文本与复杂配置侧栏
+│   ├── FormGrid.jsx           # 相关字段两列排布
 │   └── PluginFields.jsx
 ├── context/ConsoleContext.jsx
 ├── hooks/                     # useConsoleLoad、useDebouncedValue
@@ -221,6 +224,9 @@ MCP 客户端是具名身份，绑定一个应用。可签发 API Key 或 JWT，
 - 写操作：`tenant_user` 与未选租户的平台管理员看不到或不能提交写按钮
 - 危险操作：`DangerConfirm`；prod 删除/回滚需输入资源名
 - 表单：失焦校验、提交 loading、关闭未保存表单时确认丢弃
+- 弹窗：限制在视口内，标题和保存/取消固定，仅内容区滚动，打开后聚焦第一个输入框
+- 短表单：相关字段两列排布；超时等高级项默认收起
+- 长文本：OpenAPI、YAML、MCP Tool/Resource/Prompt 以及 MCP Server 编辑使用侧栏抽屉
 - 长文本：省略号 + Tooltip
 - 数字列：等宽数字
 - 键盘：跳到主要内容、Ctrl/Cmd+K 快速跳转

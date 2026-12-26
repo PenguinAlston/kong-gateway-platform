@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Button, Form, Input, Modal, Switch, Table, message } from 'antd'
+import { Button, Form, Input, Switch, Table, message } from 'antd'
+import FormDrawer from './FormDrawer'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -135,14 +136,13 @@ export default function McpResourcesPanel({ server, canWrite }) {
           },
         ]}
       />
-      <Modal
+      <FormDrawer
         title={editing ? '编辑 Resource' : '新建 Resource'}
         open={open}
-        onCancel={() => { setOpen(false); setEditing(null) }}
-        onOk={() => form.submit()}
+        onClose={() => { setOpen(false); setEditing(null) }}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
-        width={640}
+        width={560}
       >
         <Form form={form} layout="vertical" onFinish={onSave}>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}>
@@ -154,11 +154,11 @@ export default function McpResourcesPanel({ server, canWrite }) {
           <Form.Item name="mime_type" label="MIME 类型"><Input autoComplete="off" /></Form.Item>
           <Form.Item name="description" label="描述"><Input.TextArea rows={2} /></Form.Item>
           <Form.Item name="content" label="内容" rules={[{ required: true, message: '请输入内容' }]}>
-            <Input.TextArea rows={6} />
+            <Input.TextArea rows={10} />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 MCP Resource"

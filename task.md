@@ -1,6 +1,6 @@
 # Kong Gateway Platform — Task List
 
-> Last updated: 2026-12-23
+> Last updated: 2026-12-26
 > Status legend: [ ] todo / [~] in progress / [x] done / [!] blocked
 
 ---
@@ -247,6 +247,14 @@ Production console copy should describe save and publish, not data-plane sync. B
 - [x] Replace console success toasts, buttons, banners, and lifecycle hints that say「同步到 Kong」/「作用到 Kong」
 - [x] Keep prod save-vs-publish and credential-immediate semantics in product language
 - [x] Align README, `docs/02`, `docs/07`, and `docs/12` (and English companions) with the same copy
+
+## Console modal input UX (2026-12-26)
+
+Make create/edit dialogs usable without long page scrolling. Keep save semantics unchanged.
+
+- [x] Constrain every modal to the viewport: sticky title/actions, scroll only the form body, focus the first field
+- [x] Compact high-frequency forms (service, route, plugin, MCP, tenant) and collapse advanced timeout fields
+- [x] Move long-text editors (OpenAPI, YAML, MCP Tool/Resource/Prompt, MCP Server edit) into side drawers
 
 ## OpenAPI / Swagger Route Import (2026-12-20)
 

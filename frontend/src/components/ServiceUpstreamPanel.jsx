@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Table, Tag, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Select, Table, Tag, message } from 'antd'
+import FormGrid from './FormGrid'
+import FormModal from './FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { errorMessage, gatewayUpstreams, services } from '../api/client'
@@ -204,7 +206,7 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
           />
         </>
       )}
-      <Modal
+      <FormModal
         title="添加 Target"
         open={open}
         onCancel={() => setOpen(false)}
@@ -213,12 +215,14 @@ export default function ServiceUpstreamPanel({ service, canWrite, liveSync, onCh
         destroyOnClose
       >
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onSaveTarget} initialValues={{ weight: 100 }}>
-          <Form.Item name="target" label="地址" rules={[{ required: true, message: '请输入 host:port' }]}>
-            <Input placeholder="backend.internal:8080" autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="weight" label="权重"><InputNumber min={0} max={65535} style={{ width: '100%' }} /></Form.Item>
+          <FormGrid>
+            <Form.Item name="target" label="地址" rules={[{ required: true, message: '请输入 host:port' }]}>
+              <Input placeholder="backend.internal:8080" autoComplete="off" />
+            </Form.Item>
+            <Form.Item name="weight" label="权重"><InputNumber min={0} max={65535} style={{ width: '100%' }} /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 Target"

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Table, Tag, message } from 'antd'
+import { Alert, Button, Form, Input, Table, Tag, message } from 'antd'
+import FormModal from './FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -124,7 +125,7 @@ export default function McpUpstreamsPanel({ server, canWrite, onChanged }) {
           },
         ]}
       />
-      <Modal
+      <FormModal
         title="附加 Upstream"
         open={open}
         onCancel={() => setOpen(false)}
@@ -145,7 +146,7 @@ export default function McpUpstreamsPanel({ server, canWrite, onChanged }) {
             <Alert type="info" showIcon message="REST 转 MCP 的附加源仍走平台运行时，Tool 需绑定到对应 Upstream。" />
           )}
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="移除附加 Upstream"

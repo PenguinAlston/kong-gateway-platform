@@ -1,4 +1,5 @@
 import { Form, Input, InputNumber, Select, Switch } from 'antd'
+import FormGrid from './FormGrid'
 import { linesOf, parseObject } from '../utils/format'
 
 export const PLUGIN_OPTIONS = [
@@ -123,27 +124,33 @@ function StructuredFields({ pluginName }) {
   if (pluginName === 'rate-limiting') {
     return (
       <>
-        <Form.Item name="second" label="每秒"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="minute" label="每分钟"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="hour" label="每小时"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="policy" label="策略"><Select options={['local', 'cluster', 'redis'].map((item) => ({ value: item, label: item }))} /></Form.Item>
+        <FormGrid>
+          <Form.Item name="second" label="每秒"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="minute" label="每分钟"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+        </FormGrid>
+        <FormGrid>
+          <Form.Item name="hour" label="每小时"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="policy" label="策略"><Select options={['local', 'cluster', 'redis'].map((item) => ({ value: item, label: item }))} /></Form.Item>
+        </FormGrid>
         <Form.Item name="limit_by" label="限流维度"><Select options={['consumer', 'ip', 'credential'].map((item) => ({ value: item, label: item }))} /></Form.Item>
       </>
     )
   }
   if (pluginName === 'key-auth') {
     return (
-      <>
+      <FormGrid>
         <Form.Item name="key_names" label="密钥头，逗号分隔"><Input /></Form.Item>
         <Form.Item name="hide_credentials" label="隐藏凭证" valuePropName="checked"><Switch /></Form.Item>
-      </>
+      </FormGrid>
     )
   }
   if (pluginName === 'jwt') {
     return (
       <>
-        <Form.Item name="key_claim_name" label="Key Claim"><Input /></Form.Item>
-        <Form.Item name="secret_is_base64" label="Secret 为 Base64" valuePropName="checked"><Switch /></Form.Item>
+        <FormGrid>
+          <Form.Item name="key_claim_name" label="Key Claim"><Input /></Form.Item>
+          <Form.Item name="secret_is_base64" label="Secret 为 Base64" valuePropName="checked"><Switch /></Form.Item>
+        </FormGrid>
         <Form.Item name="claims_to_verify" label="校验声明">
           <Select mode="multiple" options={['exp', 'nbf'].map((item) => ({ value: item, label: item }))} />
         </Form.Item>
@@ -158,8 +165,10 @@ function StructuredFields({ pluginName }) {
           <Select mode="multiple" options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((item) => ({ value: item, label: item }))} />
         </Form.Item>
         <Form.Item name="cors_headers" label="Headers，每行一个"><Input.TextArea rows={3} /></Form.Item>
-        <Form.Item name="credentials" label="允许凭证" valuePropName="checked"><Switch /></Form.Item>
-        <Form.Item name="max_age" label="Max Age"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+        <FormGrid>
+          <Form.Item name="credentials" label="允许凭证" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="max_age" label="Max Age"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+        </FormGrid>
       </>
     )
   }
@@ -188,12 +197,16 @@ export default function PluginFields() {
   const pluginName = Form.useWatch('plugin_name', form)
   return (
     <>
-      <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-      <Form.Item name="plugin_name" label="插件" rules={[{ required: true }]}>
-        <Select showSearch optionFilterProp="label" options={PLUGIN_OPTIONS} />
-      </Form.Item>
-      <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
-      <Form.Item name="advanced" label="高级 JSON 模式" valuePropName="checked"><Switch /></Form.Item>
+      <FormGrid>
+        <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+        <Form.Item name="plugin_name" label="插件" rules={[{ required: true }]}>
+          <Select showSearch optionFilterProp="label" options={PLUGIN_OPTIONS} />
+        </Form.Item>
+      </FormGrid>
+      <FormGrid>
+        <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+        <Form.Item name="advanced" label="高级 JSON 模式" valuePropName="checked"><Switch /></Form.Item>
+      </FormGrid>
       {advanced ? (
         <Form.Item name="config_text" label="配置 JSON" validateTrigger="onBlur" rules={[{ validator: validateJSON }]}>
           <Input.TextArea rows={8} spellCheck={false} />

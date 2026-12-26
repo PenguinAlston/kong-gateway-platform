@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Button, Form, Input, InputNumber, Modal, Select, Switch, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Switch, Table, Tag, message } from 'antd'
+import FormDrawer from './FormDrawer'
+import FormGrid from './FormGrid'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -172,28 +174,29 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
           },
         ].filter(Boolean)}
       />
-      <Modal
+      <FormDrawer
         title={editing ? '编辑 Tool' : '新建 Tool'}
         open={open}
-        onCancel={() => { setOpen(false); setEditing(null) }}
-        onOk={() => form.submit()}
+        onClose={() => { setOpen(false); setEditing(null) }}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
-        width={680}
+        width={640}
       >
         <Form form={form} layout="vertical" onFinish={onSave}>
-          <Form.Item name="route_id" label="从路由预填">
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              options={routeList.map((item) => ({ value: item.id, label: item.name }))}
-              onChange={prefillFromRoute}
-            />
-          </Form.Item>
-          <Form.Item name="service_id" label="绑定服务">
-            <Select allowClear options={svcList.map((item) => ({ value: item.id, label: item.name }))} />
-          </Form.Item>
+          <FormGrid>
+            <Form.Item name="route_id" label="从路由预填">
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                options={routeList.map((item) => ({ value: item.id, label: item.name }))}
+                onChange={prefillFromRoute}
+              />
+            </Form.Item>
+            <Form.Item name="service_id" label="绑定服务">
+              <Select allowClear options={svcList.map((item) => ({ value: item.id, label: item.name }))} />
+            </Form.Item>
+          </FormGrid>
           {aggregated ? (
             <Form.Item name="upstream_id" label="来源 Upstream" rules={[{ required: true, message: '请选择来源 Upstream' }]}>
               <Select
@@ -213,10 +216,12 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
             <Input autoComplete="off" />
           </Form.Item>
           <Form.Item name="description" label="描述"><Input.TextArea rows={2} /></Form.Item>
-          <Form.Item name="http_method" label="HTTP 方法"><Select options={METHOD_OPTIONS} /></Form.Item>
-          <Form.Item name="path_template" label="路径模板" rules={[{ required: true, message: '请输入路径模板' }]}>
-            <Input placeholder="/api/v1/orders/{order_id}" autoComplete="off" />
-          </Form.Item>
+          <FormGrid>
+            <Form.Item name="http_method" label="HTTP 方法"><Select options={METHOD_OPTIONS} /></Form.Item>
+            <Form.Item name="path_template" label="路径模板" rules={[{ required: true, message: '请输入路径模板' }]}>
+              <Input placeholder="/api/v1/orders/{order_id}" autoComplete="off" />
+            </Form.Item>
+          </FormGrid>
           <Form.Item
             name="input_schema"
             label="inputSchema JSON"
@@ -250,10 +255,12 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
           >
             <Input.TextArea rows={4} />
           </Form.Item>
-          <Form.Item name="timeout_ms" label="超时 (ms)"><InputNumber min={1000} max={120000} style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          <FormGrid>
+            <Form.Item name="timeout_ms" label="超时 (ms)"><InputNumber min={1000} max={120000} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          </FormGrid>
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 MCP Tool"

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Button, Form, Input, Modal, Switch, Table, message } from 'antd'
+import { Button, Form, Input, Switch, Table, message } from 'antd'
+import FormDrawer from './FormDrawer'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -145,14 +146,13 @@ export default function McpPromptsPanel({ server, canWrite }) {
           },
         ]}
       />
-      <Modal
+      <FormDrawer
         title={editing ? '编辑 Prompt' : '新建 Prompt'}
         open={open}
-        onCancel={() => { setOpen(false); setEditing(null) }}
-        onOk={() => form.submit()}
+        onClose={() => { setOpen(false); setEditing(null) }}
+        onSubmit={() => form.submit()}
         confirmLoading={saving}
-        destroyOnClose
-        width={640}
+        width={560}
       >
         <Form form={form} layout="vertical" onFinish={onSave}>
           <Form.Item name="name" label="名称" rules={[{ required: true, pattern: /^[a-zA-Z0-9_.-]{1,64}$/, message: '名称需匹配 MCP 标识规则' }]}>
@@ -178,11 +178,11 @@ export default function McpPromptsPanel({ server, canWrite }) {
             <Input.TextArea rows={4} />
           </Form.Item>
           <Form.Item name="template" label="模板" rules={[{ required: true, message: '请输入模板' }]}>
-            <Input.TextArea rows={6} />
+            <Input.TextArea rows={10} />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
         </Form>
-      </Modal>
+      </FormDrawer>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 MCP Prompt"

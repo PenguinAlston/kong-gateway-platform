@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Modal, Select, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, DatePicker, Form, Input, Select, Table, Tag, Typography, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
 import { apps, credentials, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -178,7 +180,7 @@ export default function CredentialsPage() {
           ) : '-' },
         ]}
       />
-      <Modal
+      <FormModal
         title={issued ? '请保存凭证' : '签发凭证'}
         open={open}
         destroyOnClose
@@ -216,15 +218,17 @@ export default function CredentialsPage() {
                 }))}
               />
             </Form.Item>
-            <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入凭证名称' }]}><Input /></Form.Item>
-            <Form.Item name="type" label="类型">
-              <Select options={[{ value: 'api_key', label: 'API Key' }, { value: 'jwt', label: 'JWT' }]} />
-            </Form.Item>
+            <FormGrid>
+              <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入凭证名称' }]}><Input /></Form.Item>
+              <Form.Item name="type" label="类型">
+                <Select options={[{ value: 'api_key', label: 'API Key' }, { value: 'jwt', label: 'JWT' }]} />
+              </Form.Item>
+            </FormGrid>
             <Form.Item name="expires_at" label="过期时间"><DatePicker showTime style={{ width: '100%' }} /></Form.Item>
           </Form>
         )}
-      </Modal>
-      <Modal
+      </FormModal>
+      <FormModal
         title="轮换密钥"
         open={Boolean(rotateTarget)}
         okText={rotateStep === 1 ? '我已了解，继续' : '确认轮换'}
@@ -241,7 +245,7 @@ export default function CredentialsPage() {
             <Input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={rotateTarget?.name} aria-label="输入凭证名称以确认轮换" autoComplete="off" />
           </div>
         )}
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(revokeTarget)}
         title="吊销凭证"

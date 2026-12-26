@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, Modal, Select, Table, Tag, message } from 'antd'
+import { Button, Form, Input, Select, Table, Tag, message } from 'antd'
+import FormGrid from '../components/FormGrid'
+import FormModal from '../components/FormModal'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { apis, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -149,7 +151,7 @@ export default function ApisPage() {
           ) : <Link to={`/apis/${row.id}`}>查看</Link> },
         ]}
       />
-      <Modal
+      <FormModal
         title={editing ? '编辑 API' : '新建 API'}
         open={open}
         onCancel={closeModal}
@@ -166,8 +168,10 @@ export default function ApisPage() {
           initialValues={editing || { environment, status: 'active' }}
         >
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入 API 名称' }]}><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="slug" label="标识" extra="留空则按名称生成"><Input autoComplete="off" /></Form.Item>
-          <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
+          <FormGrid>
+            <Form.Item name="slug" label="标识" extra="留空则按名称生成"><Input autoComplete="off" /></Form.Item>
+            <Form.Item name="environment" label="环境"><Select options={ENVIRONMENTS} /></Form.Item>
+          </FormGrid>
           <Form.Item name="description" label="描述"><Input.TextArea rows={3} /></Form.Item>
           {!editing && <Form.Item name="version" label="初始版本" extra="默认 v1"><Input placeholder="v1" autoComplete="off" /></Form.Item>}
           {editing && (
@@ -176,7 +180,7 @@ export default function ApisPage() {
             </Form.Item>
           )}
         </Form>
-      </Modal>
+      </FormModal>
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 API"
