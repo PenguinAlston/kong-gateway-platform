@@ -31,7 +31,7 @@ jobs:
 
       - name: Build
         working-directory: backend
-        run: CGO_ENABLED=0 go build -o /tmp/server ./cmd/server
+        run: CGO_ENABLED=0 go build -o /tmp/server ./cmd/server && CGO_ENABLED=0 go build -o /tmp/mcp-runtime ./cmd/mcp-runtime
 
       - name: Test
         working-directory: backend

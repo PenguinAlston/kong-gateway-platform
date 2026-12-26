@@ -99,7 +99,7 @@ frontend/src/
 - 详情页签：定义、版本、映射、生效策略、订阅、发布历史、流量
 - 定义可保存元数据，并上传/下载 OpenAPI
 - 映射指向已有服务和路由
-- 订阅把应用授权到该 API 及可选路由集合。没有订阅时 key-auth 仍按租户放行；出现订阅后映射路由使用 Kong OSS ACL
+- 订阅把应用授权到该 API 及可选路由集合。访问范围由 `access_policy` 决定：`tenant_open` 保持租户级 key-auth，`subscription_required` 才使用 Kong OSS ACL，创建订阅不会自动改变策略
 - 发布历史读取修订与 Deployment；流量读取仪表盘用量。未映射时显示空状态
 
 ### 5.4 开发者门户 `/portal`、`/portal/:id`

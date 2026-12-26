@@ -78,7 +78,7 @@ func SubscriptionEnforcementInfo() model.SubscriptionEnforcement {
 		Plugin:      "acl",
 		TenantWide:  true,
 		ProdPending: true,
-		Summary:     "Without an active subscription, key-auth and jwt stay tenant-wide: any credential of the tenant can call tenant routes. After the first active subscription, mapped routes use the Kong OSS ACL plugin and only subscribed App consumers are allowed. Consumer ACL group membership is written immediately. In prod, a route ACL plugin on an undeployed route is stored as desired state and applied on Deploy.",
+		Summary:     "API access follows the catalog access_policy. tenant_open keeps key-auth and jwt tenant-wide even after subscriptions are recorded. subscription_required applies the Kong OSS ACL plugin on mapped routes and allows only subscribed App consumers. deny_all applies ACL with no subscribed groups. Creating a subscription does not change access_policy. Consumer ACL group membership is written immediately. In prod, a route ACL plugin on an undeployed route is stored as desired state and applied on Deploy.",
 	}
 }
 
@@ -340,9 +340,25 @@ func (s *SubscriptionService) SyncTenantEnv(ctx context.Context, tenantID, env s
 	}
 	routeGroups := map[string]map[string]bool{}
 	for i := range catalogs {
+		policy := strings.TrimSpace(catalogs[i].AccessPolicy)
+		if policy == "" {
+			policy = apiAccessTenantOpen
+		}
 		mapped, err := s.mappedRoutes(ctx, &catalogs[i])
 		if err != nil {
 			return err
+		}
+		if policy == apiAccessTenantOpen {
+			continue
+		}
+		if policy == apiAccessDenyAll {
+			for routeID := range mapped {
+				if routeGroups[routeID] == nil {
+					routeGroups[routeID] = map[string]bool{}
+				}
+				routeGroups[routeID][apiDenyAllACLGroup] = true
+			}
+			continue
 		}
 		subs, err := s.store.ListByCatalog(ctx, catalogs[i].ID)
 		if err != nil {
@@ -371,6 +387,13 @@ func (s *SubscriptionService) SyncTenantEnv(ctx context.Context, tenantID, env s
 					routeGroups[routeID] = map[string]bool{}
 				}
 				routeGroups[routeID][group] = true
+			}
+		}
+		if policy == apiAccessSubscription {
+			for routeID := range mapped {
+				if routeGroups[routeID] == nil {
+					routeGroups[routeID] = map[string]bool{apiDenyAllACLGroup: true}
+				}
 			}
 		}
 	}

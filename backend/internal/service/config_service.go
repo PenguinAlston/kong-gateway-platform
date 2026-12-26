@@ -34,6 +34,7 @@ type ConfigService struct {
 	deployments DeploymentStore
 	release     ReleaseStore
 	auditor     Auditor
+	locker      DeployLocker
 }
 
 func NewConfigService(gateway *GatewayService, configs ConfigStore) *ConfigService {
@@ -353,6 +354,11 @@ func (s *ConfigService) Rollback(ctx context.Context, callerTenant, versionID, u
 		apply.ResourceKinds = append([]string(nil), model.SnapshotResourceKinds...)
 	}
 	summary := fmt.Sprintf("rollback to version %d", target.VersionNumber)
+	unlock, err := s.lockDeploy(ctx, target.TenantID, target.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	job, err := s.beginDeployment(ctx, target.TenantID, target.Environment, userID, model.DeploymentActionRollback, target.ClusterID)
 	if err != nil {
 		return nil, err

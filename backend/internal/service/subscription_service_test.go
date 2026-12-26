@@ -201,7 +201,7 @@ func TestSubscriptionAppliesRouteACL(t *testing.T) {
 	gw := NewGatewayService(store, routeAdapter{store}, pluginAdapter{store}, store, client)
 	appSvc := NewAppService(apps, nil, client)
 	svc := NewSubscriptionService(subs, apps, appSvc, stubCatalog{
-		item:     model.APICatalog{ID: "api-1", TenantID: "t1", Environment: "dev", Name: "Pets"},
+		item:     model.APICatalog{ID: "api-1", TenantID: "t1", Environment: "dev", Name: "Pets", AccessPolicy: "subscription_required"},
 		mappings: []model.APIGatewayMapping{{ID: "map-1", TenantID: "t1", CatalogID: "api-1", RouteID: "route-1", ServiceID: "svc-1"}},
 	}, routeAdapter{store}, client, gw)
 	created, err := svc.Create(context.Background(), "t1", "app-1", "api-1", "user-1", nil)
@@ -226,7 +226,7 @@ func TestSubscriptionAppliesRouteACL(t *testing.T) {
 
 func TestSubscriptionEnforcementDocumentsTenantWideAuth(t *testing.T) {
 	info := SubscriptionEnforcementInfo()
-	if !strings.Contains(info.Summary, "tenant-wide") {
+	if !strings.Contains(info.Summary, "access_policy") {
 		t.Fatalf("summary = %s", info.Summary)
 	}
 	if info.Mode != enforcementACL {

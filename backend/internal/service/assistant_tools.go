@@ -223,7 +223,7 @@ func (r *AssistantRuntime) Execute(ctx context.Context, session AssistantSession
 	case "remember":
 		return r.remember(ctx, session, argString(args, "content"), argString(args, "kind"))
 	case "forget_memory":
-		err := r.Store.DeleteMemory(ctx, argString(args, "id"), session.UserID)
+		err := r.Store.DeleteMemory(ctx, argString(args, "id"), session.UserID, session.TenantID)
 		return toolOutcome{Result: map[string]string{"status": "deleted"}}, err
 	case "create_api":
 		return r.createAPI(ctx, session, args)

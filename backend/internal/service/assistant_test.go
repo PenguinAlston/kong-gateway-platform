@@ -107,6 +107,50 @@ func TestAssistantQueriesRequireCurrentTenant(t *testing.T) {
 	}
 }
 
+func TestAssistantConversationStaysInCurrentTenant(t *testing.T) {
+	store := NewMemoryAssistantStore()
+	svc := NewAssistantService(store, &fakeLLM{enabled: true}, &AssistantRuntime{Store: store})
+	conv := &model.AssistantConversation{ID: "c1", UserID: "u1", TenantID: "t1", Title: "billing"}
+	if err := store.CreateConversation(context.Background(), conv); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.GetConversation(context.Background(), AssistantSession{UserID: "u1", TenantID: "t2"}, "c1")
+	if err == nil {
+		t.Fatal("expected other tenant conversation to be hidden")
+	}
+	list, err := svc.ListConversations(context.Background(), AssistantSession{UserID: "u1", TenantID: "t2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("list = %#v", list)
+	}
+}
+
+func TestAssistantConfirmClaimsPendingActionOnce(t *testing.T) {
+	store := NewMemoryAssistantStore()
+	svc := NewAssistantService(store, &fakeLLM{enabled: true}, &AssistantRuntime{Store: store})
+	action := &model.AssistantAction{ID: "a1", ConversationID: "c1", UserID: "u1", TenantID: "t1", Environment: "dev", ToolName: "create_service", Status: "pending"}
+	if err := store.CreateAction(context.Background(), action); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimAction(context.Background(), "a1", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.Status != "executing" {
+		t.Fatalf("status = %s", claimed.Status)
+	}
+	if _, err := store.ClaimAction(context.Background(), "a1", "u1"); err == nil {
+		t.Fatal("expected second claim to fail")
+	}
+	session := AssistantSession{UserID: "u1", Role: "tenant_admin", TenantID: "t1", Environment: "dev", CanWrite: true}
+	_, err = svc.Confirm(context.Background(), session, "a1")
+	if err == nil || !strings.Contains(err.Error(), "not pending") {
+		t.Fatalf("second confirm err = %v", err)
+	}
+}
+
 func TestContainsSecret(t *testing.T) {
 	if !ContainsSecret("token: abc") {
 		t.Fatal("expected secret detection")

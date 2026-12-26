@@ -264,7 +264,7 @@ func (r *MCPRuntime) listTools(ctx context.Context, server *model.MCPServer, cre
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
 	}
 	if server.Mode == mcpModeProxy {
-		return r.listAggregatedTools(ctx, server)
+		return r.listAggregatedTools(ctx, server, creds)
 	}
 	tools, err := r.mcp.runtimeTools(ctx, server)
 	if err != nil {
@@ -300,7 +300,7 @@ func (r *MCPRuntime) callTool(ctx context.Context, server *model.MCPServer, para
 		return nil, &jsonRPCError{Code: -32602, Message: "tool name is required"}
 	}
 	if server.Mode == mcpModeProxy {
-		return r.callAggregatedTool(ctx, server, body)
+		return r.callAggregatedTool(ctx, server, body, creds)
 	}
 	tool, err := r.mcp.runtimeToolByName(ctx, server, body.Name)
 	if err != nil {
@@ -696,7 +696,7 @@ func (r *MCPRuntime) getPrompt(ctx context.Context, server *model.MCPServer, par
 	}, nil
 }
 
-func (r *MCPRuntime) listAggregatedTools(ctx context.Context, server *model.MCPServer) (any, *jsonRPCError) {
+func (r *MCPRuntime) listAggregatedTools(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials) (any, *jsonRPCError) {
 	bindings, err := r.mcp.runtimeBindings(ctx, server)
 	if err != nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to list upstreams"}
@@ -714,6 +714,13 @@ func (r *MCPRuntime) listAggregatedTools(ctx context.Context, server *model.MCPS
 			if err != nil || seen[published] {
 				continue
 			}
+			allowed, authErr := r.aggregatedToolAllowed(ctx, server, creds, published)
+			if authErr != nil {
+				return nil, &jsonRPCError{Code: -32603, Message: "failed to list tools"}
+			}
+			if !allowed {
+				continue
+			}
 			seen[published] = true
 			tool["name"] = published
 			out = append(out, tool)
@@ -722,7 +729,7 @@ func (r *MCPRuntime) listAggregatedTools(ctx context.Context, server *model.MCPS
 	return map[string]any{"tools": out}, nil
 }
 
-func (r *MCPRuntime) callAggregatedTool(ctx context.Context, server *model.MCPServer, body mcpCallParams) (any, *jsonRPCError) {
+func (r *MCPRuntime) callAggregatedTool(ctx context.Context, server *model.MCPServer, body mcpCallParams, creds MCPCallCredentials) (any, *jsonRPCError) {
 	bindings, err := r.mcp.runtimeBindings(ctx, server)
 	if err != nil {
 		return nil, &jsonRPCError{Code: -32603, Message: "failed to load upstreams"}
@@ -742,12 +749,40 @@ func (r *MCPRuntime) callAggregatedTool(ctx context.Context, server *model.MCPSe
 	if match == nil {
 		return toolError("tool not found"), nil
 	}
+	allowed, authErr := r.aggregatedToolAllowed(ctx, server, creds, body.Name)
+	if authErr != nil {
+		return nil, &jsonRPCError{Code: -32603, Message: "failed to authorize tool"}
+	}
+	if !allowed {
+		r.recordDenied(ctx, server, creds, body.Name, "tool call denied")
+		return toolError("tool call denied"), nil
+	}
 	params := map[string]any{"name": sourceName, "arguments": body.Arguments}
 	result, rpcErr := r.callUpstream(ctx, server, *match, "tools/call", params)
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
 	return result, nil
+}
+
+func (r *MCPRuntime) aggregatedToolAllowed(ctx context.Context, server *model.MCPServer, creds MCPCallCredentials, published string) (bool, error) {
+	if r.consumers == nil || creds.BypassToolAuth {
+		return true, nil
+	}
+	tool, err := r.mcp.runtimeToolByName(ctx, server, published)
+	if err != nil && err != repository.ErrNotFound {
+		return false, err
+	}
+	if err == repository.ErrNotFound || tool == nil {
+		tool = &model.MCPTool{ServerID: server.ID, Name: published, Enabled: true}
+	}
+	if err := r.authorizeToolCall(ctx, server, creds, *tool); err != nil {
+		if err == ErrForbidden {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func splitNamespacedTool(name string) (string, string, bool) {

@@ -32,18 +32,18 @@ func (r *APICatalogRepo) CreateCatalog(ctx context.Context, item *model.APICatal
 		item.UpdatedAt = item.CreatedAt
 	}
 	_, err := r.db.Pool.Exec(ctx, `
-		INSERT INTO api_catalog (id, tenant_id, environment, name, slug, description, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		item.ID, item.TenantID, item.Environment, item.Name, item.Slug, item.Description, item.Status, item.CreatedAt, item.UpdatedAt)
+		INSERT INTO api_catalog (id, tenant_id, environment, name, slug, description, status, access_policy, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		item.ID, item.TenantID, item.Environment, item.Name, item.Slug, item.Description, item.Status, item.AccessPolicy, item.CreatedAt, item.UpdatedAt)
 	return err
 }
 
 func (r *APICatalogRepo) UpdateCatalog(ctx context.Context, item *model.APICatalog) error {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE api_catalog
-		SET name = $2, slug = $3, description = $4, status = $5, environment = $6
+		SET name = $2, slug = $3, description = $4, status = $5, environment = $6, access_policy = $7
 		WHERE id = $1`,
-		item.ID, item.Name, item.Slug, item.Description, item.Status, item.Environment)
+		item.ID, item.Name, item.Slug, item.Description, item.Status, item.Environment, item.AccessPolicy)
 	if err != nil {
 		return err
 	}
@@ -249,7 +249,7 @@ func (r *APICatalogRepo) ListMappings(ctx context.Context, catalogID string) ([]
 }
 
 const apiCatalogSelect = `
-	SELECT id, tenant_id, environment, name, slug, description, status, created_at, updated_at
+	SELECT id, tenant_id, environment, name, slug, description, status, access_policy, created_at, updated_at
 	FROM api_catalog`
 
 const apiDefinitionSelect = `
@@ -263,7 +263,7 @@ const apiMappingSelect = `
 
 func scanAPICatalog(row rowScanner) (*model.APICatalog, error) {
 	var item model.APICatalog
-	if err := row.Scan(&item.ID, &item.TenantID, &item.Environment, &item.Name, &item.Slug, &item.Description, &item.Status, &item.CreatedAt, &item.UpdatedAt); err != nil {
+	if err := row.Scan(&item.ID, &item.TenantID, &item.Environment, &item.Name, &item.Slug, &item.Description, &item.Status, &item.AccessPolicy, &item.CreatedAt, &item.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return &item, nil

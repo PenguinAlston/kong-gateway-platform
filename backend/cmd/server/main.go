@@ -114,7 +114,7 @@ func main() {
 	mcpRepo := repository.NewMCPRepo(db)
 	ingestService := service.NewIngestService(routeRepo, mcpRepo, usageRepo, usageRepo, usageService, requestLogRepo)
 	mcpConsumerRepo := repository.NewMCPConsumerRepo(db)
-	mcpService, err := service.NewMCPService(mcpRepo, serviceRepo, routeRepo, kongClient, cfg.PlatformInternalURL, cfg.KongProxyPublicURL, cfg.MCPRuntimeSecret)
+	mcpService, err := service.NewMCPService(mcpRepo, serviceRepo, routeRepo, kongClient, cfg.MCPRuntimeURL, cfg.KongProxyPublicURL, cfg.MCPRuntimeSecret)
 	if err != nil {
 		log.Fatal("failed to configure mcp gateway: ", err)
 	}
@@ -124,6 +124,10 @@ func main() {
 	mcpService.SetPlugins(pluginRepo)
 	gatewayService.SetMCP(mcpService)
 	configService.SetDeployments(deploymentRepo)
+	configService.SetDeployLocker(service.NewRedisDeployLocker(redisClient))
+	if err := configService.RecoverInterruptedDeployments(context.Background()); err != nil {
+		log.Printf("recover interrupted deployments: %v", err)
+	}
 	configService.SetRelease(releaseRepo)
 	mcpService.SetDeployedCatalog(configService)
 	service.SetMCPSSEEnabled(cfg.MCPSSEEnabled)
@@ -135,6 +139,7 @@ func main() {
 	mcpConsumerService.SetAuditor(auditService)
 	mcpConsumerService.SetServerDecorator(mcpService.DecorateServer)
 	mcpRuntime.SetConsumers(mcpConsumerService)
+	mcpRuntime.UseRedisSessions(redisClient)
 	apiCatalogService := service.NewAPICatalogService(apiCatalogRepo, serviceRepo, routeRepo)
 	apiCatalogService.SetAuditor(auditService)
 	apiCatalogService.SetRelease(configRepo, deploymentRepo)
@@ -364,9 +369,10 @@ func main() {
 	r.GET("/readyz", handler.Readyz(db, redisClient, kongClient))
 	// Built-in MCP Streamable HTTP runtime. Kong injects X-MCP-Runtime-Secret so
 	// callers cannot skip gateway auth/rate-limit by posting to the backend directly.
-	r.POST("/mcp/runtime/:server_id", handler.MCPRuntimePOST(mcpRuntime, cfg.MCPRuntimeSecret))
-	r.GET("/mcp/runtime/:server_id", handler.MCPRuntimeGET(mcpRuntime, cfg.MCPRuntimeSecret))
-	r.DELETE("/mcp/runtime/:server_id", handler.MCPRuntimeDELETE(mcpRuntime, cfg.MCPRuntimeSecret))
+	runtimeSecrets := cfg.MCPRuntimeSecrets()
+	r.POST("/mcp/runtime/:server_id", handler.MCPRuntimePOST(mcpRuntime, runtimeSecrets...))
+	r.GET("/mcp/runtime/:server_id", handler.MCPRuntimeGET(mcpRuntime, runtimeSecrets...))
+	r.DELETE("/mcp/runtime/:server_id", handler.MCPRuntimeDELETE(mcpRuntime, runtimeSecrets...))
 
 	runCtx, stopAlerts := context.WithCancel(context.Background())
 	defer stopAlerts()

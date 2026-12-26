@@ -38,7 +38,7 @@ GET /api/v1/mcp/capabilities
 - Kong 路由继续允许 `GET` / `POST` / `DELETE`。
 - GET / DELETE 与 POST 一样要求 Kong 注入的 `X-MCP-Runtime-Secret`。直接访问后端会被拒绝。
 - GET 返回 `text/event-stream`，发送 heartbeat；`transport=sse` 时额外发送 `endpoint` 事件，地址为该 Server 的网关路径。
-- 会话保存在当前进程内存中，空闲 30 分钟后过期。多副本不共享会话。
+- 会话保存在 Redis 中，空闲 30 分钟后过期。多副本共享同一会话；测试环境没有 Redis 时回退到进程内存。
 - 聚合后的 `proxy` Gateway Server 走平台运行时，因此开启 SSE 后也可 GET/DELETE；平台不把上游 SSE 再复用到这条流上。
 
 客户端默认仍可只用 Streamable HTTP 的 POST JSON-RPC。
@@ -110,7 +110,7 @@ Resource 保存 URI、MIME 和文本内容。Prompt 保存参数列表和模板�
 - `proxy` 模式改为走平台运行时。`tools/list` 合并各源并加前缀；`tools/call` 按前缀路由到源 Upstream。
 - 单上游 `proxy` 仍由 Kong 直接转发，行为与原来一致。
 
-认证边界：客户端只向 Gateway Server 做 Kong `key-auth` / `jwt` / `none` 认证。聚合运行时访问源 Upstream 时只使用已存储的 Upstream URL，并复用 SSRF 防护。客户端 API key / JWT **不会**转发到源 Upstream。本切片不保存上游密钥。`rest_adapter` 的 Tool 授权仍按发布后的 Tool 名执行。聚合 `proxy` 发现的上游 Tools 不走平台 Tool grant 表。
+认证边界：客户端只向 Gateway Server 做 Kong `key-auth` / `jwt` / `none` 认证。聚合运行时访问源 Upstream 时只使用已存储的 Upstream URL，并复用 SSRF 防护。客户端 API key / JWT **不会**转发到源 Upstream。本切片不保存上游密钥。`rest_adapter` 的 Tool 授权仍按发布后的 Tool 名执行。聚合 `proxy` 发现的上游 Tools 也按发布名走同一套 Consumer 与 Tool grant：`allow` 且该 Consumer 没有 grant 时放行；`deny` 或已有 grant 时，只有平台登记了同名 Tool 且已授权才允许调用。
 
 ## 8. MCP 用量与请求日志
 

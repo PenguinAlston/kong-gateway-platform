@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -35,31 +36,34 @@ var DefaultCORSOrigins = []string{
 }
 
 type Config struct {
-	AppEnv              string
-	Port                string
-	DatabaseURL         string
-	RedisURL            string
-	KongAdminURL        string
-	KongProxyURL        string
-	KongAdminAuth       kong.Auth
-	JWTSecret           string
-	JWTIssuer           string
-	JWTAudience         string
-	APIKeyHashSecret    string
-	AdminUsername       string
-	AdminPassword       string
-	UsageIngestToken    string
-	UsageIngestURL      string
-	CORSAllowedOrigins  []string
-	TrustedProxies      []string
-	PlatformInternalURL string
-	MCPRuntimeSecret    string
-	KongProxyPublicURL  string
-	MCPSSEEnabled       bool
-	LLMBaseURL          string
-	LLMAPIKey           string
-	LLMModel            string
-	LLMTimeoutSeconds   int
+	AppEnv                   string
+	Port                     string
+	DatabaseURL              string
+	RedisURL                 string
+	KongAdminURL             string
+	KongProxyURL             string
+	KongAdminAuth            kong.Auth
+	JWTSecret                string
+	JWTIssuer                string
+	JWTAudience              string
+	APIKeyHashSecret         string
+	AdminUsername            string
+	AdminPassword            string
+	UsageIngestToken         string
+	UsageIngestURL           string
+	CORSAllowedOrigins       []string
+	TrustedProxies           []string
+	PlatformInternalURL      string
+	MCPRuntimeURL            string
+	MCPRuntimeSecret         string
+	MCPRuntimeSecretPrevious string
+	KongAdminNetworkIsolated bool
+	KongProxyPublicURL       string
+	MCPSSEEnabled            bool
+	LLMBaseURL               string
+	LLMAPIKey                string
+	LLMModel                 string
+	LLMTimeoutSeconds        int
 }
 
 const DefaultMCPRuntimeSecret = "dev-mcp-runtime-secret"
@@ -73,28 +77,31 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		AppEnv:              strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
-		Port:                viper.GetString("PORT"),
-		DatabaseURL:         viper.GetString("DATABASE_URL"),
-		RedisURL:            viper.GetString("REDIS_URL"),
-		KongAdminURL:        viper.GetString("KONG_ADMIN_URL"),
-		KongProxyURL:        viper.GetString("KONG_PROXY_URL"),
-		JWTSecret:           viper.GetString("JWT_SECRET"),
-		JWTIssuer:           viper.GetString("JWT_ISSUER"),
-		JWTAudience:         viper.GetString("JWT_AUDIENCE"),
-		APIKeyHashSecret:    viper.GetString("API_KEY_HASH_SECRET"),
-		AdminUsername:       viper.GetString("ADMIN_USERNAME"),
-		AdminPassword:       viper.GetString("ADMIN_PASSWORD"),
-		UsageIngestToken:    viper.GetString("USAGE_INGEST_TOKEN"),
-		UsageIngestURL:      viper.GetString("USAGE_INGEST_URL"),
-		PlatformInternalURL: viper.GetString("PLATFORM_INTERNAL_URL"),
-		MCPRuntimeSecret:    viper.GetString("MCP_RUNTIME_SECRET"),
-		KongProxyPublicURL:  viper.GetString("KONG_PROXY_PUBLIC_URL"),
-		MCPSSEEnabled:       viper.GetBool("MCP_SSE_ENABLED"),
-		LLMBaseURL:          strings.TrimRight(strings.TrimSpace(viper.GetString("LLM_BASE_URL")), "/"),
-		LLMAPIKey:           strings.TrimSpace(viper.GetString("LLM_API_KEY")),
-		LLMModel:            strings.TrimSpace(viper.GetString("LLM_MODEL")),
-		LLMTimeoutSeconds:   viper.GetInt("LLM_TIMEOUT_SECONDS"),
+		AppEnv:                   strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
+		Port:                     viper.GetString("PORT"),
+		DatabaseURL:              viper.GetString("DATABASE_URL"),
+		RedisURL:                 viper.GetString("REDIS_URL"),
+		KongAdminURL:             viper.GetString("KONG_ADMIN_URL"),
+		KongProxyURL:             viper.GetString("KONG_PROXY_URL"),
+		JWTSecret:                viper.GetString("JWT_SECRET"),
+		JWTIssuer:                viper.GetString("JWT_ISSUER"),
+		JWTAudience:              viper.GetString("JWT_AUDIENCE"),
+		APIKeyHashSecret:         viper.GetString("API_KEY_HASH_SECRET"),
+		AdminUsername:            viper.GetString("ADMIN_USERNAME"),
+		AdminPassword:            viper.GetString("ADMIN_PASSWORD"),
+		UsageIngestToken:         viper.GetString("USAGE_INGEST_TOKEN"),
+		UsageIngestURL:           viper.GetString("USAGE_INGEST_URL"),
+		PlatformInternalURL:      viper.GetString("PLATFORM_INTERNAL_URL"),
+		MCPRuntimeURL:            viper.GetString("MCP_RUNTIME_URL"),
+		MCPRuntimeSecret:         viper.GetString("MCP_RUNTIME_SECRET"),
+		MCPRuntimeSecretPrevious: viper.GetString("MCP_RUNTIME_SECRET_PREVIOUS"),
+		KongAdminNetworkIsolated: viper.GetBool("KONG_ADMIN_NETWORK_ISOLATED"),
+		KongProxyPublicURL:       viper.GetString("KONG_PROXY_PUBLIC_URL"),
+		MCPSSEEnabled:            viper.GetBool("MCP_SSE_ENABLED"),
+		LLMBaseURL:               strings.TrimRight(strings.TrimSpace(viper.GetString("LLM_BASE_URL")), "/"),
+		LLMAPIKey:                strings.TrimSpace(viper.GetString("LLM_API_KEY")),
+		LLMModel:                 strings.TrimSpace(viper.GetString("LLM_MODEL")),
+		LLMTimeoutSeconds:        viper.GetInt("LLM_TIMEOUT_SECONDS"),
 		KongAdminAuth: kong.Auth{
 			Token:        viper.GetString("KONG_ADMIN_TOKEN"),
 			Username:     viper.GetString("KONG_ADMIN_USERNAME"),
@@ -125,6 +132,9 @@ func Load() (*Config, error) {
 	}
 	if cfg.PlatformInternalURL == "" {
 		cfg.PlatformInternalURL = "http://backend:8080"
+	}
+	if cfg.MCPRuntimeURL == "" {
+		cfg.MCPRuntimeURL = cfg.PlatformInternalURL
 	}
 	if cfg.RedisURL == "" {
 		cfg.RedisURL = "redis://localhost:6379/0"
@@ -227,7 +237,51 @@ func (c *Config) Validate() error {
 	if len(c.APIKeyHashSecret) < 32 {
 		return errors.New("API_KEY_HASH_SECRET must be at least 32 characters in production")
 	}
+	if prev := strings.TrimSpace(c.MCPRuntimeSecretPrevious); prev != "" {
+		if isWeakSecret(prev, DefaultMCPRuntimeSecret, "mcp-secret", "changeme") {
+			return errors.New("MCP_RUNTIME_SECRET_PREVIOUS is still set to a known default")
+		}
+		if len(prev) < 32 {
+			return errors.New("MCP_RUNTIME_SECRET_PREVIOUS must be at least 32 characters in production")
+		}
+	}
+	if !kongAdminAuthConfigured(c.KongAdminAuth) && !c.KongAdminNetworkIsolated && !kongAdminURLIsolated(c.KongAdminURL) {
+		return errors.New("production Kong Admin API requires credentials or KONG_ADMIN_NETWORK_ISOLATED=true")
+	}
 	return nil
+}
+
+func (c *Config) MCPRuntimeSecrets() []string {
+	if c == nil {
+		return nil
+	}
+	out := make([]string, 0, 2)
+	if secret := strings.TrimSpace(c.MCPRuntimeSecret); secret != "" {
+		out = append(out, secret)
+	}
+	if prev := strings.TrimSpace(c.MCPRuntimeSecretPrevious); prev != "" && prev != c.MCPRuntimeSecret {
+		out = append(out, prev)
+	}
+	return out
+}
+
+func kongAdminAuthConfigured(auth kong.Auth) bool {
+	return strings.TrimSpace(auth.Token) != "" || strings.TrimSpace(auth.APIKey) != "" || (strings.TrimSpace(auth.Username) != "" && strings.TrimSpace(auth.Password) != "")
+}
+
+func kongAdminURLIsolated(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate()
+	}
+	return !strings.Contains(host, ".")
 }
 
 func deriveHashSecret(jwtSecret string) string {

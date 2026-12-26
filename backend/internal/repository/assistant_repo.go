@@ -32,10 +32,11 @@ func (r *AssistantRepo) CreateConversation(ctx context.Context, item *model.Assi
 	return err
 }
 
-func (r *AssistantRepo) GetConversation(ctx context.Context, id, userID string) (*model.AssistantConversation, error) {
+func (r *AssistantRepo) GetConversation(ctx context.Context, id, userID, tenantID string) (*model.AssistantConversation, error) {
 	row := r.db.Pool.QueryRow(ctx, `
 		SELECT id, user_id, COALESCE(tenant_id::text, ''), title, summary, created_at, updated_at
-		FROM assistant_conversations WHERE id = $1 AND user_id = $2`, id, userID)
+		FROM assistant_conversations
+		WHERE id = $1 AND user_id = $2 AND tenant_id::text = $3`, id, userID, tenantID)
 	return scanConversation(row)
 }
 
@@ -43,7 +44,7 @@ func (r *AssistantRepo) ListConversations(ctx context.Context, userID, tenantID 
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, COALESCE(tenant_id::text, ''), title, summary, created_at, updated_at
 		FROM assistant_conversations
-		WHERE user_id = $1 AND ($2 = '' OR tenant_id::text = $2 OR tenant_id IS NULL)
+		WHERE user_id = $1 AND tenant_id::text = $2
 		ORDER BY updated_at DESC
 		LIMIT 50`, userID, tenantID)
 	if err != nil {
@@ -146,6 +147,15 @@ func (r *AssistantRepo) GetAction(ctx context.Context, id, userID string) (*mode
 	return scanAction(row)
 }
 
+func (r *AssistantRepo) ClaimAction(ctx context.Context, id, userID string) (*model.AssistantAction, error) {
+	row := r.db.Pool.QueryRow(ctx, `
+		UPDATE assistant_actions
+		SET status = 'executing', updated_at = NOW()
+		WHERE id = $1 AND user_id = $2 AND status = 'pending'
+		RETURNING id, conversation_id, user_id, COALESCE(tenant_id::text, ''), environment, tool_name, arguments, preview, status, result, error_text, created_at, updated_at`, id, userID)
+	return scanAction(row)
+}
+
 func (r *AssistantRepo) ListPendingActions(ctx context.Context, conversationID, userID string) ([]model.AssistantAction, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, conversation_id, user_id, COALESCE(tenant_id::text, ''), environment, tool_name, arguments, preview, status, result, error_text, created_at, updated_at
@@ -180,7 +190,7 @@ func (r *AssistantRepo) ListMemories(ctx context.Context, userID, tenantID strin
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, COALESCE(tenant_id::text, ''), kind, content, created_at, updated_at
 		FROM assistant_memories
-		WHERE user_id = $1 AND ($2 = '' OR tenant_id::text = $2 OR tenant_id IS NULL)
+		WHERE user_id = $1 AND tenant_id::text = $2
 		ORDER BY updated_at DESC
 		LIMIT 50`, userID, tenantID)
 	if err != nil {
@@ -212,8 +222,8 @@ func (r *AssistantRepo) CreateMemory(ctx context.Context, item *model.AssistantM
 	return err
 }
 
-func (r *AssistantRepo) DeleteMemory(ctx context.Context, id, userID string) error {
-	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM assistant_memories WHERE id = $1 AND user_id = $2`, id, userID)
+func (r *AssistantRepo) DeleteMemory(ctx context.Context, id, userID, tenantID string) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM assistant_memories WHERE id = $1 AND user_id = $2 AND tenant_id::text = $3`, id, userID, tenantID)
 	if err != nil {
 		return err
 	}

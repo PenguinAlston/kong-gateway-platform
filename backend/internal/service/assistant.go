@@ -60,11 +60,17 @@ func (s *AssistantService) Status() map[string]any {
 }
 
 func (s *AssistantService) ListConversations(ctx context.Context, session AssistantSession) ([]model.AssistantConversation, error) {
+	if strings.TrimSpace(session.TenantID) == "" {
+		return nil, fmt.Errorf("%w: select a tenant", ErrInvalid)
+	}
 	return s.store.ListConversations(ctx, session.UserID, session.TenantID)
 }
 
 func (s *AssistantService) GetConversation(ctx context.Context, session AssistantSession, id string) (AssistantChatResponse, error) {
-	conv, err := s.store.GetConversation(ctx, id, session.UserID)
+	if strings.TrimSpace(session.TenantID) == "" {
+		return AssistantChatResponse{}, fmt.Errorf("%w: select a tenant", ErrInvalid)
+	}
+	conv, err := s.store.GetConversation(ctx, id, session.UserID, session.TenantID)
 	if err != nil {
 		return AssistantChatResponse{}, err
 	}
@@ -80,6 +86,9 @@ func (s *AssistantService) GetConversation(ctx context.Context, session Assistan
 }
 
 func (s *AssistantService) ListMemories(ctx context.Context, session AssistantSession) ([]model.AssistantMemory, error) {
+	if strings.TrimSpace(session.TenantID) == "" {
+		return nil, fmt.Errorf("%w: select a tenant", ErrInvalid)
+	}
 	return s.store.ListMemories(ctx, session.UserID, session.TenantID)
 }
 
@@ -93,7 +102,10 @@ func (s *AssistantService) CreateMemory(ctx context.Context, session AssistantSe
 }
 
 func (s *AssistantService) DeleteMemory(ctx context.Context, session AssistantSession, id string) error {
-	return s.store.DeleteMemory(ctx, id, session.UserID)
+	if strings.TrimSpace(session.TenantID) == "" {
+		return fmt.Errorf("%w: select a tenant", ErrInvalid)
+	}
+	return s.store.DeleteMemory(ctx, id, session.UserID, session.TenantID)
 }
 
 func (s *AssistantService) Chat(ctx context.Context, session AssistantSession, req AssistantChatRequest) (AssistantChatResponse, error) {
@@ -205,12 +217,17 @@ func (s *AssistantService) Confirm(ctx context.Context, session AssistantSession
 	if action.Status != "pending" {
 		return AssistantConfirmResponse{}, fmt.Errorf("%w: action is not pending", ErrInvalid)
 	}
-	if action.TenantID != "" && session.TenantID != "" && action.TenantID != session.TenantID {
+	if action.TenantID == "" || session.TenantID == "" || action.TenantID != session.TenantID {
 		return AssistantConfirmResponse{}, ErrForbidden
 	}
 	if action.Environment != "" && session.Environment != "" && action.Environment != session.Environment {
 		return AssistantConfirmResponse{}, fmt.Errorf("%w: switch back to %s before confirming this change", ErrInvalid, action.Environment)
 	}
+	claimed, err := s.store.ClaimAction(ctx, actionID, session.UserID)
+	if err != nil {
+		return AssistantConfirmResponse{}, fmt.Errorf("%w: action is not pending", ErrInvalid)
+	}
+	action = claimed
 	session.Environment = defaultString(action.Environment, session.Environment)
 	outcome, execErr := s.runtime.Execute(ctx, session, action.ToolName, string(action.Arguments))
 	if execErr != nil {
@@ -242,6 +259,9 @@ func (s *AssistantService) Reject(ctx context.Context, session AssistantSession,
 	if err != nil {
 		return AssistantConfirmResponse{}, err
 	}
+	if action.TenantID == "" || session.TenantID == "" || action.TenantID != session.TenantID {
+		return AssistantConfirmResponse{}, ErrForbidden
+	}
 	if action.Status != "pending" {
 		return AssistantConfirmResponse{}, fmt.Errorf("%w: action is not pending", ErrInvalid)
 	}
@@ -261,8 +281,11 @@ func (s *AssistantService) Reject(ctx context.Context, session AssistantSession,
 }
 
 func (s *AssistantService) ensureConversation(ctx context.Context, session AssistantSession, req AssistantChatRequest) (*model.AssistantConversation, error) {
+	if strings.TrimSpace(session.TenantID) == "" {
+		return nil, fmt.Errorf("%w: select a tenant", ErrInvalid)
+	}
 	if req.ConversationID != "" {
-		return s.store.GetConversation(ctx, req.ConversationID, session.UserID)
+		return s.store.GetConversation(ctx, req.ConversationID, session.UserID, session.TenantID)
 	}
 	title := req.Message
 	if len([]rune(title)) > 40 {

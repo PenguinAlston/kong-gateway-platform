@@ -14,18 +14,19 @@ import (
 // AssistantStore persists conversations, pending writes, and scoped memories.
 type AssistantStore interface {
 	CreateConversation(ctx context.Context, item *model.AssistantConversation) error
-	GetConversation(ctx context.Context, id, userID string) (*model.AssistantConversation, error)
+	GetConversation(ctx context.Context, id, userID, tenantID string) (*model.AssistantConversation, error)
 	ListConversations(ctx context.Context, userID, tenantID string) ([]model.AssistantConversation, error)
 	TouchConversation(ctx context.Context, id, title, summary string) error
 	AddMessage(ctx context.Context, item *model.AssistantMessage) error
 	ListMessages(ctx context.Context, conversationID string, limit int) ([]model.AssistantMessage, error)
 	CreateAction(ctx context.Context, item *model.AssistantAction) error
 	GetAction(ctx context.Context, id, userID string) (*model.AssistantAction, error)
+	ClaimAction(ctx context.Context, id, userID string) (*model.AssistantAction, error)
 	ListPendingActions(ctx context.Context, conversationID, userID string) ([]model.AssistantAction, error)
 	UpdateAction(ctx context.Context, item *model.AssistantAction) error
 	ListMemories(ctx context.Context, userID, tenantID string) ([]model.AssistantMemory, error)
 	CreateMemory(ctx context.Context, item *model.AssistantMemory) error
-	DeleteMemory(ctx context.Context, id, userID string) error
+	DeleteMemory(ctx context.Context, id, userID, tenantID string) error
 }
 
 // MemoryAssistantStore is an in-memory store for tests.
@@ -59,11 +60,11 @@ func (s *MemoryAssistantStore) CreateConversation(_ context.Context, item *model
 	return nil
 }
 
-func (s *MemoryAssistantStore) GetConversation(_ context.Context, id, userID string) (*model.AssistantConversation, error) {
+func (s *MemoryAssistantStore) GetConversation(_ context.Context, id, userID, tenantID string) (*model.AssistantConversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, ok := s.conversations[id]
-	if !ok || item.UserID != userID {
+	if !ok || item.UserID != userID || item.TenantID != tenantID {
 		return nil, repository.ErrNotFound
 	}
 	copy := item
@@ -75,10 +76,7 @@ func (s *MemoryAssistantStore) ListConversations(_ context.Context, userID, tena
 	defer s.mu.Unlock()
 	out := make([]model.AssistantConversation, 0)
 	for _, item := range s.conversations {
-		if item.UserID != userID {
-			continue
-		}
-		if tenantID != "" && item.TenantID != "" && item.TenantID != tenantID {
+		if item.UserID != userID || item.TenantID != tenantID {
 			continue
 		}
 		out = append(out, item)
@@ -156,6 +154,20 @@ func (s *MemoryAssistantStore) GetAction(_ context.Context, id, userID string) (
 	return &copy, nil
 }
 
+func (s *MemoryAssistantStore) ClaimAction(_ context.Context, id, userID string) (*model.AssistantAction, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.actions[id]
+	if !ok || item.UserID != userID || item.Status != "pending" {
+		return nil, repository.ErrNotFound
+	}
+	item.Status = "executing"
+	item.UpdatedAt = time.Now().UTC()
+	s.actions[id] = item
+	copy := item
+	return &copy, nil
+}
+
 func (s *MemoryAssistantStore) ListPendingActions(_ context.Context, conversationID, userID string) ([]model.AssistantAction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +199,7 @@ func (s *MemoryAssistantStore) ListMemories(_ context.Context, userID, tenantID 
 		if item.UserID != userID {
 			continue
 		}
-		if tenantID != "" && item.TenantID != "" && item.TenantID != tenantID {
+		if item.TenantID != tenantID {
 			continue
 		}
 		out = append(out, item)
@@ -208,11 +220,11 @@ func (s *MemoryAssistantStore) CreateMemory(_ context.Context, item *model.Assis
 	return nil
 }
 
-func (s *MemoryAssistantStore) DeleteMemory(_ context.Context, id, userID string) error {
+func (s *MemoryAssistantStore) DeleteMemory(_ context.Context, id, userID, tenantID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, ok := s.memories[id]
-	if !ok || item.UserID != userID {
+	if !ok || item.UserID != userID || item.TenantID != tenantID {
 		return repository.ErrNotFound
 	}
 	delete(s.memories, id)
