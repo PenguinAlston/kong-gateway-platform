@@ -1,6 +1,6 @@
 # Console Configuration Assistant
 
-The configuration assistant sits in the console top bar. It inspects gateway configuration for the current tenant and environment, and it can request changes from natural language.
+The configuration assistant sits in the console top bar. It inspects gateway configuration for the current tenant, and it can request changes from natural language. Queries stay inside the current tenant. Services, routes, plugins, upstreams, MCP, APIs, deployments, and drift are also limited to the current environment.
 
 ## 1. Capabilities
 
@@ -12,7 +12,7 @@ The assistant does not call the Kong Admin API and does not bypass save semantic
 
 ## 2. Write Confirmation
 
-Read tools run immediately. Write tools only create a preview. The operator must confirm before anything is written. Read-only users, and a platform admin with no tenant selected, can only query.
+Read tools run immediately. Write tools only create a preview. The operator must confirm before anything is written. With no tenant selected, the assistant does not query tenant configuration. Read-only users can only query the current tenant.
 
 After a credential is issued or rotated, the secret is shown once in the confirmation result. It is not stored in conversation history or long-term memory.
 

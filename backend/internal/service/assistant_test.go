@@ -92,6 +92,21 @@ func TestAssistantConfirmRequiresPreviewEnvironment(t *testing.T) {
 	}
 }
 
+func TestAssistantQueriesRequireCurrentTenant(t *testing.T) {
+	runtime := &AssistantRuntime{}
+	_, err := runtime.Execute(context.Background(), AssistantSession{UserID: "u1", Role: "platform_admin", Environment: "dev"}, "list_services", "{}")
+	if err == nil || !strings.Contains(err.Error(), "select a tenant") {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = runtime.Execute(context.Background(), AssistantSession{UserID: "u1", Role: "platform_admin", Environment: "dev"}, "get_service", `{"id":"svc-1"}`)
+	if err == nil || !strings.Contains(err.Error(), "select a tenant") {
+		t.Fatalf("get err = %v", err)
+	}
+	if runtime.IsWrite("list_services") || runtime.IsWrite("search_config") {
+		t.Fatal("query tools should stay read-only")
+	}
+}
+
 func TestContainsSecret(t *testing.T) {
 	if !ContainsSecret("token: abc") {
 		t.Fatal("expected secret detection")

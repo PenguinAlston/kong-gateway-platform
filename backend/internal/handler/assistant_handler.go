@@ -29,7 +29,6 @@ func assistantSession(c *gin.Context, environment, path string) (service.Assista
 		Environment: environment,
 		Path:        path,
 		CanWrite:    canWrite,
-		AllTenants:  platformAdminGlobal(c),
 	}, nil
 }
 

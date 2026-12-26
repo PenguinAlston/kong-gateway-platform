@@ -257,6 +257,7 @@ Add a console assistant that can inspect gateway configuration and apply changes
 - [x] Queue write tools, including API/MCP onboard, plugins, credentials, and prod Deploy, until the operator confirms
 - [x] Add a console drawer for chat, confirmation cards, one-time secrets, and memory management
 - [x] Document `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` and assistant behavior in README and docs
+- [x] Keep assistant queries inside the current tenant; require a selected tenant before reading tenant configuration
 
 ## Console modal input UX (2026-12-26)
 

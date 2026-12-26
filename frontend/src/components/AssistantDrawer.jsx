@@ -134,7 +134,7 @@ export default function AssistantDrawer({ open, onClose }) {
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Text type="secondary">
           当前环境 {environment}
-          {tenantID ? '' : ' · 未选租户时只能查询'}
+          {tenantID ? '' : ' · 请先选择租户'}
           {role === 'tenant_user' ? ' · 只读账号只能查询' : ''}
         </Text>
         {!configured && (
@@ -145,8 +145,11 @@ export default function AssistantDrawer({ open, onClose }) {
             description="在后端设置 LLM_API_KEY、LLM_BASE_URL 和 LLM_MODEL 后即可对话。支持 OpenAI 兼容接口。"
           />
         )}
-        {!canWrite && (
-          <Alert type="info" showIcon message="当前会话只能查询配置。写操作需要租户管理员，且平台管理员需先选择租户。" />
+        {!tenantID && (
+          <Alert type="info" showIcon message="请先在顶栏选择租户。助手只查询和修改当前租户的配置。" />
+        )}
+        {tenantID && !canWrite && (
+          <Alert type="info" showIcon message="当前会话只能查询当前租户的配置。写操作需要租户管理员。" />
         )}
         {secretOnce && (
           <Alert

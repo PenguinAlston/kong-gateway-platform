@@ -22,7 +22,6 @@ type AssistantSession struct {
 	Environment string
 	Path        string
 	CanWrite    bool
-	AllTenants  bool
 }
 
 // AssistantRuntime executes assistant tools against existing platform services.
@@ -80,8 +79,7 @@ func (r *AssistantRuntime) Specs() []llm.Tool {
 		tool("list_config_versions", "List config revisions.", object(map[string]any{})),
 		tool("detect_drift", "Read-only drift report against the default cluster.", object(map[string]any{})),
 		tool("list_alerts", "List alert rules.", object(map[string]any{})),
-		tool("list_audit_logs", "List recent audit logs.", object(map[string]any{"limit": num})),
-		tool("list_tenants", "List tenants. Platform admin only.", object(map[string]any{})),
+		tool("list_audit_logs", "List recent audit logs for the current tenant.", object(map[string]any{"limit": num})),
 		tool("get_mcp_capabilities", "Read the MCP capability matrix.", object(map[string]any{})),
 		tool("list_memories", "List saved assistant memories for this user and tenant.", object(map[string]any{})),
 		tool("remember", "Save a non-secret preference or naming habit for later conversations.", object(map[string]any{"content": str, "kind": str}, "content")),
@@ -129,7 +127,7 @@ func (r *AssistantRuntime) IsWrite(name string) bool {
 	case "search_config", "list_apis", "get_api", "list_services", "get_service", "list_routes", "list_plugins",
 		"list_upstreams", "list_mcp_servers", "get_mcp_server", "list_mcp_tools", "list_mcp_consumers",
 		"list_apps", "list_credentials", "list_deployments", "list_config_versions", "detect_drift",
-		"list_alerts", "list_audit_logs", "list_tenants", "get_mcp_capabilities", "list_memories", "validate_config":
+		"list_alerts", "list_audit_logs", "get_mcp_capabilities", "list_memories", "validate_config":
 		return false
 	default:
 		return true
@@ -163,6 +161,11 @@ func (r *AssistantRuntime) Preview(ctx context.Context, session AssistantSession
 func (r *AssistantRuntime) Execute(ctx context.Context, session AssistantSession, name, rawArgs string) (toolOutcome, error) {
 	if r.IsWrite(name) && !session.CanWrite {
 		return toolOutcome{}, fmt.Errorf("%w: write access required", ErrForbidden)
+	}
+	if assistantToolNeedsTenant(name) {
+		if err := requireAssistantTenant(session); err != nil {
+			return toolOutcome{}, err
+		}
 	}
 	args := parseArgs(rawArgs)
 	switch name {
@@ -212,12 +215,6 @@ func (r *AssistantRuntime) Execute(ctx context.Context, session AssistantSession
 		return r.listAlerts(ctx, session)
 	case "list_audit_logs":
 		return r.listAudit(ctx, session, argInt(args, "limit", 20))
-	case "list_tenants":
-		if session.Role != "platform_admin" {
-			return toolOutcome{}, ErrForbidden
-		}
-		items, err := r.Tenants.List(ctx)
-		return toolOutcome{Result: items}, err
 	case "get_mcp_capabilities":
 		return toolOutcome{Result: MCPCapabilities()}, nil
 	case "list_memories":
@@ -329,156 +326,79 @@ func (r *AssistantRuntime) searchConfig(ctx context.Context, session AssistantSe
 }
 
 func (r *AssistantRuntime) listAPIs(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.APICatalog
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Catalog.ListAll(ctx, session.Environment)
-	} else {
-		items, err = r.Catalog.List(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.Catalog.List(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listServices(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.Service
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Gateway.ListAllServices(ctx, session.Environment)
-	} else {
-		items, err = r.Gateway.ListServices(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.Gateway.ListServices(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listRoutes(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.Route
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Gateway.ListAllRoutes(ctx, session.Environment)
-	} else {
-		items, err = r.Gateway.ListRoutes(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.Gateway.ListRoutes(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listPlugins(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.Plugin
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Gateway.ListAllPlugins(ctx, session.Environment)
-	} else {
-		items, err = r.Gateway.ListPlugins(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.Gateway.ListPlugins(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listUpstreams(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.GatewayUpstream
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Gateway.ListAllGatewayUpstreams(ctx, session.Environment)
-	} else {
-		items, err = r.Gateway.ListGatewayUpstreams(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.Gateway.ListGatewayUpstreams(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listMCPServers(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.MCPServer
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.MCP.ListAllServers(ctx, session.Environment)
-	} else {
-		items, err = r.MCP.ListServers(ctx, session.TenantID, session.Environment)
-	}
+	items, err := r.MCP.ListServers(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listMCPConsumers(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.MCPConsumer
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.MCPConsumer.ListAll(ctx)
-	} else {
-		items, err = r.MCPConsumer.List(ctx, session.TenantID)
-	}
+	items, err := r.MCPConsumer.List(ctx, session.TenantID)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listApps(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.ConsumerApp
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Apps.ListAll(ctx)
-	} else {
-		items, err = r.Apps.List(ctx, session.TenantID)
-	}
+	items, err := r.Apps.List(ctx, session.TenantID)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listCredentials(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	var (
-		items []model.Credential
-		err   error
-	)
-	if session.AllTenants {
-		items, err = r.Credentials.ListAll(ctx)
-	} else {
-		items, err = r.Credentials.List(ctx, session.TenantID)
-	}
+	items, err := r.Credentials.List(ctx, session.TenantID)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listDeployments(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	if session.AllTenants {
-		items, err := r.Config.ListAllDeployments(ctx, session.Environment)
-		return toolOutcome{Result: items}, err
-	}
 	items, err := r.Config.ListDeployments(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listVersions(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	if session.AllTenants {
-		items, err := r.Config.ListAll(ctx, session.Environment)
-		return toolOutcome{Result: items}, err
-	}
 	items, err := r.Config.List(ctx, session.TenantID, session.Environment)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listAlerts(ctx context.Context, session AssistantSession) (toolOutcome, error) {
-	if session.AllTenants {
-		items, err := r.Alerts.ListAll(ctx)
-		return toolOutcome{Result: items}, err
-	}
 	items, err := r.Alerts.List(ctx, session.TenantID)
 	return toolOutcome{Result: items}, err
 }
 
 func (r *AssistantRuntime) listAudit(ctx context.Context, session AssistantSession, limit int) (toolOutcome, error) {
-	filter := model.AuditFilter{TenantID: session.TenantID, Limit: limit}
-	if session.AllTenants {
-		filter.AllTenants = true
-	}
-	items, err := r.Audit.List(ctx, filter)
+	items, err := r.Audit.List(ctx, model.AuditFilter{TenantID: session.TenantID, Limit: limit})
 	return toolOutcome{Result: items}, err
+}
+
+func assistantToolNeedsTenant(name string) bool {
+	return name != "get_mcp_capabilities"
+}
+
+func requireAssistantTenant(session AssistantSession) error {
+	if strings.TrimSpace(session.TenantID) == "" {
+		return fmt.Errorf("%w: select a tenant before querying configuration", ErrInvalid)
+	}
+	return nil
 }
 
 func (r *AssistantRuntime) remember(ctx context.Context, session AssistantSession, content, kind string) (toolOutcome, error) {
