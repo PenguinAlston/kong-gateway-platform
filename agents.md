@@ -26,7 +26,7 @@ This file defines the development standards for the kong-gateway-platform reposi
 ## 3. Frontend Standards
 
 - Ant Design icon imports use PascalCase with `Filled`/`Outlined`/`TwoTone` suffix, e.g. `import { DashboardFilled } from '@ant-design/icons'`
-- Form submission calls `form.sumit()` (form dot submit), never Chinese mixed into code
+- Form submission calls `form.submit()` (form dot submit), never Chinese mixed into code
 - JSX component references written as tags: `<Dashboard />`, `<Services />`
 - All API requests go through `src/api/client.js`
 - No duplicate prop definitions on the same component
@@ -54,7 +54,18 @@ This file defines the development standards for the kong-gateway-platform reposi
 - Chinese for documentation, English for code; Chinese explanations preferred in commits and PRs
 - Verify import paths and file existence before referencing them
 
-## 7. Testing & Verification
+## 7. Frontend UI, Copy & Motion Guidelines
+
+Coding agents (Grok Build, ZCode, and others) that change console UI must follow this section and the full ruleset in `docs/frontend-ui-guidelines.md`.
+
+- Before changing a page, name the operator's primary task on that page. Keep that task above the fold.
+- Reuse existing shared components: `PageHeader`, `EmptyState`, `LoadError`, `DangerConfirm`, `TableRowActions`, `EllipsisText`. When a unified status tag and an Asia/Shanghai time formatter are introduced, use those instead of page-local copies.
+- Visual and motion direction: clear typographic hierarchy, restrained whitespace, low card nesting, monospace for paths, hosts, and IDs. Micro-interactions stay natural: 150–220ms ease-out, honor `prefers-reduced-motion`, no decorative animation, gradients, or glassmorphism.
+- Copy and safety: show clear Chinese labels to operators. Do not surface raw internal table or enum names such as `usage_stats`, `active`, or `firing`. Never remove or weaken prod warnings, approval flows, or read-only RBAC hints.
+- Keep React 18 + JSX + Ant Design 5. Do not change backend APIs, deployment approvals, production safeguards, or RBAC as part of UI work.
+- UI PRs must complete the self-review and verification checklist in `docs/frontend-ui-guidelines.md`, including the final verdict `PASS`, `REVISE`, or `ESCALATE`.
+
+## 8. Testing & Verification
 
 - No Go or Docker runtime available in the assistant environment; rely on GitHub Actions CI
 - Local verification: `docker compose up` for full stack
