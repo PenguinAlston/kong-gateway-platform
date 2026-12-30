@@ -10,7 +10,7 @@
 Keep React 18 + JSX + Ant Design 5. Do not change backend APIs, deployment approvals, production safeguards, or RBAC. Full rules: `docs/frontend-ui-guidelines.md`.
 
 - [x] **PR 1 — Docs and guidelines**: fix `form.submit()` in `agents.md`; add agent UI/copy/motion rules; add `docs/frontend-ui-guidelines.md` (and `.en`) with the mandatory self-review checklist
-- [ ] **PR 2 — Shared primitives**: unified status tags with Chinese labels, Asia/Shanghai time formatter, visual tokens, and reduced-motion-safe transitions
+- [x] **PR 2 — Shared primitives**: unified status tags with Chinese labels, Asia/Shanghai time formatter, visual tokens, and reduced-motion-safe transitions
 - [ ] **PR 3 — List pages**: URL-persisted filters, honest loading/empty/filtered-empty/error states, and the list-page benchmark
 - [ ] **PR 4 — Detail pages**: `?tab=` deep links, structured approval/debug cards with collapsible raw JSON, and the detail-page benchmark
 - [ ] **PR 5 — Remaining console surfaces**: apply the same hierarchy, copy, and shared components to leftover pages without dropping existing links or actions

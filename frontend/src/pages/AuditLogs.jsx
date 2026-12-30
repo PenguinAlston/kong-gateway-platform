@@ -6,6 +6,7 @@ import PageHeader from '../components/PageHeader'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
+import { formatTime } from '../utils/format'
 
 function showValue(value) {
   if (value == null) return ''
@@ -15,11 +16,6 @@ function showValue(value) {
   } catch {
     return String(value)
   }
-}
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
 }
 
 export default function AuditLogsPage() {

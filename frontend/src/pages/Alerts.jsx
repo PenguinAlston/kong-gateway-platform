@@ -15,11 +15,7 @@ import EllipsisText from '../components/EllipsisText'
 import DangerConfirm from '../components/DangerConfirm'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
+import { formatTime } from '../utils/format'
 
 export default function AlertsPage() {
   const [list, setList] = useState([])

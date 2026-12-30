@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Collapse, Form, Input, InputNumber, Select, Table, Tag, message } from 'antd'
+import { Button, Collapse, Form, Input, InputNumber, Select, Table, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
+import StatusTag, { EnvTag } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS } from '../utils/format'
@@ -145,12 +146,12 @@ export default function ServicesPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/services/${row.id}`}><EllipsisText value={value} maxWidth={180} /></Link> },
-          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <Tag color={value === 'prod' ? 'red' : 'blue'}>{value}</Tag> },
+          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} /> },
           { title: '协议', dataIndex: 'protocol', width: 80 },
-          { title: '主机', dataIndex: 'host', render: (value) => <EllipsisText value={value} maxWidth={180} /> },
+          { title: '主机', dataIndex: 'host', render: (value) => <EllipsisText value={value} maxWidth={180} code /> },
           { title: '端口', dataIndex: 'port', width: 80, className: 'tabular-nums' },
-          { title: '路径', dataIndex: 'path', render: (value) => <Tag><EllipsisText value={value} maxWidth={140} /></Tag> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+          { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
+          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
           { title: '操作', width: 188, render: (_, row) => canWrite ? (
             <TableRowActions>
               <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>

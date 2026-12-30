@@ -7,11 +7,7 @@ import PageHeader from '../components/PageHeader'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
+import { formatTime } from '../utils/format'
 
 function statusColor(status) {
   if (status >= 500) return 'red'

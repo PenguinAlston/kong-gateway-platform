@@ -9,11 +9,7 @@ import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { confirmDiscard } from '../utils/unsaved'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
+import { formatTime } from '../utils/format'
 
 function healthTag(status) {
   if (status === 'healthy') return <Tag color="green">健康</Tag>

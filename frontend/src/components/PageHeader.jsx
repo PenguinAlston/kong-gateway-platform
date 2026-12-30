@@ -8,7 +8,7 @@ export default function PageHeader({ title, description, extra }) {
       <div>
         <Title level={4}>{title}</Title>
         {description ? (
-          <Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
+          <Paragraph type="secondary" className="page-header-description">
             {description}
           </Paragraph>
         ) : null}

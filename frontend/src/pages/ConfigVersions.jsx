@@ -13,13 +13,8 @@ import EmptyState from '../components/EmptyState'
 import CopyButton from '../components/CopyButton'
 import EllipsisText from '../components/EllipsisText'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
-import { ENVIRONMENTS } from '../utils/format'
+import { ENVIRONMENTS, formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
 
 function ValidateErrors({ result }) {
   if (!result) return null

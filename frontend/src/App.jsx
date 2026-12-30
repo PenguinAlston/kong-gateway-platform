@@ -32,6 +32,7 @@ import McpConsumers from './pages/McpConsumers'
 import Layout from './components/Layout'
 import { ConsoleProvider } from './context/ConsoleContext'
 import { isAuthenticated } from './api/client'
+import { consoleTheme } from './theme'
 
 function PrivateRoute({ children }) {
   return isAuthenticated() ? children : <Navigate to="/login" replace />
@@ -41,14 +42,7 @@ export default function App() {
   return (
     <ConfigProvider
       locale={zhCN}
-      theme={{
-        token: {
-          colorPrimary: '#1677ff',
-          borderRadius: 6,
-          colorTextSecondary: '#595959',
-          colorTextTertiary: '#595959',
-        },
-      }}
+      theme={consoleTheme}
       form={{ validateMessages: { required: '请填写${label}' } }}
       modal={{ centered: true }}
     >

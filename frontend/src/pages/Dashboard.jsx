@@ -8,11 +8,7 @@ import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import EllipsisText from '../components/EllipsisText'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
+import { formatTime } from '../utils/format'
 
 function UsageTrend({ series, max, empty, color }) {
   if (!series.length) {

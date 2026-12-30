@@ -4,7 +4,7 @@ export default function EllipsisText({ value, maxWidth = 220, code = false, fall
   const text = value == null || value === '' ? fallback : String(value)
   if (text === fallback) return fallback
 
-  const body = code ? <Typography.Text code>{text}</Typography.Text> : text
+  const body = code ? <Typography.Text code className="mono-text">{text}</Typography.Text> : text
 
   return (
     <Tooltip title={text}>
