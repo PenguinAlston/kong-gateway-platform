@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, Checkbox, Form, Input, Select, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Checkbox, Form, Input, Select, Table, Typography, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
@@ -11,7 +11,10 @@ import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag from '../components/StatusTag'
+import ListFilterSummary from '../components/ListFilterSummary'
 import CopyButton from '../components/CopyButton'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
@@ -175,6 +178,11 @@ export default function McpConsumersPage() {
       <PageHeader
         title="MCP Consumer"
         description="MCP 客户端是带凭证的具名身份。创建时绑定或自动生成应用，密钥和 JWT 仍走现有签发流程。"
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建 MCP Consumer</Button>
+          </div>
+        ) : null}
       />
       <Alert
         type="info"
@@ -185,10 +193,16 @@ export default function McpConsumersPage() {
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建 MCP Consumer</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索名称、标识或 Consumer" />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={() => setQuery('')}
+        chips={[{ key: 'q', label: '搜索', value: debouncedQuery }]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
@@ -211,21 +225,22 @@ export default function McpConsumersPage() {
           { title: '标识', dataIndex: 'slug', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '应用', dataIndex: 'app_name', render: (value) => <EllipsisText value={value || '-'} maxWidth={160} /> },
           { title: 'Kong Consumer', dataIndex: 'kong_username', render: (value) => <EllipsisText value={value || '-'} maxWidth={220} code /> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
           {
-            title: '操作',
-            width: 260,
+            ...ACTIONS_COLUMN,
+            width: 280,
             render: (_, row) => (
               <TableRowActions>
                 {canWrite ? <Button type="link" onClick={() => { setEditing(row); form.setFieldsValue(row); setOpen(true) }}>编辑</Button> : null}
                 {canWrite ? <Button type="link" onClick={() => { setIssuing(row); setIssued(null); issueForm.resetFields() }}>签发凭证</Button> : null}
                 <Button type="link" onClick={() => openGrants(row)}>Tool 授权</Button>
-                {canWrite ? <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button> : null}
+                {canWrite ? <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, onClick: () => setPending(row) }]} /> : null}
               </TableRowActions>
             ),
           },
         ]}
       />
+      </div>
       )}
       <FormModal
         title={editing ? '编辑 MCP Consumer' : '新建 MCP Consumer'}
@@ -253,7 +268,7 @@ export default function McpConsumersPage() {
           <Form.Item name="description" label="说明"><Input.TextArea rows={3} /></Form.Item>
           {editing ? (
             <Form.Item name="status" label="状态">
-              <Select options={[{ value: 'active', label: 'active' }, { value: 'disabled', label: 'disabled' }]} />
+              <Select options={[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} />
             </Form.Item>
           ) : null}
         </Form>

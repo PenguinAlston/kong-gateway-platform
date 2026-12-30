@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Form, Input, InputNumber, Select, Table, Tabs, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Table, Tabs, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import DangerConfirm from '../components/DangerConfirm'
+import StatusTag from '../components/StatusTag'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { formatTime } from '../utils/format'
@@ -136,7 +137,7 @@ export default function AlertsPage() {
               { title: '阈值', dataIndex: 'threshold', className: 'tabular-nums' },
               { title: '窗口(分钟)', dataIndex: 'window_minutes', className: 'tabular-nums' },
               { title: 'Webhook', dataIndex: 'webhook_url', render: (value) => <EllipsisText value={value} maxWidth={220} /> },
-              { title: '启用', dataIndex: 'enabled', render: (v) => <Tag color={v ? 'green' : 'default'}>{v ? '是' : '否'}</Tag> },
+              { title: '启用', dataIndex: 'enabled', render: (v) => <StatusTag value={v} /> },
               { title: '操作', width: 100, render: (_, row) => canWrite ? (
                 <Button type="link" danger onClick={() => setPending(row)}>删除</Button>
               ) : null },
@@ -157,7 +158,7 @@ export default function AlertsPage() {
               { title: '指标', dataIndex: 'metric' },
               { title: '阈值', dataIndex: 'threshold', className: 'tabular-nums' },
               { title: '当前值', dataIndex: 'value', className: 'tabular-nums' },
-              { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'firing' ? 'red' : 'default'}>{value}</Tag> },
+              { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
               { title: '说明', dataIndex: 'message', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
             ]}
           />

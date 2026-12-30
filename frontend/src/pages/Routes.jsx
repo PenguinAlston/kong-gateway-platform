@@ -13,7 +13,10 @@ import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag, { EnvTag } from '../components/StatusTag'
+import ListFilterSummary from '../components/ListFilterSummary'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS, parseList, serviceName } from '../utils/format'
@@ -128,14 +131,28 @@ export default function RoutesPage() {
 
   return (
     <div>
-      <PageHeader title="全部路由" description={`高级入口：按路径和方法把流量转到对应服务。接入一个 API 时，请先创建服务与路由映射，再测试。${saveHint(environment, liveSync)}`} />
+      <PageHeader
+        title="全部路由"
+        description={`高级入口：按路径和方法把流量转到对应服务。接入一个 API 时，请先创建服务与路由映射，再测试。${saveHint(environment, liveSync)}`}
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入 OpenAPI</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>
+          </div>
+        ) : null}
+      />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建路由</Button>}
-        {canWrite && <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入 OpenAPI</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索路由、服务或路径" />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={() => setQuery('')}
+        chips={[{ key: 'q', label: '搜索', value: debouncedQuery }]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
@@ -155,23 +172,27 @@ export default function RoutesPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
-          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <Tag color={value === 'prod' ? 'red' : 'blue'}>{value}</Tag> },
+          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
           { title: '服务', dataIndex: 'service_id', render: (value) => <EllipsisText value={serviceName(svcList, value)} maxWidth={160} /> },
-          { title: '路径', dataIndex: 'paths', render: (value) => parseList(value).map((item) => <Tag key={item}><EllipsisText value={item} maxWidth={160} /></Tag>) },
+          { title: '路径', dataIndex: 'paths', render: (value) => parseList(value).map((item) => <Tag key={item}><EllipsisText value={item} maxWidth={160} code /></Tag>) },
           { title: '方法', dataIndex: 'methods', render: (value) => {
             const items = parseList(value)
             return items.length ? items.map((item) => <Tag key={item} color="geekblue">{item}</Tag>) : <Tag>全部</Tag>
           } },
-          { title: 'strip_path', dataIndex: 'strip_path', width: 110, render: (value) => <Tag>{value ? '是' : '否'}</Tag> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '操作', width: 188, render: (_, row) => canWrite ? (
+          { title: '去掉前缀', dataIndex: 'strip_path', width: 110, render: (value) => (value ? '是' : '否') },
+          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
+          {
+            ...ACTIONS_COLUMN,
+            width: 168,
+            render: (_, row) => canWrite ? (
             <TableRowActions>
               <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
-              <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button>
+              <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, onClick: () => setPending(row) }]} />
             </TableRowActions>
           ) : null },
         ]}
       />
+      </div>
       )}
       <FormModal
         title={editing ? '编辑路由' : '新建路由'}

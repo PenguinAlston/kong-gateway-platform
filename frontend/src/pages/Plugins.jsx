@@ -11,7 +11,10 @@ import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag, { EnvTag } from '../components/StatusTag'
+import ListFilterSummary from '../components/ListFilterSummary'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { isSystemPlugin, routeName, serviceName } from '../utils/format'
@@ -141,7 +144,15 @@ export default function PluginsPage() {
 
   return (
     <div>
-      <PageHeader title="插件中心" description={`用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。插件可挂到服务、路由、Consumer 或 Global。Kong OSS 全局插件作用于整个集群。${saveHint(environment, liveSync)}`} />
+      <PageHeader
+        title="插件中心"
+        description={`用于发现和高级管理。日常策略请到服务详情或 MCP 详情编辑。插件可挂到服务、路由、Consumer 或 Global。Kong OSS 全局插件作用于整个集群。${saveHint(environment, liveSync)}`}
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>
+          </div>
+        ) : null}
+      />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <Alert
         type="info"
@@ -151,10 +162,16 @@ export default function PluginsPage() {
         description="日常认证、限流和转换请在对应服务详情的插件页签编辑。MCP Gateway Server 的认证和每分钟限流保存在该 Server 上，请到 MCP 详情的策略页签修改。Global 插件仅平台管理员可创建，并作用于整个 Kong 集群（含其他租户和环境）。Consumer 插件绑定应用对应的 Kong Consumer。"
       />
       <div className="page-toolbar">
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索插件、服务或路由" />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={() => setQuery('')}
+        chips={[{ key: 'q', label: '搜索', value: debouncedQuery }]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
@@ -188,20 +205,28 @@ export default function PluginsPage() {
           } },
           { title: '服务', dataIndex: 'service_id', render: (value) => value ? <EllipsisText value={serviceName(svcList, value)} maxWidth={150} /> : '-' },
           { title: '路由', dataIndex: 'route_id', render: (value) => value ? <EllipsisText value={routeName(routeList, value)} maxWidth={150} /> : '-' },
-          { title: '环境', dataIndex: 'environment', width: 100 },
-          { title: '启用', dataIndex: 'enabled', width: 80, render: (value) => <Tag color={value ? 'green' : 'default'}>{value ? '是' : '否'}</Tag> },
-          { title: '操作', width: 188, render: (_, row) => canWrite ? (
+          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
+          { title: '启用', dataIndex: 'enabled', width: 80, render: (value) => <StatusTag value={value} /> },
+          {
+            ...ACTIONS_COLUMN,
+            width: 168,
+            render: (_, row) => canWrite ? (
             <TableRowActions>
               <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
               {isSystemPlugin(row) ? (
-                <Tooltip title="系统托管插件由配额或凭证自动维护"><Button type="link" disabled className="danger-action">删除</Button></Tooltip>
+                <Tooltip title="系统托管插件由配额或凭证自动维护">
+                  <span>
+                    <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, disabled: true }]} />
+                  </span>
+                </Tooltip>
               ) : (
-                <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button>
+                <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, onClick: () => setPending(row) }]} />
               )}
             </TableRowActions>
           ) : null },
         ]}
       />
+      </div>
       )}
       <FormDrawer
         title={editing ? '编辑插件' : '启用插件'}

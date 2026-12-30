@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Card, Form, InputNumber, Select, Skeleton, Space, Statistic, message } from 'antd'
+import { Button, Form, InputNumber, Select, Skeleton, Space, Statistic, message } from 'antd'
 import { currentUser, errorMessage, quotas, routes, tenants } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
@@ -78,25 +78,27 @@ export default function QuotasPage() {
   }
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+    <div>
       <PageHeader title="配额与限流" description="查看租户路由/QPS 配额，并设置路由限流。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
-      <Card title="租户配额">
+      <section className="dashboard-panel mb-lg">
+        <h2 className="dashboard-panel-title">租户配额</h2>
         {loading ? <Skeleton active /> : (
-          <Space size="large">
-            <Statistic title="路由用量" value={quota ? `${quota.route_count} / ${quota.quota_routes}` : '-'} />
-            <Statistic title="QPS 上限" value={quota?.quota_qps ?? '-'} />
+          <Space size="large" wrap>
+            <Statistic title="路由用量" value={quota ? `${quota.route_count} / ${quota.quota_routes}` : '—'} />
+            <Statistic title="QPS 上限" value={quota?.quota_qps ?? '—'} />
           </Space>
         )}
         {isAdmin && canWrite && quota && (
-          <Form form={quotaForm} layout="inline" style={{ marginTop: 16 }} onFinish={onQuota}>
+          <Form form={quotaForm} layout="inline" className="page-toolbar" style={{ marginTop: 16 }} onFinish={onQuota}>
             <Form.Item name="quota_routes" label="路由配额"><InputNumber min={0} /></Form.Item>
             <Form.Item name="quota_qps" label="QPS"><InputNumber min={0} /></Form.Item>
             <Button type="primary" htmlType="submit" loading={savingQuota}>保存</Button>
           </Form>
         )}
-      </Card>
-      <Card title="路由限流">
+      </section>
+      <section className="dashboard-panel">
+        <h2 className="dashboard-panel-title">路由限流</h2>
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onRate} style={{ maxWidth: 480 }}>
           <Form.Item name="route_id" label="路由" rules={[{ required: true, message: '请选择路由' }]}>
             <Select
@@ -109,7 +111,7 @@ export default function QuotasPage() {
           <Form.Item name="minute" label="每分钟请求数"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
           {canWrite && <Button type="primary" htmlType="submit" loading={savingRate}>保存</Button>}
         </Form>
-      </Card>
-    </Space>
+      </section>
+    </div>
   )
 }

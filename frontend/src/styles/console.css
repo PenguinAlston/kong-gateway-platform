@@ -146,12 +146,78 @@ pre {
   margin: 4px 0 0;
 }
 
+.page-header-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--console-space-sm);
+}
+
 .page-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--console-space-sm);
+  margin-bottom: var(--console-space-sm);
+}
+
+.list-filter-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--console-space-sm);
   margin-bottom: var(--console-space-md);
+}
+
+.list-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.list-filter-chip.ant-tag {
+  margin-inline-end: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.list-filter-reset.ant-btn {
+  padding-inline: 4px;
+  min-height: 32px;
+}
+
+.list-result-count {
+  margin-left: auto;
+}
+
+.env-muted {
+  color: var(--console-muted);
+  font-size: 13px;
+}
+
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.table-scroll .ant-table-wrapper,
+.console-content .ant-table-wrapper {
+  max-width: 100%;
+}
+
+.command-palette-group {
+  padding: 8px 12px 4px;
+  font-size: 12px;
+  color: var(--console-muted);
+}
+
+.command-palette-status {
+  padding: 8px 12px;
 }
 
 .page-toolbar .ant-input-affix-wrapper,
@@ -289,7 +355,8 @@ pre {
   border: 1px solid var(--console-border-subtle);
   border-radius: var(--console-radius-lg);
   min-width: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   box-shadow: none;
 }
 
@@ -747,6 +814,10 @@ pre {
   .page-header-main,
   .page-header > :last-child {
     width: 100%;
+  }
+
+  .page-header-extra {
+    justify-content: flex-start;
   }
 
   .dashboard-trend-grid {
