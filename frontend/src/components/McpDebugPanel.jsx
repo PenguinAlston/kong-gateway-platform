@@ -8,6 +8,25 @@ import DebugScopeBar, { useDebugScope } from './DebugScopeBar'
 
 const { Paragraph } = Typography
 
+function mcpResultFailed(payload) {
+  const result = payload?.result
+  if (!result) return false
+  if (typeof result === 'string') {
+    try {
+      return Boolean(JSON.parse(result)?.error)
+    } catch {
+      return false
+    }
+  }
+  return Boolean(result.error)
+}
+
+function mcpResultText(payload) {
+  const result = payload?.result
+  if (typeof result === 'string') return result
+  return JSON.stringify(result, null, 2)
+}
+
 export default function McpDebugPanel({ server, capabilities }) {
   const [tools, setTools] = useState([])
   const [listed, setListed] = useState(null)
@@ -88,14 +107,18 @@ export default function McpDebugPanel({ server, capabilities }) {
                 {listed && (
                   <DebugResultCard
                     title="tools/list 结果"
+                    endpoint="tools/list"
+                    status={mcpResultFailed(listed) ? 'failed' : 'succeeded'}
+                    latencyMs={listed.latency_ms}
                     items={[
                       { label: '方法', value: <Tag>tools/list</Tag> },
-                      { label: '耗时', value: <span className="tabular-nums">{listed.latency_ms} ms</span> },
                       { label: 'Request ID', value: listed.request_id || '-' },
+                      ...(mcpResultFailed(listed) ? [{ label: '失败原因', value: listed.result?.error?.message || listed.result?.error || '调用失败' }] : []),
                     ]}
                     sections={[{
                       title: '响应体',
-                      content: <pre className="debug-pre">{JSON.stringify(listed.result, null, 2)}</pre>,
+                      copyText: mcpResultText(listed),
+                      content: <pre className="debug-pre">{mcpResultText(listed)}</pre>,
                     }]}
                   />
                 )}
@@ -131,14 +154,18 @@ export default function McpDebugPanel({ server, capabilities }) {
                 {result && (
                   <DebugResultCard
                     title="tools/call 结果"
+                    endpoint={form.getFieldValue('name') ? `tools/call · ${form.getFieldValue('name')}` : 'tools/call'}
+                    status={mcpResultFailed(result) ? 'failed' : 'succeeded'}
+                    latencyMs={result.latency_ms}
                     items={[
                       { label: '方法', value: <Tag>tools/call</Tag> },
-                      { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
                       { label: 'Request ID', value: result.request_id || '-' },
+                      ...(mcpResultFailed(result) ? [{ label: '失败原因', value: result.result?.error?.message || result.result?.error || '调用失败' }] : []),
                     ]}
                     sections={[{
                       title: '响应体',
-                      content: <pre className="debug-pre">{JSON.stringify(result.result, null, 2)}</pre>,
+                      copyText: mcpResultText(result),
+                      content: <pre className="debug-pre">{mcpResultText(result)}</pre>,
                     }]}
                   />
                 )}

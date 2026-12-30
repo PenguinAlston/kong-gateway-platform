@@ -329,15 +329,18 @@ export default function McpServerDetailPage() {
               {connectionResult && (
                 <DebugResultCard
                   title="连接测试结果"
+                  endpoint={connectionResult.url || '上游连接测试'}
+                  status={connectionResult.error || (connectionResult.status_code && connectionResult.status_code >= 400) ? 'failed' : 'succeeded'}
+                  latencyMs={connectionResult.latency_ms}
                   items={[
                     { label: '上游', value: <EllipsisText value={connectionResult.url || '-'} maxWidth={360} /> },
                     { label: '状态码', value: connectionResult.status_code || '-' },
-                    { label: '耗时', value: `${connectionResult.latency_ms ?? '-'} ms` },
                     { label: 'Request ID', value: connectionResult.request_id || '-' },
                     { label: '错误', value: connectionResult.error || '-' },
                   ]}
                   sections={connectionResult.body_preview ? [{
                     title: '响应预览',
+                    copyText: connectionResult.body_preview,
                     content: <pre className="code-block" style={{ whiteSpace: 'pre-wrap' }}>{connectionResult.body_preview}</pre>,
                   }] : []}
                 />

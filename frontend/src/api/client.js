@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { safeInternalPath } from '../utils/safePath'
 
 const client = axios.create({ baseURL: '/api/v1', timeout: 15000 })
 
@@ -21,7 +22,8 @@ client.interceptors.response.use(
   (err) => {
     if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
       clearSession()
-      window.location.href = '/login'
+      const next = safeInternalPath(`${window.location.pathname}${window.location.search}${window.location.hash}`)
+      window.location.href = `/login?next=${encodeURIComponent(next)}`
     }
     return Promise.reject(err)
   }
