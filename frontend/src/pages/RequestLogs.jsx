@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, Button, Form, Input, Select, Table, Tag } from 'antd'
 import { requestLogs, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -8,6 +9,7 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import { formatTime } from '../utils/format'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 function statusColor(status) {
   if (status >= 500) return 'red'
@@ -16,19 +18,39 @@ function statusColor(status) {
   return 'default'
 }
 
+function filtersFromSearch(searchParams) {
+  return {
+    tenant_id: String(searchParams.get('tenant_id') || '').trim(),
+    route: String(searchParams.get('route') || '').trim(),
+    status: String(searchParams.get('status') || '').trim(),
+    kind: String(searchParams.get('kind') || '').trim(),
+    request_id: String(searchParams.get('request_id') || '').trim(),
+  }
+}
+
+function compactFilters(filters) {
+  const next = {}
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value) next[key] = value
+  })
+  return next
+}
+
 export default function RequestLogsPage() {
   const { role, tenantID } = useConsole()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [page, setPage] = useState({ items: [], total: 0, limit: 50, offset: 0, retention: '7 days', retention_days: 7 })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [filters, setFilters] = useState({})
+  const [filters, setFilters] = useState(() => filtersFromSearch(searchParams))
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
+  const searchKey = searchParams.toString()
 
   const load = (params = filters, offset = 0, isCancelled = () => false) => {
     setLoading(true)
     setError('')
-    requestLogs.list({ ...params, limit: 50, offset })
+    requestLogs.list({ ...compactFilters(params), limit: 50, offset })
       .then((result) => {
         if (!isCancelled()) {
           setPage(result?.items ? result : { items: [], total: 0, limit: 50, offset, retention: '7 days', retention_days: 7 })
@@ -41,10 +63,25 @@ export default function RequestLogsPage() {
         if (!isCancelled()) setLoading(false)
       })
   }
-  useConsoleLoad((isCancelled) => { load(filters, 0, isCancelled) }, [reloadKey])
+
+  useEffect(() => {
+    const next = filtersFromSearch(searchParams)
+    setFilters(next)
+    form.setFieldsValue(next)
+    // searchParams is read from the latest URL; searchKey is the stable trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, searchKey])
+
+  useConsoleLoad((isCancelled) => { load(filtersFromSearch(searchParams), 0, isCancelled) }, [reloadKey, searchKey])
+
+  const applyFilters = (next) => {
+    setFilters(next)
+    setSearchParams(compactFilters(next), { replace: true })
+  }
 
   const hasFilters = Boolean(filters.route || filters.status || filters.kind || filters.tenant_id || filters.request_id)
   const retention = page.retention || `${page.retention_days || 7} days`
+  const hideTable = isLoadFailedEmpty(error, page.items)
 
   return (
     <div>
@@ -64,6 +101,7 @@ export default function RequestLogsPage() {
         form={form}
         layout="inline"
         className="page-toolbar"
+        initialValues={filters}
         onFinish={(values) => {
           const next = {
             tenant_id: String(values.tenant_id || '').trim(),
@@ -72,8 +110,7 @@ export default function RequestLogsPage() {
             kind: String(values.kind || '').trim(),
             request_id: String(values.request_id || '').trim(),
           }
-          setFilters(next)
-          load(next, 0)
+          applyFilters(next)
         }}
       >
         {role === 'platform_admin' && !tenantID ? (
@@ -94,56 +131,58 @@ export default function RequestLogsPage() {
           />
         </Form.Item>
         <Button type="primary" htmlType="submit">筛选</Button>
-        <Button onClick={() => { form.resetFields(); setFilters({}); load({}, 0) }}>重置</Button>
+        <Button onClick={() => { form.resetFields(); applyFilters({}) }}>重置</Button>
       </Form>
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={page.items || []}
-        size="middle"
-        scroll={{ x: 1080 }}
-        locale={{
-          emptyText: (
-            <EmptyState
-              filtered={hasFilters}
-              onReset={() => { form.resetFields(); setFilters({}); load({}, 0) }}
-              description={hasFilters ? undefined : '还没有请求日志'}
-            />
-          ),
-        }}
-        pagination={{
-          current: Math.floor((page.offset || 0) / (page.limit || 50)) + 1,
-          pageSize: page.limit || 50,
-          total: page.total || 0,
-          onChange: (current) => load(filters, (current - 1) * (page.limit || 50)),
-        }}
-        expandable={{
-          expandedRowRender: (row) => (
-            <Table
-              size="small"
-              pagination={false}
-              rowKey="name"
-              dataSource={Object.entries(row.request_headers || {}).map(([name, value]) => ({ name, value }))}
-              locale={{ emptyText: '没有请求头' }}
-              columns={[
-                { title: '请求头', dataIndex: 'name', width: 220 },
-                { title: '值', dataIndex: 'value', render: (value) => <EllipsisText value={value} maxWidth={420} /> },
-              ]}
-            />
-          ),
-        }}
-        columns={[
-          { title: '时间', dataIndex: 'created_at', width: 200, className: 'timestamp-cell', render: formatTime },
-          { title: 'Request ID', dataIndex: 'request_id', width: 180, render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
-          { title: '租户', dataIndex: 'tenant_id', width: 140, render: (value) => <EllipsisText value={value} maxWidth={120} code /> },
-          { title: '类型', dataIndex: 'kind', width: 80, render: (value) => <Tag>{value === 'mcp' ? 'MCP' : 'API'}</Tag> },
-          { title: '路由', dataIndex: 'route_name', render: (value, row) => <EllipsisText value={value || row.mcp_server_name || row.path} maxWidth={180} /> },
-          { title: '方法', dataIndex: 'method', width: 90 },
-          { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={200} /> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={statusColor(value)}>{value}</Tag> },
-          { title: '延迟 ms', dataIndex: 'latency_ms', width: 100, className: 'tabular-nums' },
-        ]}
-      />
+      {hideTable ? null : (
+        <Table
+          rowKey="id"
+          loading={loading}
+          dataSource={page.items || []}
+          size="middle"
+          scroll={{ x: 1080 }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                filtered={hasFilters}
+                onReset={() => { form.resetFields(); applyFilters({}) }}
+                description={hasFilters ? undefined : '还没有请求日志'}
+              />
+            ),
+          }}
+          pagination={{
+            current: Math.floor((page.offset || 0) / (page.limit || 50)) + 1,
+            pageSize: page.limit || 50,
+            total: page.total || 0,
+            onChange: (current) => load(filters, (current - 1) * (page.limit || 50)),
+          }}
+          expandable={{
+            expandedRowRender: (row) => (
+              <Table
+                size="small"
+                pagination={false}
+                rowKey="name"
+                dataSource={Object.entries(row.request_headers || {}).map(([name, value]) => ({ name, value }))}
+                locale={{ emptyText: '没有请求头' }}
+                columns={[
+                  { title: '请求头', dataIndex: 'name', width: 220 },
+                  { title: '值', dataIndex: 'value', render: (value) => <EllipsisText value={value} maxWidth={420} /> },
+                ]}
+              />
+            ),
+          }}
+          columns={[
+            { title: '时间', dataIndex: 'created_at', width: 200, className: 'timestamp-cell', render: formatTime },
+            { title: 'Request ID', dataIndex: 'request_id', width: 180, render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
+            { title: '租户', dataIndex: 'tenant_id', width: 140, render: (value) => <EllipsisText value={value} maxWidth={120} code /> },
+            { title: '类型', dataIndex: 'kind', width: 80, render: (value) => <Tag>{value === 'mcp' ? 'MCP' : 'API'}</Tag> },
+            { title: '路由', dataIndex: 'route_name', render: (value, row) => <EllipsisText value={value || row.mcp_server_name || row.path} maxWidth={180} /> },
+            { title: '方法', dataIndex: 'method', width: 90 },
+            { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={200} /> },
+            { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={statusColor(value)}>{value}</Tag> },
+            { title: '延迟 ms', dataIndex: 'latency_ms', width: 100, className: 'tabular-nums', align: 'right' },
+          ]}
+        />
+      )}
     </div>
   )
 }

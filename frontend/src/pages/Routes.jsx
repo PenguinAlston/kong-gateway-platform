@@ -20,6 +20,7 @@ import { ENVIRONMENTS, parseList, serviceName } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -74,6 +75,7 @@ export default function RoutesPage() {
     ], debouncedQuery)),
     [list, svcList, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const payload = (values) => ({
     ...values,
@@ -133,6 +135,7 @@ export default function RoutesPage() {
         {canWrite && <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入 OpenAPI</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索路由、服务或路径" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -169,6 +172,7 @@ export default function RoutesPage() {
           ) : null },
         ]}
       />
+      )}
       <FormModal
         title={editing ? '编辑路由' : '新建路由'}
         open={open}

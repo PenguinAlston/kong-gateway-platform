@@ -11,6 +11,7 @@ import EllipsisText from '../components/EllipsisText'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { matchesQuery } from '../utils/search'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function PortalPage() {
   const [list, setList] = useState([])
@@ -41,6 +42,7 @@ export default function PortalPage() {
     () => list.filter((row) => matchesQuery([row.name, row.slug, row.description, row.version], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   return (
     <div>
@@ -49,6 +51,7 @@ export default function PortalPage() {
       <div className="page-toolbar">
         <ListSearch value={query} onChange={setQuery} placeholder="搜索 API 名称或标识" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -71,6 +74,7 @@ export default function PortalPage() {
           { title: '环境', dataIndex: 'environment', width: 100 },
         ]}
       />
+      )}
     </div>
   )
 }

@@ -16,6 +16,7 @@ import DangerConfirm from '../components/DangerConfirm'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { formatTime } from '../utils/format'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function AlertsPage() {
   const [list, setList] = useState([])
@@ -52,7 +53,6 @@ export default function AlertsPage() {
       })
       .catch((err) => {
         if (!isCancelled()) {
-          setHistory({ items: [], total: 0 })
           setError((current) => current || errorMessage(err, '加载告警历史失败'))
         }
       })
@@ -70,6 +70,8 @@ export default function AlertsPage() {
     () => (history.items || []).filter((row) => matchesQuery([row.rule_name, row.metric, row.status, row.message], debouncedQuery)),
     [history.items, debouncedQuery],
   )
+  const hideRules = isLoadFailedEmpty(error, list)
+  const hideHistory = isLoadFailedEmpty(error, history.items)
 
   const onCreate = async (values) => {
     if (saving) return
@@ -110,7 +112,7 @@ export default function AlertsPage() {
         <ListSearch value={query} onChange={setQuery} placeholder="搜索规则、指标或 Webhook" />
       </div>
       <Tabs items={[
-        { key: 'rules', label: '规则', children: (
+        { key: 'rules', label: '规则', children: hideRules ? null : (
           <Table
             rowKey="id"
             loading={loading}
@@ -141,7 +143,7 @@ export default function AlertsPage() {
             ]}
           />
         ) },
-        { key: 'history', label: '历史', children: (
+        { key: 'history', label: '历史', children: hideHistory ? null : (
           <Table
             rowKey="id"
             loading={historyLoading}

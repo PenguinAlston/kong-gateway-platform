@@ -18,6 +18,7 @@ import CopyButton from '../components/CopyButton'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { formatTime } from '../utils/format'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 const { Paragraph } = Typography
 
@@ -62,6 +63,7 @@ export default function CredentialsPage() {
     () => list.filter((row) => matchesQuery([row.name, row.app_name, row.type, row.key_prefix, row.status, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const onCreate = async (values) => {
     if (saving) return
@@ -143,6 +145,7 @@ export default function CredentialsPage() {
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>签发凭证</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索凭证名称、类型或前缀" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -176,6 +179,7 @@ export default function CredentialsPage() {
           ) : '-' },
         ]}
       />
+      )}
       <FormModal
         title={issued ? '请保存凭证' : '签发凭证'}
         open={open}

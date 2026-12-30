@@ -24,6 +24,7 @@ import {
   transportLabel,
 } from '../utils/mcp'
 import { deleteHint } from '../utils/lifecycle'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function McpGatewayPage() {
   const [list, setList] = useState([])
@@ -69,6 +70,7 @@ export default function McpGatewayPage() {
     ], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -145,6 +147,7 @@ export default function McpGatewayPage() {
         )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索名称、路径、模式或状态" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -207,6 +210,7 @@ export default function McpGatewayPage() {
           },
         ]}
       />
+      )}
 
       <FormDrawer
         title="编辑 MCP Server"
