@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, message } from 'antd'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd'
 import FormDrawer from '../components/FormDrawer'
 import FormModal from '../components/FormModal'
 import { configVersions, currentUser, deployments as deploymentApi, environments, errorMessage, releaseApprovals, releasePolicy, services as serviceApi } from '../api/client'
@@ -12,10 +12,43 @@ import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import CopyButton from '../components/CopyButton'
 import EllipsisText from '../components/EllipsisText'
+import StatusTag, { EnvTag } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS, formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
 import { isLoadFailedEmpty } from '../utils/listState'
+
+const { Paragraph } = Typography
+
+const HASH_TABS = {
+  sync: 'sync',
+  deck: 'deck',
+  drift: 'drift',
+}
+
+const ACTION_LABELS = {
+  publish: '发布',
+  rollback: '回滚',
+  reconcile: 'Reconcile',
+  sync: '环境提升',
+  promote: '环境提升',
+}
+
+const DRIFT_STATUS_LABELS = {
+  missing: '缺失',
+  extra: '多余',
+  mismatched: '字段差异',
+  foreign: '未标记',
+}
+
+function tabFromHash(hash) {
+  const key = String(hash || '').replace('#', '')
+  return HASH_TABS[key] || 'versions'
+}
+
+function actionLabel(value) {
+  return ACTION_LABELS[value] || value || '-'
+}
 
 function ValidateErrors({ result }) {
   if (!result) return null
@@ -47,6 +80,7 @@ function ValidateErrors({ result }) {
 
 export default function ConfigVersionsPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [list, setList] = useState([])
   const [jobs, setJobs] = useState([])
   const [jobDetail, setJobDetail] = useState(null)
@@ -85,6 +119,17 @@ export default function ConfigVersionsPage() {
   const rollbackEnv = rollback?.job?.environment || rollbackVersion?.environment
   const hideSnapshots = isLoadFailedEmpty(error, list)
   const hideJobs = isLoadFailedEmpty(error, jobs)
+  const activeTab = tabFromHash(location.hash)
+  const deployBlocked = !canWrite || (approvalRequired && latestApproval?.status !== 'approved')
+  const deployDisabledReason = !canWrite
+    ? '当前账号只读，不能发布。'
+    : approvalRequired && latestApproval?.status !== 'approved'
+      ? (latestApproval?.status === 'pending'
+        ? 'prod 发布需要另一位审批人批准，当前审批仍待处理。'
+        : latestApproval?.status === 'rejected'
+          ? '最近一次审批已被拒绝，请重新提交审批后再发布。'
+          : 'prod 发布已开启审批，请先提交并由另一位审批人批准。')
+      : ''
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -115,10 +160,21 @@ export default function ConfigVersionsPage() {
 
   useEffect(() => {
     const hash = location.hash.replace('#', '')
-    if (!hash) return
-    const node = document.getElementById(hash)
-    if (node) node.scrollIntoView({ block: 'start' })
-  }, [location.hash, loading])
+    if (!hash) return undefined
+    const timer = window.setTimeout(() => {
+      const node = document.getElementById(hash)
+      if (node) node.scrollIntoView({ block: 'start' })
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [location.hash, loading, activeTab])
+
+  const onTabChange = (key) => {
+    navigate({
+      pathname: '/versions',
+      search: location.search,
+      hash: key === 'versions' ? '' : `#${key}`,
+    }, { replace: true })
+  }
 
   const onPreviewPublish = async () => {
     setPreviewing('publish')
@@ -454,7 +510,10 @@ export default function ConfigVersionsPage() {
 
   return (
     <div>
-      <PageHeader title="配置版本与回滚" description={liveSync ? '快照记录当前已生效的服务、路由、插件和 MCP，用于 Diff。保存快照只创建修订。发布会先校验，再生效配置，校验通过后才记为成功。失败任务可重试。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群；Reconcile 会显式创建 Deployment 并写审计。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。' : '当前环境保存的是期望配置。发布会先校验，再生效配置，校验通过后才记为成功。若开启审批，prod 发布与 Reconcile 需要另一位审批人批准。保存快照只记录当前期望配置，不会发布。回滚只能选择成功 Deployment 的修订，并会创建新的 Deployment。漂移检测只读对比最近成功修订与默认集群。旧快照若没有 MCP 段，回滚时不改动当前 MCP 资源。'} />
+      <PageHeader
+        title="配置版本与回滚"
+        description="校验、发布、审批、回滚当前环境配置，并检查与默认集群是否一致。"
+      />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       {environment === 'prod' ? (
         <Alert
@@ -471,163 +530,244 @@ export default function ConfigVersionsPage() {
         />
       ) : null}
       {fastApply ? <Alert type="info" showIcon style={{ marginBottom: 16 }} message="dev 保存后立即生效，并跳过审批。" /> : null}
-      {approvalRequired ? (
-        <Space style={{ marginBottom: 16 }} wrap>
-          <Tag color={latestApproval?.status === 'approved' ? 'green' : latestApproval?.status === 'rejected' ? 'red' : 'gold'}>
-            审批状态：{latestApproval?.status || '未提交'}
-          </Tag>
-          {canWrite ? <Button loading={busy} onClick={onRequestApproval}>提交审批</Button> : null}
+      <div className="release-status-bar">
+        <div className="release-status-meta">
+          <EnvTag value={environment} />
+          {approvalRequired ? (
+            latestApproval?.status ? <StatusTag value={latestApproval.status} /> : <Tag>未提交</Tag>
+          ) : (
+            <Tag>审批未开启</Tag>
+          )}
+        </div>
+        <div className="release-status-actions">
+          {approvalRequired && canWrite ? <Button loading={busy} onClick={onRequestApproval}>提交审批</Button> : null}
           {canWrite && latestApproval?.status === 'pending' && latestApproval?.requested_by !== userID ? (
             <>
               <Button type="primary" loading={busy} onClick={onApprove}>批准</Button>
               <Button danger loading={busy} onClick={onReject}>拒绝</Button>
             </>
           ) : null}
-        </Space>
-      ) : null}
-      <Space id="deck" style={{ marginBottom: 16 }} wrap>
-        <Tag color={environment === 'prod' ? 'red' : 'blue'}>{environment}</Tag>
-        {canWrite && <Button type="primary" loading={previewing === 'deploy'} onClick={onPreviewDeploy} disabled={approvalRequired && latestApproval?.status !== 'approved'}>Deploy</Button>}
-        {canWrite && <Button loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button>}
-        <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
-        <Button loading={previewing === 'drift'} onClick={onDetectDrift}>检测漂移</Button>
-        {canWrite && <Button loading={busy} onClick={() => setReconcileOpen(true)}>Reconcile</Button>}
-        <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
-        {canWrite && <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button>}
-      </Space>
-      {hideSnapshots ? null : (
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={list}
-        size="middle"
-        locale={{ emptyText: <EmptyState description="还没有版本快照" /> }}
-        columns={[
-          { title: '版本', dataIndex: 'version_number', width: 80, className: 'tabular-nums' },
-          { title: '环境', dataIndex: 'environment', width: 100 },
-          { title: '集群', dataIndex: 'cluster_id', width: 140, render: (value) => <EllipsisText value={value || '-'} maxWidth={120} code /> },
-          { title: '资源种类', dataIndex: 'resource_kinds', render: (value) => (value || []).map((kind) => <Tag key={kind}>{kind}</Tag>) },
-          { title: '状态', dataIndex: 'status', width: 160, render: (value) => <Tag color={value === 'published' ? 'green' : 'default'}>{value === 'published' ? '快照已保存' : value}</Tag> },
-          { title: '说明', dataIndex: 'change_summary', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
-          { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 220, render: (_, row) => (
-            <Space size={0}>
-              <Button type="link" loading={previewing === `validate-${row.id}`} onClick={() => onValidate(row.id)}>校验</Button>
-              <Button type="link" loading={previewing === `diff-${row.id}`} onClick={() => onDiffRevision(row)}>Diff</Button>
-            </Space>
-          ) },
-        ]}
-      />
-      )}
-      <PageHeader title="观测状态与漂移" description="只读对比最近成功修订与默认集群上的已生效对象。未打平台标签的外来对象只报告、不自动删除。租户只能看到本租户范围和未标记对象。" />
-      {drift ? (
-        <div id="drift" style={{ marginBottom: 24 }}>
-          <Alert
-            type={drift.in_sync ? 'success' : 'warning'}
-            showIcon
-            style={{ marginBottom: 12 }}
-            message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与已生效配置一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
-          />
-          <Table
-            size="small"
-            pagination={false}
-            rowKey={(row, index) => `${row.status}-${row.kind}-${row.kong_id || row.id}-${row.field}-${index}`}
-            dataSource={[...(drift.missing || []), ...(drift.extra || []), ...(drift.mismatched || []), ...(drift.foreign || [])]}
-            locale={{ emptyText: <EmptyState description="没有漂移项" /> }}
-            columns={[
-              { title: '状态', dataIndex: 'status', width: 110, render: (value) => <Tag color={value === 'foreign' ? 'gold' : value === 'missing' ? 'red' : 'orange'}>{value}</Tag> },
-              { title: '类型', dataIndex: 'kind', width: 120 },
-              { title: '名称', dataIndex: 'name', width: 160, render: (value) => <EllipsisText value={value || '-'} maxWidth={140} /> },
-              { title: 'Kong ID', dataIndex: 'kong_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
-              { title: '字段', dataIndex: 'field', width: 120 },
-              { title: '说明', dataIndex: 'message', render: (value) => <EllipsisText value={value} maxWidth={280} /> },
-            ]}
-          />
+          <Button
+            type="primary"
+            loading={previewing === 'deploy'}
+            onClick={onPreviewDeploy}
+            disabled={deployBlocked}
+          >
+            Deploy
+          </Button>
         </div>
+        {deployDisabledReason ? <Paragraph type="secondary" className="release-status-reason">{deployDisabledReason}</Paragraph> : null}
+      </div>
+      {approvalRequired && latestApproval?.requested_by === userID && latestApproval?.status === 'pending' ? (
+        <Alert type="info" showIcon style={{ marginBottom: 16 }} message="你已提交审批。须由另一位管理员批准后才能 Deploy。" />
       ) : null}
-      <PageHeader title="成功 Deployment" description="回滚只能指向成功 Deployment 记录的修订，不能回滚到未发布的快照。预览仍展示 Diff。prod 回滚需要输入修订名确认。" />
-      {hideJobs ? null : (
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={succeededJobs}
-        size="middle"
-        locale={{ emptyText: <EmptyState description="还没有成功的 Deployment" /> }}
-        columns={[
-          { title: '动作', dataIndex: 'action', width: 100 },
-          { title: '环境', dataIndex: 'environment', width: 100 },
-          { title: '修订', dataIndex: 'revision_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={180} code /> },
-          { title: '版本', width: 80, className: 'tabular-nums', render: (_, row) => versionByID[row.revision_id]?.version_number || '-' },
-          { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 120, render: (_, row) => (
-            canWrite ? <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button> : null
-          ) },
-        ]}
-      />
-      )}
-      <PageHeader title="Deployment 任务" description="发布、环境提升和回滚会生成带状态、日志和失败原因的任务。成功前会校验已生效对象。失败任务可重试。保存版本快照只创建修订。" />
-      {hideJobs ? null : (
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={jobs}
-        size="middle"
-        locale={{ emptyText: <EmptyState description="还没有 Deployment 任务" /> }}
-        columns={[
-          { title: '动作', dataIndex: 'action', width: 100 },
-          { title: '环境', dataIndex: 'environment', width: 100 },
-          { title: '状态', dataIndex: 'status', width: 120, render: (value) => <Tag color={value === 'succeeded' ? 'green' : value === 'failed' ? 'red' : 'blue'}>{value}</Tag> },
-          { title: '失败原因', dataIndex: 'failure_reason', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
-          { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 220, render: (_, row) => (
-            <Space size={0}>
-              <Button type="link" onClick={async () => {
-                try {
-                  setJobDetail(await deploymentApi.get(row.id))
-                } catch (err) {
-                  message.error(errorMessage(err, '加载任务失败'))
-                }
-              }}>日志</Button>
-              <Button type="link" loading={previewing === `verify-${row.id}`} onClick={() => onVerify(row)}>校验</Button>
-              {canWrite && row.status === 'failed' && (row.action === 'publish' || row.action === 'reconcile') ? <Button type="link" loading={busy} onClick={() => onRetry(row)}>重试</Button> : null}
-            </Space>
-          ) },
-        ]}
-      />
-      )}
-      {canWrite && (
-        <Form
-          id="sync"
-          form={syncForm}
-          layout="vertical"
-          style={{ marginTop: 24 }}
-          onFinish={onPreviewSync}
-          initialValues={{ from: environment === 'prod' ? 'staging' : environment, to: environment === 'prod' ? 'prod' : 'staging' }}
-        >
-          <Space align="start" wrap>
-            <Form.Item name="from" label="从"><Select options={ENVIRONMENTS} style={{ width: 140 }} /></Form.Item>
-            <Form.Item name="to" label="到"><Select options={ENVIRONMENTS} style={{ width: 140 }} /></Form.Item>
-          </Space>
-          <Form.List name="overrides">
-            {(fields, { add, remove }) => (
+      <Tabs
+        className="release-tabs"
+        activeKey={activeTab}
+        onChange={onTabChange}
+        items={[
+          {
+            key: 'versions',
+            label: '版本与发布',
+            children: (
               <div>
-                {fields.map((field) => (
-                  <Space key={field.key} align="baseline">
-                    <Form.Item name={[field.name, 'service']} label="服务">
-                      <Select style={{ width: 180 }} options={svcList.map((item) => ({ value: item.name, label: item.name }))} />
-                    </Form.Item>
-                    <Form.Item name={[field.name, 'host']} label="目标 Host"><Input placeholder="prod.internal" /></Form.Item>
-                    <Form.Item name={[field.name, 'port']} label="目标端口"><InputNumber min={1} max={65535} /></Form.Item>
-                    <Button type="link" onClick={() => remove(field.name)}>移除</Button>
-                  </Space>
-                ))}
-                <Button onClick={() => add({ service: svcList[0]?.name })} style={{ marginRight: 8 }}>添加上游覆盖</Button>
+                <Paragraph type="secondary">
+                  {liveSync
+                    ? '保存快照只创建修订，用于 Diff。发布会先校验再生效，校验通过后才记为成功。'
+                    : '当前环境保存的是期望配置。保存快照不会发布；发布会先校验再生效。'}
+                </Paragraph>
+                <Space style={{ marginBottom: 16 }} wrap>
+                  {canWrite ? <Button loading={previewing === 'publish'} onClick={onPreviewPublish}>保存版本快照</Button> : null}
+                  <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
+                </Space>
+                {hideSnapshots ? null : (
+                <div className="table-scroll">
+                <Table
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={list}
+                  size="middle"
+                  scroll={{ x: 1080 }}
+                  locale={{ emptyText: <EmptyState description="还没有版本快照" /> }}
+                  columns={[
+                    { title: '版本', dataIndex: 'version_number', width: 80, className: 'tabular-nums' },
+                    { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
+                    { title: '集群', dataIndex: 'cluster_id', width: 140, render: (value) => <EllipsisText value={value || '-'} maxWidth={120} code /> },
+                    { title: '资源种类', dataIndex: 'resource_kinds', render: (value) => (value || []).map((kind) => <Tag key={kind}>{kind}</Tag>) },
+                    { title: '状态', dataIndex: 'status', width: 160, render: (value) => <Tag color={value === 'published' ? 'green' : 'default'}>{value === 'published' ? '快照已保存' : value}</Tag> },
+                    { title: '说明', dataIndex: 'change_summary', render: (value) => <EllipsisText value={value} maxWidth={240} /> },
+                    { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
+                    { title: '操作', width: 220, render: (_, row) => (
+                      <Space size={0}>
+                        <Button type="link" loading={previewing === `validate-${row.id}`} onClick={() => onValidate(row.id)}>校验</Button>
+                        <Button type="link" loading={previewing === `diff-${row.id}`} onClick={() => onDiffRevision(row)}>Diff</Button>
+                      </Space>
+                    ) },
+                  ]}
+                />
+                </div>
+                )}
+                <Typography.Title level={5} style={{ marginTop: 24 }}>成功 Deployment</Typography.Title>
+                <Paragraph type="secondary">回滚只能指向成功 Deployment 记录的修订。prod 回滚需要输入修订名确认。</Paragraph>
+                {hideJobs ? null : (
+                <div className="table-scroll">
+                <Table
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={succeededJobs}
+                  size="middle"
+                  scroll={{ x: 860 }}
+                  locale={{ emptyText: <EmptyState description="还没有成功的 Deployment" /> }}
+                  columns={[
+                    { title: '动作', dataIndex: 'action', width: 120, render: actionLabel },
+                    { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
+                    { title: '修订', dataIndex: 'revision_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={180} code /> },
+                    { title: '版本', width: 80, className: 'tabular-nums', render: (_, row) => versionByID[row.revision_id]?.version_number || '-' },
+                    { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
+                    { title: '操作', width: 120, render: (_, row) => (
+                      canWrite ? <Button type="link" loading={previewing === row.id} onClick={() => onPreviewRollback(row)}>回滚</Button> : null
+                    ) },
+                  ]}
+                />
+                </div>
+                )}
+                <Typography.Title level={5} style={{ marginTop: 24 }}>Deployment 任务</Typography.Title>
+                <Paragraph type="secondary">发布、环境提升和回滚会生成带状态、日志和失败原因的任务。失败任务可重试。</Paragraph>
+                {hideJobs ? null : (
+                <div className="table-scroll">
+                <Table
+                  rowKey="id"
+                  loading={loading}
+                  dataSource={jobs}
+                  size="middle"
+                  scroll={{ x: 960 }}
+                  locale={{ emptyText: <EmptyState description="还没有 Deployment 任务" /> }}
+                  columns={[
+                    { title: '动作', dataIndex: 'action', width: 120, render: actionLabel },
+                    { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
+                    { title: '状态', dataIndex: 'status', width: 120, render: (value) => <StatusTag value={value} /> },
+                    { title: '失败原因', dataIndex: 'failure_reason', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
+                    { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
+                    { title: '操作', width: 220, render: (_, row) => (
+                      <Space size={0}>
+                        <Button type="link" onClick={async () => {
+                          try {
+                            setJobDetail(await deploymentApi.get(row.id))
+                          } catch (err) {
+                            message.error(errorMessage(err, '加载任务失败'))
+                          }
+                        }}>日志</Button>
+                        <Button type="link" loading={previewing === `verify-${row.id}`} onClick={() => onVerify(row)}>校验</Button>
+                        {canWrite && row.status === 'failed' && (row.action === 'publish' || row.action === 'reconcile') ? <Button type="link" loading={busy} onClick={() => onRetry(row)}>重试</Button> : null}
+                      </Space>
+                    ) },
+                  ]}
+                />
+                </div>
+                )}
               </div>
-            )}
-          </Form.List>
-          <Button htmlType="submit" style={{ marginTop: 12 }} loading={previewing === 'sync'}>预览环境提升</Button>
-        </Form>
-      )}
+            ),
+          },
+          {
+            key: 'drift',
+            label: '漂移检测与 Reconcile',
+            children: (
+              <div id="drift">
+                <Paragraph type="secondary">只读对比最近成功修订与默认集群。未打平台标签的外来对象只报告、不自动删除。</Paragraph>
+                <Space style={{ marginBottom: 16 }} wrap>
+                  <Button loading={previewing === 'drift'} onClick={onDetectDrift}>检测漂移</Button>
+                  {canWrite ? <Button loading={busy} onClick={() => setReconcileOpen(true)}>Reconcile</Button> : null}
+                </Space>
+                {drift ? (
+                  <div>
+                    <Alert
+                      type={drift.in_sync ? 'success' : 'warning'}
+                      showIcon
+                      style={{ marginBottom: 12 }}
+                      message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与已生效配置一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
+                    />
+                    <div className="table-scroll">
+                    <Table
+                      size="small"
+                      pagination={false}
+                      scroll={{ x: 900 }}
+                      rowKey={(row, index) => `${row.status}-${row.kind}-${row.kong_id || row.id}-${row.field}-${index}`}
+                      dataSource={[...(drift.missing || []), ...(drift.extra || []), ...(drift.mismatched || []), ...(drift.foreign || [])]}
+                      locale={{ emptyText: <EmptyState description="没有漂移项" /> }}
+                      columns={[
+                        { title: '状态', dataIndex: 'status', width: 110, render: (value) => <Tag color={value === 'foreign' ? 'gold' : value === 'missing' ? 'red' : 'orange'}>{DRIFT_STATUS_LABELS[value] || value}</Tag> },
+                        { title: '类型', dataIndex: 'kind', width: 120 },
+                        { title: '名称', dataIndex: 'name', width: 160, render: (value) => <EllipsisText value={value || '-'} maxWidth={140} /> },
+                        { title: 'Kong ID', dataIndex: 'kong_id', render: (value) => <EllipsisText value={value || '-'} maxWidth={160} code /> },
+                        { title: '字段', dataIndex: 'field', width: 120 },
+                        { title: '说明', dataIndex: 'message', render: (value) => <EllipsisText value={value} maxWidth={280} /> },
+                      ]}
+                    />
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyState description="尚未检测漂移。点击「检测漂移」查看默认集群与最近成功修订的差异。" />
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'sync',
+            label: '环境同步',
+            children: (
+              <div id="sync">
+                <Paragraph type="secondary">预览后把源环境配置提升到目标环境。可覆盖目标上游 Host/Port，避免把开发地址原样带入 prod。</Paragraph>
+                {canWrite ? (
+                  <Form
+                    form={syncForm}
+                    layout="vertical"
+                    onFinish={onPreviewSync}
+                    initialValues={{ from: environment === 'prod' ? 'staging' : environment, to: environment === 'prod' ? 'prod' : 'staging' }}
+                  >
+                    <Space align="start" wrap>
+                      <Form.Item name="from" label="从"><Select options={ENVIRONMENTS} style={{ width: 140 }} /></Form.Item>
+                      <Form.Item name="to" label="到"><Select options={ENVIRONMENTS} style={{ width: 140 }} /></Form.Item>
+                    </Space>
+                    <Form.List name="overrides">
+                      {(fields, { add, remove }) => (
+                        <div>
+                          {fields.map((field) => (
+                            <Space key={field.key} align="baseline">
+                              <Form.Item name={[field.name, 'service']} label="服务">
+                                <Select style={{ width: 180 }} options={svcList.map((item) => ({ value: item.name, label: item.name }))} />
+                              </Form.Item>
+                              <Form.Item name={[field.name, 'host']} label="目标 Host"><Input placeholder="prod.internal" /></Form.Item>
+                              <Form.Item name={[field.name, 'port']} label="目标端口"><InputNumber min={1} max={65535} /></Form.Item>
+                              <Button type="link" onClick={() => remove(field.name)}>移除</Button>
+                            </Space>
+                          ))}
+                          <Button onClick={() => add({ service: svcList[0]?.name })} style={{ marginRight: 8 }}>添加上游覆盖</Button>
+                        </div>
+                      )}
+                    </Form.List>
+                    <Button htmlType="submit" style={{ marginTop: 12 }} loading={previewing === 'sync'}>预览环境提升</Button>
+                  </Form>
+                ) : (
+                  <Alert type="info" showIcon message="当前账号只读，不能执行环境提升。" />
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'deck',
+            label: 'decK 导入导出',
+            children: (
+              <div id="deck">
+                <Paragraph type="secondary">导出当前环境的 decK YAML，或先预检再导入。导入会写入平台配置，prod 仍按现有发布规则生效。</Paragraph>
+                <Space wrap>
+                  <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
+                  {canWrite ? <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button> : null}
+                </Space>
+              </div>
+            ),
+          },
+        ]}
+      />
       <FormDrawer
         title="decK YAML"
         open={open}
@@ -764,9 +904,12 @@ export default function ConfigVersionsPage() {
         />
         {approvalRequired ? (
           <Space wrap>
-            <Tag color={latestApproval?.status === 'approved' ? 'green' : 'gold'}>审批状态：{latestApproval?.status || '未提交'}</Tag>
+            <StatusTag value={latestApproval?.status || 'pending'} />
             {canWrite ? <Button loading={busy} onClick={onRequestReconcileApproval}>提交 Reconcile 审批</Button> : null}
           </Space>
+        ) : null}
+        {approvalRequired && latestApproval?.status !== 'approved' ? (
+          <Paragraph type="secondary" style={{ marginTop: 12 }}>Reconcile 当前不可执行：需要另一位审批人批准。</Paragraph>
         ) : null}
       </FormModal>
       <FormDrawer
@@ -777,7 +920,7 @@ export default function ConfigVersionsPage() {
         autoFocus={false}
         footer={[<Button key="close" type="primary" onClick={() => setJobDetail(null)}>关闭</Button>]}
       >
-        <p>状态：{jobDetail?.status || '-'}</p>
+        <p>状态：<StatusTag value={jobDetail?.status} /></p>
         {jobDetail?.failure_reason ? <Alert type="error" showIcon style={{ marginBottom: 12 }} message={jobDetail.failure_reason} /> : null}
         {jobDetail?.verify_result ? <Input.TextArea rows={6} value={jobDetail.verify_result} readOnly style={{ marginBottom: 12 }} /> : null}
         <Input.TextArea rows={16} value={jobDetail?.logs || ''} readOnly />

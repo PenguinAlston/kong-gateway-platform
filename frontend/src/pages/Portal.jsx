@@ -59,10 +59,10 @@ export default function PortalPage() {
 
   return (
     <div>
-      <PageHeader title="开发者门户" description="已登录的租户用户可查看 API 文档、网关入口和凭证用法。本页只读，不提供匿名公开门户。" />
+      <PageHeader title="开发者门户" description="登录后可查看本租户 API 的说明、调用入口和凭证用法。这里只提供查阅，不会改配置，也不会对未登录访客开放。" />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        <ListSearch value={query} onChange={setQuery} placeholder="搜索 API 名称或标识" />
+        <ListSearch value={query} onChange={setQuery} placeholder="搜索 API 名称、标识或说明" />
       </div>
       <ListFilterSummary
         failed={Boolean(error) && list.length === 0}
@@ -77,7 +77,7 @@ export default function PortalPage() {
         loading={loading}
         dataSource={filtered}
         size="middle"
-        scroll={{ x: 760 }}
+        scroll={{ x: 920 }}
         pagination={{
           current: currentPage,
           pageSize: PAGE_SIZE,
@@ -96,6 +96,7 @@ export default function PortalPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/portal/${row.id}`}><EllipsisText value={value} maxWidth={200} /></Link> },
+          { title: '说明', dataIndex: 'description', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
           { title: '标识', dataIndex: 'slug', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '版本', dataIndex: 'version', width: 100, render: (value) => value || '-' },
           { title: '文档', dataIndex: 'docs_source', width: 120, render: (value) => <Tag>{value === 'openapi' ? 'OpenAPI' : '路由列表'}</Tag> },

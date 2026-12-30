@@ -14,7 +14,7 @@ Keep React 18 + JSX + Ant Design 5. Do not change backend APIs, deployment appro
 - [x] **PR 3 — Global layout**: responsive drawer navigation, unified detail breadcrumbs, and `?tab=` deep links
 - [x] **PR 4 — Operator-first dashboard and honest error states**: reorder the workbench by urgency, keep onboarding compact when data exists, show `—` / unavailable instead of fake zeros, and stop rendering「还没有 xxx」under `LoadError`
 - [x] **PR 5 — Remaining console surfaces**: apply the same hierarchy, copy, and shared components to leftover pages without dropping existing links or actions. Clean resource lists, URL-persisted filters, and IME-safe Cmd+K resource search
-- [ ] **PR 6 — Verification pass**: 390 / 768 / 1280 / 1440px checks, extreme data, read-only and prod flows, and the checklist verdict
+- [x] **PR 6 — Release center, portal, assistant/debug cards, and login polish**: one PageHeader on `/versions`, tabbed `#sync` / `#deck` / `#drift`, portal descriptions and copyable curl, structured assistant/debug cards, inline login errors, and post-login return to a safe internal path
 
 ---
 

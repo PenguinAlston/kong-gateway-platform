@@ -1,17 +1,22 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Form, Input, Button, Card, Typography, message } from 'antd'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Alert, Form, Input, Button, Card, Typography } from 'antd'
 import { auth } from '../api/client'
+import { safeInternalPath } from '../utils/safePath'
 
 const { Title, Paragraph } = Typography
 
 export default function Login() {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const nextPath = safeInternalPath(params.get('next') || '/')
 
   const onFinish = async (values) => {
     if (loading) return
     setLoading(true)
+    setError('')
     try {
       const res = await auth.login({
         username: String(values.username || '').trim(),
@@ -22,10 +27,9 @@ export default function Login() {
       if (res.user?.tenant_id) localStorage.setItem('tenant_id', res.user.tenant_id)
       else localStorage.removeItem('tenant_id')
       if (!localStorage.getItem('environment')) localStorage.setItem('environment', 'dev')
-      message.success('登录成功')
-      navigate('/')
+      navigate(nextPath, { replace: true })
     } catch (err) {
-      message.error(err?.response?.data?.error || '登录失败')
+      setError(err?.response?.data?.error || '登录失败')
     } finally {
       setLoading(false)
     }
@@ -36,6 +40,7 @@ export default function Login() {
       <Card className="login-card">
         <Title level={3} style={{ textAlign: 'center', marginBottom: 8 }}>网关管理平台</Title>
         <Paragraph type="secondary" style={{ textAlign: 'center' }}>使用平台账号登录控制台</Paragraph>
+        {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} /> : null}
         <Form onFinish={onFinish} layout="vertical" validateTrigger="onBlur" requiredMark="optional">
           <Form.Item
             name="username"

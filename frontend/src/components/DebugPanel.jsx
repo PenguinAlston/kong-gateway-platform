@@ -90,24 +90,30 @@ export default function DebugPanel({ defaultPath = '/', resourceTenant, resource
       {error ? <Paragraph type="danger" style={{ marginTop: 12 }}>{error}。可修改参数后重试。</Paragraph> : null}
       {result && (
         <DebugResultCard
+          title="调试结果"
+          endpoint={result.matched_route?.name || result.url || '调试请求'}
+          status={result.status_code < 400 ? 'succeeded' : 'failed'}
+          latencyMs={result.latency_ms}
           extra={curl ? <CopyButton text={curl}>复制 curl 命令</CopyButton> : null}
           items={[
-            { label: '状态', value: <Tag color={result.status_code < 400 ? 'green' : 'red'}>{result.status_code}</Tag> },
-            { label: '耗时', value: <span className="tabular-nums">{result.latency_ms} ms</span> },
+            { label: '状态码', value: <Tag color={result.status_code < 400 ? 'green' : 'red'}>{result.status_code}</Tag> },
             { label: 'Request ID', value: result.request_id ? <EllipsisText value={result.request_id} maxWidth={220} code /> : '-' },
             { label: '匹配路由', value: result.matched_route ? `${result.matched_route.name} ${(result.matched_route.paths || []).join(', ')}` : '未匹配' },
             { label: 'URL', value: <EllipsisText value={result.url} maxWidth={280} code /> },
+            ...(result.status_code >= 400 ? [{ label: '失败原因', value: `请求失败，状态码 ${result.status_code}` }] : []),
           ]}
           sections={[
             {
               title: '响应头',
+              copyText: Object.entries(result.headers || {}).map(([key, value]) => `${key}: ${(value || []).join(', ')}`).join('\n'),
               content: <pre className="debug-pre">{Object.entries(result.headers || {}).map(([key, value]) => `${key}: ${(value || []).join(', ')}`).join('\n')}</pre>,
             },
             {
               title: `响应体${result.truncated ? '（已截断）' : ''}`,
+              copyText: result.body_preview || '',
               content: <pre className="debug-pre">{result.body_preview}</pre>,
             },
-            ...(curl ? [{ title: 'curl', content: <pre className="debug-pre">{curl}</pre> }] : []),
+            ...(curl ? [{ title: 'curl', copyText: curl, content: <pre className="debug-pre">{curl}</pre> }] : []),
           ]}
         />
       )}

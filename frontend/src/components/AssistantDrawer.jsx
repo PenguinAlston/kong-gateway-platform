@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Drawer, Empty, Input, List, Space, Tabs, Tag, Typography, message } from 'antd'
+import { Alert, Button, Collapse, Drawer, Empty, Input, List, Space, Tabs, Tag, Typography, message } from 'antd'
 import { assistant, errorMessage } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
+import CopyButton from './CopyButton'
+import { EnvTag } from './StatusTag'
+import { assistantPreviewText, assistantTargetLabel, assistantToolLabel } from '../utils/assistantLabels'
 
 const { Paragraph, Text } = Typography
 
 export default function AssistantDrawer({ open, onClose }) {
-  const { environment, canWrite, tenantID, role } = useConsole()
+  const { environment, canWrite, tenantID, tenantOptions, role } = useConsole()
   const [configured, setConfigured] = useState(true)
   const [conversationID, setConversationID] = useState('')
   const [messages, setMessages] = useState([])
@@ -21,6 +24,7 @@ export default function AssistantDrawer({ open, onClose }) {
     () => (messages || []).filter((item) => item.role === 'user' || item.role === 'assistant'),
     [messages],
   )
+  const tenantLabel = tenantOptions.find((item) => item.id === tenantID)?.name || tenantID || '未选择租户'
 
   const loadStatus = async () => {
     try {
@@ -176,23 +180,40 @@ export default function AssistantDrawer({ open, onClose }) {
                       </div>
                     ))}
                   </div>
-                  {pending.map((item) => (
-                    <Alert
-                      key={item.id}
-                      type="warning"
-                      showIcon
-                      message={`待确认：${item.tool_name}`}
-                      description={(
-                        <Space direction="vertical" style={{ width: '100%' }}>
-                          <pre className="assistant-preview">{JSON.stringify(item.preview || item.arguments, null, 2)}</pre>
-                          <Space>
-                            <Button type="primary" disabled={!canWrite || busy} onClick={() => confirmAction(item.id)}>确认执行</Button>
-                            <Button disabled={busy} onClick={() => rejectAction(item.id)}>取消</Button>
-                          </Space>
+                  {pending.map((item) => {
+                    const previewText = assistantPreviewText(item)
+                    const target = assistantTargetLabel(item)
+                    return (
+                      <div key={item.id} className="assistant-approval-card">
+                        <div className="assistant-approval-head">
+                          <Text strong>{assistantToolLabel(item.tool_name)}</Text>
+                          <Tag color="gold">待确认</Tag>
+                        </div>
+                        <div className="assistant-approval-meta">
+                          <span>租户 {tenantLabel}</span>
+                          <EnvTag value={item.environment || environment} />
+                        </div>
+                        {target ? <div className="assistant-approval-target">目标：<code>{target}</code></div> : null}
+                        <Collapse
+                          ghost
+                          items={[{
+                            key: 'raw',
+                            label: '原始 JSON',
+                            extra: (
+                              <span onClick={(event) => event.stopPropagation()}>
+                                <CopyButton text={previewText} size="small">复制</CopyButton>
+                              </span>
+                            ),
+                            children: <pre className="assistant-preview">{previewText}</pre>,
+                          }]}
+                        />
+                        <Space>
+                          <Button type="primary" disabled={!canWrite || busy} onClick={() => confirmAction(item.id)}>确认执行</Button>
+                          <Button disabled={busy} onClick={() => rejectAction(item.id)}>取消</Button>
                         </Space>
-                      )}
-                    />
-                  ))}
+                      </div>
+                    )
+                  })}
                   <Input.TextArea
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
