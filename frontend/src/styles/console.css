@@ -104,12 +104,34 @@ pre {
   color: var(--console-muted) !important;
 }
 
+.page-header-wrap {
+  margin-bottom: var(--console-space-md);
+}
+
+.page-breadcrumb {
+  margin-bottom: var(--console-space-xs);
+}
+
+.page-breadcrumb .ant-breadcrumb-link,
+.page-breadcrumb a {
+  color: var(--console-muted);
+}
+
+.page-breadcrumb li:last-child,
+.page-breadcrumb li:last-child span {
+  color: var(--console-text);
+}
+
 .page-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--console-space-md);
-  margin-bottom: var(--console-space-md);
+}
+
+.page-header-main {
+  min-width: 0;
+  flex: 1;
 }
 
 .page-header h4.ant-typography {
@@ -183,6 +205,32 @@ pre {
   margin-inline-start: 12px;
 }
 
+.console-shell,
+.console-main {
+  min-width: 0;
+}
+
+.console-brand {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+}
+
+.console-sider .ant-layout-sider-children,
+.nav-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-drawer .ant-menu {
+  border-inline-end: 0;
+  flex: 1;
+  overflow: auto;
+}
+
 .console-header {
   background: var(--console-surface);
   display: flex;
@@ -202,6 +250,26 @@ pre {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--console-space-sm);
+  min-width: 0;
+}
+
+.header-tenant-select {
+  width: 260px;
+  max-width: 100%;
+}
+
+.header-env-select {
+  width: 140px;
+  max-width: 100%;
+}
+
+.readonly-banner.ant-alert {
+  padding-block: 6px;
+}
+
+.readonly-banner .ant-alert-message {
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .prod-banner.ant-alert-warning {
@@ -464,9 +532,56 @@ pre {
   }
 }
 
+@media (max-width: 767px) {
+  .console-header {
+    padding: 8px 12px;
+    gap: var(--console-space-sm);
+  }
+
+  .header-action-label,
+  .header-username {
+    display: none;
+  }
+
+  .header-tenant-select {
+    width: min(180px, 42vw);
+  }
+
+  .header-env-select {
+    width: 112px;
+  }
+
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-input-affix-wrapper input,
+  .ant-input-number-input,
+  .ant-select-selection-search-input,
+  .ant-select-selector,
+  .ant-select-selection-item,
+  .ant-picker,
+  .ant-picker-input > input,
+  textarea.ant-input {
+    font-size: 16px !important;
+  }
+}
+
 @media (max-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .console-content {
+    margin: var(--console-space-xs);
+    padding: var(--console-space-sm);
+  }
+
+  .page-header {
+    flex-wrap: wrap;
+  }
+
+  .page-header-main,
+  .page-header > :last-child {
+    width: 100%;
   }
 }
 

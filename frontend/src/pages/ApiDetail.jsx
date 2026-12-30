@@ -16,7 +16,7 @@ import {
 } from 'antd'
 import FormDrawer from '../components/FormDrawer'
 import FormModal from '../components/FormModal'
-import { ArrowLeftOutlined, DownloadOutlined, EditOutlined, ImportOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, EditOutlined, ImportOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   apis, apps, configVersions, dashboard, deployments as deploymentApi, errorMessage, routes, services, subscriptions,
 } from '../api/client'
@@ -31,6 +31,7 @@ import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import StatusTag, { EnvTag } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import useDetailTab from '../hooks/useDetailTab'
 import { formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
 
@@ -82,6 +83,10 @@ export default function ApiDetailPage() {
   const [mappingForm] = Form.useForm()
   const [openapiForm] = Form.useForm()
   const mappingService = Form.useWatch('service_id', mappingForm)
+  const [activeTab, setActiveTab] = useDetailTab(
+    ['definition', 'versions', 'mapping', 'policies', 'subscriptions', 'publish', 'traffic'],
+    'definition',
+  )
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -309,16 +314,17 @@ export default function ApiDetailPage() {
 
   return (
     <div>
-      <div className="back-link">
-        <Link to="/apis"><ArrowLeftOutlined /> 返回 API 列表</Link>
-      </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <PageHeader
+        breadcrumbs={[
+          { label: 'API 列表', to: '/apis' },
+          { label: api?.name || 'API 详情' },
+        ]}
+        title={api?.name || 'API 详情'}
+        description="在此维护定义、版本、OpenAPI、网关映射、发布历史和流量。服务与路由仍可从高级入口管理。"
+      />
       {loading && !api ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <>
-          <PageHeader
-            title={api?.name || 'API 详情'}
-            description="在此维护定义、版本、OpenAPI、网关映射、发布历史和流量。服务与路由仍可从高级入口管理。"
-          />
           <Descriptions className="detail-meta" size="small" column={3}>
             <Descriptions.Item label="标识">{api?.slug ? <EllipsisText value={api.slug} maxWidth={220} code /> : '-'}</Descriptions.Item>
             <Descriptions.Item label="环境"><EnvTag value={api?.environment} /></Descriptions.Item>
@@ -329,6 +335,8 @@ export default function ApiDetailPage() {
             <Descriptions.Item label="访问策略">{accessPolicyLabel(api?.access_policy)}</Descriptions.Item>
           </Descriptions>
           <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
             items={[
               {
                 key: 'definition',

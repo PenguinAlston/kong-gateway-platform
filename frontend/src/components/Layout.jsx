@@ -1,34 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Avatar, Badge, Button, Dropdown, Layout as AntLayout, Menu, Select, Space } from 'antd'
+import { Alert, Avatar, Badge, Button, Drawer, Dropdown, Layout as AntLayout, Menu, Select, Space } from 'antd'
 import {
   AlertOutlined,
   ApiOutlined,
-  AuditOutlined,
-  BugOutlined,
-  CloudServerOutlined,
   CloudSyncOutlined,
+  CommentOutlined,
   DashboardOutlined,
-  FileSearchOutlined,
-  HistoryOutlined,
-  KeyOutlined,
-  IdcardOutlined,
   LogoutOutlined,
-  NodeIndexOutlined,
+  MenuOutlined,
   RocketOutlined,
   SafetyOutlined,
   SearchOutlined,
   TeamOutlined,
-  ThunderboltOutlined,
   ToolOutlined,
   UserOutlined,
-  AppstoreOutlined,
-  ClusterOutlined,
-  BookOutlined,
-  CommentOutlined,
 } from '@ant-design/icons'
 import { auth, clearSession } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
+import useMediaQuery from '../hooks/useMediaQuery'
 import CommandPalette from './CommandPalette'
 import AssistantDrawer from './AssistantDrawer'
 
@@ -75,24 +65,19 @@ const paletteItems = [
 
 function menuFor(role) {
   const items = [
-    {
-      key: 'workbench',
-      icon: <DashboardOutlined />,
-      label: '工作台',
-      children: [{ key: '/', icon: <DashboardOutlined />, label: '工作台' }],
-    },
+    { key: '/', icon: <DashboardOutlined />, label: '工作台' },
     {
       key: 'api',
       icon: <ApiOutlined />,
       label: 'API 管理',
       children: [
-        { key: '/apis', icon: <ApiOutlined />, label: 'API 列表' },
-        { key: '/portal', icon: <BookOutlined />, label: '开发者门户' },
-        { key: '/guide', icon: <RocketOutlined />, label: 'API 接入向导' },
-        { key: '/services', icon: <ApiOutlined />, label: '服务（高级）' },
-        { key: '/upstreams', icon: <CloudServerOutlined />, label: 'Upstreams' },
-        { key: '/routes', icon: <NodeIndexOutlined />, label: '全部路由（高级）' },
-        { key: '/debug', icon: <BugOutlined />, label: '在线调试（高级）' },
+        { key: '/apis', label: 'API 列表' },
+        { key: '/portal', label: '开发者门户' },
+        { key: '/guide', label: 'API 接入向导' },
+        { key: '/services', label: '服务（高级）' },
+        { key: '/upstreams', label: 'Upstreams' },
+        { key: '/routes', label: '全部路由（高级）' },
+        { key: '/debug', label: '在线调试（高级）' },
       ],
     },
     {
@@ -100,9 +85,9 @@ function menuFor(role) {
       icon: <ToolOutlined />,
       label: 'MCP 管理',
       children: [
-        { key: '/mcp', icon: <ToolOutlined />, label: 'MCP 网关' },
-        { key: '/mcp/new', icon: <RocketOutlined />, label: 'MCP 接入向导' },
-        { key: '/mcp/consumers', icon: <IdcardOutlined />, label: 'MCP Consumer' },
+        { key: '/mcp', label: 'MCP 网关' },
+        { key: '/mcp/new', label: 'MCP 接入向导' },
+        { key: '/mcp/consumers', label: 'MCP Consumer' },
       ],
     },
     {
@@ -110,10 +95,10 @@ function menuFor(role) {
       icon: <SafetyOutlined />,
       label: '流量治理',
       children: [
-        { key: '/apps', icon: <ClusterOutlined />, label: '应用' },
-        { key: '/credentials', icon: <KeyOutlined />, label: '凭证管理' },
-        { key: '/quotas', icon: <ThunderboltOutlined />, label: '配额与限流' },
-        { key: '/plugins', icon: <AppstoreOutlined />, label: '插件中心' },
+        { key: '/apps', label: '应用' },
+        { key: '/credentials', label: '凭证管理' },
+        { key: '/quotas', label: '配额与限流' },
+        { key: '/plugins', label: '插件中心' },
       ],
     },
     {
@@ -121,9 +106,9 @@ function menuFor(role) {
       icon: <CloudSyncOutlined />,
       label: '发布中心',
       children: [
-        { key: '/versions', icon: <HistoryOutlined />, label: '配置版本与回滚' },
-        { key: '/versions#sync', icon: <CloudSyncOutlined />, label: '环境同步' },
-        { key: '/versions#deck', icon: <CloudSyncOutlined />, label: 'decK 导入导出' },
+        { key: '/versions', label: '配置版本与回滚' },
+        { key: '/versions#sync', label: '环境同步' },
+        { key: '/versions#deck', label: 'decK 导入导出' },
       ],
     },
     {
@@ -131,9 +116,9 @@ function menuFor(role) {
       icon: <AlertOutlined />,
       label: '可观测性',
       children: [
-        { key: '/alerts', icon: <AlertOutlined />, label: '告警与历史' },
-        { key: '/request-logs', icon: <FileSearchOutlined />, label: '请求日志' },
-        { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
+        { key: '/alerts', label: '告警与历史' },
+        { key: '/request-logs', label: '请求日志' },
+        { key: '/audit', label: '审计日志' },
       ],
     },
     {
@@ -141,8 +126,8 @@ function menuFor(role) {
       icon: <TeamOutlined />,
       label: '平台管理',
       children: [
-        { key: '/tenants', icon: <TeamOutlined />, label: '租户与用户' },
-        ...(role === 'platform_admin' ? [{ key: '/clusters', icon: <CloudServerOutlined />, label: '网关集群' }] : []),
+        { key: '/tenants', label: '租户与用户' },
+        ...(role === 'platform_admin' ? [{ key: '/clusters', label: '网关集群' }] : []),
       ],
     },
   ]
@@ -165,10 +150,62 @@ function selectedMenuKey(pathname, hash) {
   return pathname
 }
 
+function navGroupKey(pathname) {
+  if (pathname === '/') return null
+  if (
+    pathname.startsWith('/apis')
+    || pathname.startsWith('/portal')
+    || pathname === '/guide'
+    || pathname.startsWith('/services')
+    || pathname.startsWith('/upstreams')
+    || pathname.startsWith('/routes')
+    || pathname === '/debug'
+  ) return 'api'
+  if (pathname.startsWith('/mcp')) return 'mcp'
+  if (
+    pathname.startsWith('/apps')
+    || pathname.startsWith('/credentials')
+    || pathname.startsWith('/quotas')
+    || pathname.startsWith('/plugins')
+  ) return 'traffic'
+  if (pathname.startsWith('/versions')) return 'release'
+  if (
+    pathname.startsWith('/alerts')
+    || pathname.startsWith('/request-logs')
+    || pathname.startsWith('/audit')
+  ) return 'observe'
+  if (pathname.startsWith('/tenants') || pathname.startsWith('/clusters')) return 'platform'
+  return null
+}
+
+function SidebarNav({ role, collapsed, selectedKey, openKeys, onOpenChange, onNavigate }) {
+  return (
+    <>
+      <div className="console-brand">{collapsed ? 'KG' : '网关管理平台'}</div>
+      <Menu
+        theme="dark"
+        mode="inline"
+        inlineCollapsed={collapsed}
+        selectedKeys={[selectedKey]}
+        {...(collapsed ? {} : { openKeys, onOpenChange })}
+        items={menuFor(role)}
+        onClick={({ key }) => onNavigate(key)}
+      />
+    </>
+  )
+}
+
 export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
+  const narrow = useMediaQuery('(max-width: 767px)')
+  const menuButtonRef = useRef(null)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sider_collapsed') === '1')
+  const [navOpen, setNavOpen] = useState(false)
+  const [openKeys, setOpenKeys] = useState(() => {
+    const group = navGroupKey(window.location.pathname)
+    return group ? [group] : []
+  })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const {
@@ -195,6 +232,15 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    const group = navGroupKey(location.pathname)
+    setOpenKeys(group ? [group] : [])
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!narrow) setNavOpen(false)
+  }, [narrow])
+
   const onLogout = async () => {
     try {
       await auth.logout()
@@ -205,8 +251,9 @@ export default function Layout() {
     navigate('/login')
   }
 
-  const onMenu = ({ key }) => {
+  const onMenu = (key) => {
     navigate(key)
+    if (narrow) setNavOpen(false)
   }
 
   const onCollapse = (value) => {
@@ -214,32 +261,68 @@ export default function Layout() {
     localStorage.setItem('sider_collapsed', value ? '1' : '0')
   }
 
+  const selectedKey = selectedMenuKey(location.pathname, location.hash)
+  const sidebar = (
+    <SidebarNav
+      role={role}
+      collapsed={!narrow && collapsed}
+      selectedKey={selectedKey}
+      openKeys={openKeys}
+      onOpenChange={setOpenKeys}
+      onNavigate={onMenu}
+    />
+  )
+
   return (
-    <AntLayout style={{ minHeight: '100vh' }}>
+    <AntLayout className="console-shell" style={{ minHeight: '100vh' }}>
       <a className="skip-link" href="#main-content">跳到主要内容</a>
-      <Sider collapsible collapsed={collapsed} onCollapse={onCollapse} theme="dark" width={232}>
-        <div style={{ height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>
-          {collapsed ? 'KG' : '网关管理平台'}
-        </div>
-        <Menu
+      {narrow ? (
+        <Drawer
+          className="nav-drawer"
+          placement="left"
+          width={232}
+          open={navOpen}
+          onClose={() => setNavOpen(false)}
+          closable={false}
+          styles={{ body: { padding: 0, background: '#001529' } }}
+          afterOpenChange={(open) => {
+            if (!open) menuButtonRef.current?.focus()
+          }}
+        >
+          {sidebar}
+        </Drawer>
+      ) : (
+        <Sider
+          className="console-sider"
+          collapsible
+          collapsed={collapsed}
+          onCollapse={onCollapse}
           theme="dark"
-          mode="inline"
-          selectedKeys={[selectedMenuKey(location.pathname, location.hash)]}
-          defaultOpenKeys={['workbench', 'api', 'mcp', 'traffic', 'release', 'observe', 'platform']}
-          items={menuFor(role)}
-          onClick={onMenu}
-        />
-      </Sider>
-      <AntLayout>
+          width={232}
+        >
+          {sidebar}
+        </Sider>
+      )}
+      <AntLayout className="console-main">
         <Header className="console-header">
           <div className="header-cluster">
+            {narrow ? (
+              <Button
+                ref={menuButtonRef}
+                className="nav-drawer-trigger"
+                icon={<MenuOutlined />}
+                aria-label="打开导航菜单"
+                aria-expanded={navOpen}
+                onClick={() => setNavOpen(true)}
+              />
+            ) : null}
             {role === 'platform_admin' ? (
               <Select
+                className="header-tenant-select"
                 showSearch
                 allowClear
                 placeholder="选择租户"
                 aria-label="选择租户"
-                style={{ width: 260 }}
                 value={tenantID || undefined}
                 optionFilterProp="label"
                 options={tenantOptions.map((item) => ({ value: item.id, label: `${item.name} (${item.code})` }))}
@@ -249,8 +332,8 @@ export default function Layout() {
               <span className="muted-text">{roleLabels[role] || role}</span>
             )}
             <Select
+              className="header-env-select"
               aria-label="选择环境"
-              style={{ width: 140 }}
               value={environment}
               options={environments}
               onChange={selectEnvironment}
@@ -258,17 +341,19 @@ export default function Layout() {
             />
             {environment === 'prod' && <Badge status="error" text="PROD 生产环境" />}
           </div>
-          <div className="header-cluster">
+          <div className="header-cluster header-actions">
             <Button icon={<SearchOutlined />} onClick={() => setPaletteOpen(true)} aria-label="打开快速跳转，快捷键 Ctrl+K">
-              快速跳转
+              <span className="header-action-label">快速跳转</span>
             </Button>
             <Button icon={<CommentOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开配置助手">
-              助手
+              <span className="header-action-label">助手</span>
             </Button>
-            <Button icon={<RocketOutlined />} onClick={() => navigate('/guide')}>接入向导</Button>
+            <Button icon={<RocketOutlined />} onClick={() => navigate('/guide')} aria-label="打开接入向导">
+              <span className="header-action-label">接入向导</span>
+            </Button>
             <Badge count={alertCount} size="small">
               <Button icon={<AlertOutlined />} onClick={() => navigate('/alerts')} aria-label={`告警，当前 ${alertCount} 条`}>
-                告警
+                <span className="header-action-label">告警</span>
               </Button>
             </Badge>
             <Dropdown menu={{ items: [
@@ -278,7 +363,7 @@ export default function Layout() {
               <Button type="text" aria-label="打开用户菜单">
                 <Space>
                   <Avatar icon={<UserOutlined />} />
-                  <span>{user?.username || '用户'}</span>
+                  <span className="header-username">{user?.username || '用户'}</span>
                 </Space>
               </Button>
             </Dropdown>
@@ -286,11 +371,11 @@ export default function Layout() {
         </Header>
         {role === 'platform_admin' && !tenantID && (
           <Alert
+            className="readonly-banner"
             type="info"
             showIcon
             banner
-            message="全部租户"
-            description="未选择租户，列表为跨租户只读视图。选择租户后才能创建、修改、发布或删除。"
+            message="全部租户：未选择租户，列表为跨租户只读视图。选择租户后才能创建、修改、发布或删除。"
           />
         )}
         {environment === 'prod' && (

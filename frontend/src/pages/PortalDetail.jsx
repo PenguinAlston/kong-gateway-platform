@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Alert, Descriptions, Skeleton, Table, Tag, Typography } from 'antd'
-import { ArrowLeftOutlined } from '@ant-design/icons'
 import { portal, errorMessage } from '../api/client'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
@@ -42,13 +41,17 @@ export default function PortalDetailPage() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <Link to="/portal"><ArrowLeftOutlined /> 返回开发者门户</Link>
-      </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <PageHeader
+        breadcrumbs={[
+          { label: '开发者门户', to: '/portal' },
+          { label: api.name || 'API 文档' },
+        ]}
+        title={api.name || 'API 文档'}
+        description="调用方文档：入口、路径和凭证用法。密钥不会显示在本页。"
+      />
       {loading && !docs ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <>
-          <PageHeader title={api.name || 'API 文档'} description="调用方文档：入口、路径和凭证用法。密钥不会显示在本页。" />
           <Descriptions size="small" style={{ marginBottom: 16 }} column={2}>
             <Descriptions.Item label="标识">{api.slug || '-'}</Descriptions.Item>
             <Descriptions.Item label="版本">{docs?.version || '-'}</Descriptions.Item>
