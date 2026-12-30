@@ -17,13 +17,9 @@ import DangerConfirm from '../components/DangerConfirm'
 import CopyButton from '../components/CopyButton'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { formatTime } from '../utils/format'
 
 const { Paragraph } = Typography
-
-function formatTime(value) {
-  if (!value) return '永不过期'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
 
 export default function CredentialsPage() {
   const [list, setList] = useState([])
@@ -170,8 +166,8 @@ export default function CredentialsPage() {
           { title: '类型', dataIndex: 'type', width: 100 },
           { title: '前缀', dataIndex: 'key_prefix', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '过期时间', dataIndex: 'expires_at', className: 'timestamp-cell', render: formatTime },
-          { title: '创建时间', dataIndex: 'created_at', className: 'timestamp-cell', render: (value) => formatTime(value) === '永不过期' ? '-' : formatTime(value) },
+          { title: '过期时间', dataIndex: 'expires_at', className: 'timestamp-cell', render: (value) => value ? formatTime(value) : '永不过期' },
+          { title: '创建时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
           { title: '操作', width: 188, render: (_, row) => canWrite && row.status === 'active' ? (
             <TableRowActions>
               <Button type="link" onClick={() => startRotate(row)}>轮换</Button>

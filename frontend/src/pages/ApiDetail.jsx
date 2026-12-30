@@ -11,7 +11,6 @@ import {
   Space,
   Table,
   Tabs,
-  Tag,
   Upload,
   message,
 } from 'antd'
@@ -30,13 +29,10 @@ import EmptyState from '../components/EmptyState'
 import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
+import StatusTag, { EnvTag } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import { formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
-
-function formatTime(value) {
-  if (!value) return '-'
-  return String(value).replace('T', ' ').replace('Z', '')
-}
 
 function accessPolicyLabel(value) {
   if (value === 'subscription_required') return '需要订阅'
@@ -313,7 +309,7 @@ export default function ApiDetailPage() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
+      <div className="back-link">
         <Link to="/apis"><ArrowLeftOutlined /> 返回 API 列表</Link>
       </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
@@ -323,12 +319,12 @@ export default function ApiDetailPage() {
             title={api?.name || 'API 详情'}
             description="在此维护定义、版本、OpenAPI、网关映射、发布历史和流量。服务与路由仍可从高级入口管理。"
           />
-          <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
-            <Descriptions.Item label="标识">{api?.slug || '-'}</Descriptions.Item>
-            <Descriptions.Item label="环境">{api?.environment || '-'}</Descriptions.Item>
-            <Descriptions.Item label="状态">{api?.status ? <Tag color={api.status === 'active' ? 'green' : 'default'}>{api.status}</Tag> : '-'}</Descriptions.Item>
+          <Descriptions className="detail-meta" size="small" column={3}>
+            <Descriptions.Item label="标识">{api?.slug ? <EllipsisText value={api.slug} maxWidth={220} code /> : '-'}</Descriptions.Item>
+            <Descriptions.Item label="环境"><EnvTag value={api?.environment} /></Descriptions.Item>
+            <Descriptions.Item label="状态">{api?.status ? <StatusTag value={api.status} /> : '-'}</Descriptions.Item>
             <Descriptions.Item label="当前版本">{api?.current_version || '-'}</Descriptions.Item>
-            <Descriptions.Item label="映射">{api?.mapping_count ?? (api?.mappings || []).length}</Descriptions.Item>
+            <Descriptions.Item label="映射"><span className="tabular-nums">{api?.mapping_count ?? (api?.mappings || []).length}</span></Descriptions.Item>
             <Descriptions.Item label="描述">{api?.description || '-'}</Descriptions.Item>
             <Descriptions.Item label="访问策略">{accessPolicyLabel(api?.access_policy)}</Descriptions.Item>
           </Descriptions>
@@ -347,7 +343,7 @@ export default function ApiDetailPage() {
                     columns={[
                       { title: '版本', dataIndex: 'version' },
                       { title: '标题', dataIndex: 'title', render: (value) => <EllipsisText value={value} maxWidth={180} /> },
-                      { title: '状态', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+                      { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
                       { title: '说明', dataIndex: 'description', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
                     ]}
                   />
@@ -359,7 +355,7 @@ export default function ApiDetailPage() {
                 children: (
                   <>
                     {canWrite && (
-                      <Space style={{ marginBottom: 16 }}>
+                      <Space className="tab-toolbar">
                         <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingVersion(null); versionForm.resetFields(); setVersionOpen(true) }}>
                           新建版本
                         </Button>
@@ -375,7 +371,7 @@ export default function ApiDetailPage() {
                       columns={[
                         { title: '版本', dataIndex: 'version' },
                         { title: '标题', dataIndex: 'title', render: (value) => <EllipsisText value={value} maxWidth={160} /> },
-                        { title: '状态', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+                        { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
                         { title: 'OpenAPI', dataIndex: 'has_openapi', render: (value, row) => value ? `${row.openapi_title || '已上传'} ${row.openapi_version || ''}`.trim() : '未上传' },
                         {
                           title: '操作',
@@ -406,7 +402,7 @@ export default function ApiDetailPage() {
                 children: (
                   <>
                     {canWrite && (
-                      <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 16 }} onClick={() => { mappingForm.resetFields(); setMappingOpen(true) }}>
+                      <Button type="primary" icon={<PlusOutlined />} className="tab-toolbar" onClick={() => { mappingForm.resetFields(); setMappingOpen(true) }}>
                         映射服务或路由
                       </Button>
                     )}
@@ -419,7 +415,7 @@ export default function ApiDetailPage() {
                       columns={[
                         { title: '服务', dataIndex: 'service_name', render: (value, row) => row.service_id ? <Link to={`/services/${row.service_id}`}><EllipsisText value={value || row.service_id} maxWidth={160} /></Link> : '-' },
                         { title: '路由', dataIndex: 'route_name', render: (value, row) => row.route_id ? <EllipsisText value={value || row.route_id} maxWidth={160} /> : '整个服务' },
-                        { title: '环境', dataIndex: 'environment', render: (value) => value || api?.environment || '-' },
+                        { title: '环境', dataIndex: 'environment', render: (value) => <EnvTag value={value || api?.environment} /> },
                         {
                           title: '操作',
                           width: 120,
@@ -429,7 +425,7 @@ export default function ApiDetailPage() {
                         },
                       ]}
                     />
-                    <div style={{ marginTop: 12 }}>
+                    <div className="section-follow">
                       <Link to="/services">打开服务（高级）</Link>
                     </div>
                   </>
@@ -454,14 +450,14 @@ export default function ApiDetailPage() {
                     <Alert
                       type="info"
                       showIcon
-                      style={{ marginBottom: 16 }}
+                      className="mb-md"
                       message="订阅授权与当前鉴权范围"
                       description={enforcement?.summary || '访问范围由 API 的 access_policy 决定。创建订阅不会自动改变策略。tenant_open 保持租户级 key-auth；subscription_required 只允许已订阅应用；deny_all 拒绝全部调用。'}
                     />
                     {canWrite && (
-                      <Space style={{ marginBottom: 16 }} wrap>
+                      <Space className="tab-toolbar" wrap>
                         <Select
-                          style={{ minWidth: 240 }}
+                          className="select-min-240"
                           value={api?.access_policy || 'tenant_open'}
                           options={[
                             { value: 'tenant_open', label: '租户开放：任一租户凭证可调用' },
@@ -492,7 +488,7 @@ export default function ApiDetailPage() {
                       columns={[
                         { title: '应用', dataIndex: 'app_name', render: (value, row) => <EllipsisText value={value || row.app_id} maxWidth={160} /> },
                         { title: '路由', dataIndex: 'route_ids', render: (value) => (value && value.length ? value.join(', ') : '全部映射路由') },
-                        { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+                        { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
                         {
                           title: '操作',
                           width: 120,
@@ -512,17 +508,17 @@ export default function ApiDetailPage() {
                   <EmptyState description="还没有映射。映射服务或路由后，这里会显示该环境的 Revision 与 Deployment。" />
                 ) : (
                   <>
-                    <Alert type="info" showIcon style={{ marginBottom: 16 }} message="发布历史读取当前环境的 Revision 与 Deployment 列表。" />
+                    <Alert type="info" showIcon className="mb-md" message="发布历史读取当前环境的 Revision 与 Deployment 列表。" />
                     <Table
                       rowKey="id"
                       size="small"
                       pagination={false}
-                      style={{ marginBottom: 24 }}
+                      className="section-block"
                       dataSource={history?.revisions || []}
                       locale={{ emptyText: <EmptyState description="当前环境还没有 Revision" /> }}
                       columns={[
                         { title: '版本号', dataIndex: 'version_number', className: 'tabular-nums' },
-                        { title: '状态', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+                        { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
                         { title: '摘要', dataIndex: 'change_summary', render: (value) => <EllipsisText value={value || '-'} maxWidth={240} /> },
                         { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
                       ]}
@@ -535,12 +531,12 @@ export default function ApiDetailPage() {
                       locale={{ emptyText: <EmptyState description="当前环境还没有 Deployment" /> }}
                       columns={[
                         { title: '动作', dataIndex: 'action' },
-                        { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'succeeded' ? 'green' : value === 'failed' ? 'red' : 'default'}>{value}</Tag> },
+                        { title: '状态', dataIndex: 'status', render: (value) => <StatusTag value={value} /> },
                         { title: '失败原因', dataIndex: 'failure_reason', render: (value) => <EllipsisText value={value || '-'} maxWidth={220} /> },
                         { title: '时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
                       ]}
                     />
-                    <div style={{ marginTop: 12 }}>
+                    <div className="section-follow">
                       <Link to="/versions">打开发布中心</Link>
                     </div>
                   </>
@@ -556,14 +552,14 @@ export default function ApiDetailPage() {
                     <Alert
                       type="info"
                       showIcon
-                      style={{ marginBottom: 16 }}
+                      className="mb-md"
                       message={`近 7 日调用 ${traffic?.request_count || 0}，错误 ${traffic?.error_count || 0}。数据来自仪表盘按路由 / 按服务用量。`}
                     />
                     <Table
                       rowKey={(row) => row.route_id || row.route_name}
                       size="small"
                       pagination={false}
-                      style={{ marginBottom: 24 }}
+                      className="section-block"
                       dataSource={traffic?.route_usage || []}
                       locale={{ emptyText: <EmptyState description="映射路由近 7 日还没有调用" /> }}
                       columns={[
@@ -606,7 +602,7 @@ export default function ApiDetailPage() {
           <Form.Item name="title" label="标题"><Input autoComplete="off" /></Form.Item>
           <Form.Item name="description" label="说明"><Input.TextArea rows={3} /></Form.Item>
           <Form.Item name="status" label="状态">
-            <Select options={[{ value: 'draft' }, { value: 'published' }, { value: 'deprecated' }]} />
+            <Select options={[{ value: 'draft', label: '草稿' }, { value: 'published', label: '已发布' }, { value: 'deprecated', label: '已弃用' }]} />
           </Form.Item>
         </Form>
       </FormModal>
@@ -675,10 +671,10 @@ export default function ApiDetailPage() {
       >
         <Form form={openapiForm} layout="vertical" onFinish={onSaveOpenAPI}>
           <Upload accept=".json,.yaml,.yml,.txt" maxCount={1} showUploadList={false} beforeUpload={beforeUpload}>
-            <Button icon={<UploadOutlined />} style={{ marginBottom: 12 }}>选择文件</Button>
+            <Button icon={<UploadOutlined />} className="mb-sm">选择文件</Button>
           </Upload>
           <Form.Item name="document" label="文档" rules={[{ required: true, message: '请粘贴或上传 Swagger / OpenAPI 文档' }]}>
-            <Input.TextArea rows={16} spellCheck={false} />
+            <Input.TextArea rows={16} spellCheck={false} className="mono-text" />
           </Form.Item>
         </Form>
       </FormDrawer>

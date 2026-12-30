@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, Select, Table, Tag, message } from 'antd'
+import { Button, Form, Input, Select, Table, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
+import StatusTag, { EnvTag } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS } from '../utils/format'
@@ -137,12 +138,12 @@ export default function ApisPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/apis/${row.id}`}><EllipsisText value={value} maxWidth={180} /></Link> },
-          { title: '标识', dataIndex: 'slug', render: (value) => <EllipsisText value={value} maxWidth={140} /> },
-          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <Tag color={value === 'prod' ? 'red' : 'blue'}>{value}</Tag> },
+          { title: '标识', dataIndex: 'slug', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
+          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} /> },
           { title: '版本', dataIndex: 'current_version', width: 90, render: (value) => value || '-' },
           { title: '映射', dataIndex: 'mapping_count', width: 80, className: 'tabular-nums' },
-          { title: 'OpenAPI', dataIndex: 'has_openapi', width: 100, render: (value) => value ? <Tag color="green">已上传</Tag> : <Tag>未上传</Tag> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+          { title: 'OpenAPI', dataIndex: 'has_openapi', width: 100, render: (value) => value ? '已上传' : <span className="muted-text">未上传</span> },
+          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
           { title: '操作', width: 188, render: (_, row) => canWrite ? (
             <TableRowActions>
               <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); form.setFieldsValue(row); setOpen(true) }}>编辑</Button>
@@ -183,7 +184,7 @@ export default function ApisPage() {
           {!editing && <Form.Item name="version" label="初始版本" extra="默认 v1"><Input placeholder="v1" autoComplete="off" /></Form.Item>}
           {editing && (
             <Form.Item name="status" label="状态">
-              <Select options={[{ value: 'active', label: 'active' }, { value: 'disabled', label: 'disabled' }]} />
+              <Select options={[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} />
             </Form.Item>
           )}
         </Form>
