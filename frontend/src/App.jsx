@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import Login from './pages/Login'
@@ -33,9 +33,19 @@ import Layout from './components/Layout'
 import { ConsoleProvider } from './context/ConsoleContext'
 import { isAuthenticated } from './api/client'
 import { consoleTheme } from './theme'
+import { currentInternalPath, safeInternalPath } from './utils/safePath'
 
 function PrivateRoute({ children }) {
-  return isAuthenticated() ? children : <Navigate to="/login" replace />
+  const location = useLocation()
+  if (isAuthenticated()) return children
+  const next = safeInternalPath(currentInternalPath(location))
+  return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
+}
+
+function LoginRoute() {
+  const [params] = useSearchParams()
+  if (!isAuthenticated()) return <Login />
+  return <Navigate to={safeInternalPath(params.get('next') || '/')} replace />
 }
 
 export default function App() {
@@ -47,7 +57,7 @@ export default function App() {
       modal={{ centered: true }}
     >
       <Routes>
-        <Route path="/login" element={isAuthenticated() ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/login" element={<LoginRoute />} />
         <Route path="/" element={<PrivateRoute><ConsoleProvider><Layout /></ConsoleProvider></PrivateRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="apis" element={<Apis />} />

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Select, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, DatePicker, Form, Input, Select, Table, Typography, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { PlusOutlined } from '@ant-design/icons'
@@ -12,7 +12,10 @@ import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag from '../components/StatusTag'
+import ListFilterSummary from '../components/ListFilterSummary'
 import DangerConfirm from '../components/DangerConfirm'
 import CopyButton from '../components/CopyButton'
 import { matchesQuery } from '../utils/search'
@@ -132,7 +135,15 @@ export default function CredentialsPage() {
 
   return (
     <div>
-      <PageHeader title="凭证管理" description="签发、轮换和吊销当前租户应用下的 API Key 或 JWT。" />
+      <PageHeader
+        title="凭证管理"
+        description="签发、轮换和吊销当前租户应用下的 API Key 或 JWT。"
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>签发凭证</Button>
+          </div>
+        ) : null}
+      />
       <Alert
         type="info"
         showIcon
@@ -142,10 +153,16 @@ export default function CredentialsPage() {
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>签发凭证</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索凭证名称、类型或前缀" />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={() => setQuery('')}
+        chips={[{ key: 'q', label: '搜索', value: debouncedQuery }]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
@@ -168,17 +185,22 @@ export default function CredentialsPage() {
           { title: '应用', dataIndex: 'app_name', render: (value) => <EllipsisText value={value || '-'} maxWidth={140} /> },
           { title: '类型', dataIndex: 'type', width: 100 },
           { title: '前缀', dataIndex: 'key_prefix', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
-          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
+          { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
           { title: '过期时间', dataIndex: 'expires_at', className: 'timestamp-cell', render: (value) => value ? formatTime(value) : '永不过期' },
           { title: '创建时间', dataIndex: 'created_at', className: 'timestamp-cell', render: formatTime },
-          { title: '操作', width: 188, render: (_, row) => canWrite && row.status === 'active' ? (
-            <TableRowActions>
-              <Button type="link" onClick={() => startRotate(row)}>轮换</Button>
-              <Button type="link" danger className="danger-action" onClick={() => setRevokeTarget(row)}>吊销</Button>
-            </TableRowActions>
-          ) : '-' },
+          {
+            ...ACTIONS_COLUMN,
+            width: 168,
+            render: (_, row) => canWrite && row.status === 'active' ? (
+              <TableRowActions>
+                <Button type="link" onClick={() => startRotate(row)}>轮换</Button>
+                <RowMoreMenu items={[{ key: 'revoke', label: '吊销', danger: true, onClick: () => setRevokeTarget(row) }]} />
+              </TableRowActions>
+            ) : '-',
+          },
         ]}
       />
+      </div>
       )}
       <FormModal
         title={issued ? '请保存凭证' : '签发凭证'}

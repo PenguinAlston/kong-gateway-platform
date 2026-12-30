@@ -79,7 +79,7 @@ Deleting a service shows the cascaded route and plugin counts. In `prod`, delete
 
 ### 5.1 Login `/login`
 
-Username and password. On success the console stores the token and user; tenant users also store `tenant_id`. A signed-in visit to `/login` returns to the workbench.
+Username and password. On success the console stores the token and user; tenant users also store `tenant_id`. Login failures stay on the form. An unsigned visit to an in-app path goes to `/login` and returns to the original safe relative path after sign-in. A signed-in visit to `/login` returns to the workbench or that safe path.
 
 ### 5.2 Workbench `/`
 
@@ -104,7 +104,7 @@ Business users start from the API catalog.
 
 ### 5.4 Developer portal `/portal`, `/portal/:id`
 
-Signed-in tenant users can open read-only docs. Docs come from definition OpenAPI when present, otherwise the mapped route list. The page shows the gateway endpoint, a curl sample, and how to send an API key or JWT. There is no anonymous public portal, and secrets are not displayed.
+Signed-in tenant users can open read-only docs. The list shows each API description. Docs come from definition OpenAPI when present, otherwise the mapped route list. The page shows the gateway endpoint and curl sample in copyable code blocks, can generate curl for a selected operation, and keeps the raw OpenAPI collapsed by default. There is no anonymous public portal, and secrets are not displayed.
 
 ### 5.5 API onboarding guide `/guide`
 
@@ -155,7 +155,7 @@ Shows the tenant route-count / QPS quota and sets per-route limits.
 
 ### 5.12 Config versions and rollback `/versions`
 
-The release-center page includes:
+The release-center page shows the current environment, approval status, and Deploy at the top, and states why Deploy is disabled. Versions, drift, environment sync, and decK import/export are tabbed; `#sync`, `#deck`, and `#drift` still deep-link. The page includes:
 
 - Save version snapshot: records current services, routes, plugins, MCP, and Upstream/Target objects and creates a revision for later Diff
 - Validate and Diff

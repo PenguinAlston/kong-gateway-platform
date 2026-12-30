@@ -8,8 +8,11 @@ import PageHeader from '../components/PageHeader'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
+import ListFilterSummary from '../components/ListFilterSummary'
 import { formatTime } from '../utils/format'
 import { isLoadFailedEmpty } from '../utils/listState'
+
+const PAGE_SIZE = 50
 
 function statusColor(status) {
   if (status >= 500) return 'red'
@@ -19,18 +22,24 @@ function statusColor(status) {
 }
 
 function filtersFromSearch(searchParams) {
+  const page = Number.parseInt(String(searchParams.get('page') || ''), 10)
   return {
     tenant_id: String(searchParams.get('tenant_id') || '').trim(),
     route: String(searchParams.get('route') || '').trim(),
     status: String(searchParams.get('status') || '').trim(),
     kind: String(searchParams.get('kind') || '').trim(),
     request_id: String(searchParams.get('request_id') || '').trim(),
+    page: Number.isFinite(page) && page > 0 ? page : 1,
   }
 }
 
 function compactFilters(filters) {
   const next = {}
   Object.entries(filters).forEach(([key, value]) => {
+    if (key === 'page') {
+      if (Number(value) > 1) next.page = String(value)
+      return
+    }
     if (value) next[key] = value
   })
   return next
@@ -39,7 +48,7 @@ function compactFilters(filters) {
 export default function RequestLogsPage() {
   const { role, tenantID } = useConsole()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [page, setPage] = useState({ items: [], total: 0, limit: 50, offset: 0, retention: '7 days', retention_days: 7 })
+  const [page, setPage] = useState({ items: [], total: 0, limit: PAGE_SIZE, offset: 0, retention: '7 days', retention_days: 7 })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [filters, setFilters] = useState(() => filtersFromSearch(searchParams))
@@ -50,10 +59,10 @@ export default function RequestLogsPage() {
   const load = (params = filters, offset = 0, isCancelled = () => false) => {
     setLoading(true)
     setError('')
-    requestLogs.list({ ...compactFilters(params), limit: 50, offset })
+    requestLogs.list({ ...compactFilters({ ...params, page: 1 }), limit: PAGE_SIZE, offset })
       .then((result) => {
         if (!isCancelled()) {
-          setPage(result?.items ? result : { items: [], total: 0, limit: 50, offset, retention: '7 days', retention_days: 7 })
+          setPage(result?.items ? result : { items: [], total: 0, limit: PAGE_SIZE, offset, retention: '7 days', retention_days: 7 })
         }
       })
       .catch((err) => {
@@ -72,7 +81,10 @@ export default function RequestLogsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, searchKey])
 
-  useConsoleLoad((isCancelled) => { load(filtersFromSearch(searchParams), 0, isCancelled) }, [reloadKey, searchKey])
+  useConsoleLoad((isCancelled) => {
+    const next = filtersFromSearch(searchParams)
+    load(next, (next.page - 1) * PAGE_SIZE, isCancelled)
+  }, [reloadKey, searchKey])
 
   const applyFilters = (next) => {
     setFilters(next)
@@ -82,6 +94,10 @@ export default function RequestLogsPage() {
   const hasFilters = Boolean(filters.route || filters.status || filters.kind || filters.tenant_id || filters.request_id)
   const retention = page.retention || `${page.retention_days || 7} days`
   const hideTable = isLoadFailedEmpty(error, page.items)
+  const resetFilters = () => {
+    form.resetFields()
+    applyFilters({ tenant_id: '', route: '', status: '', kind: '', request_id: '', page: 1 })
+  }
 
   return (
     <div>
@@ -109,6 +125,7 @@ export default function RequestLogsPage() {
             status: String(values.status || '').trim(),
             kind: String(values.kind || '').trim(),
             request_id: String(values.request_id || '').trim(),
+            page: 1,
           }
           applyFilters(next)
         }}
@@ -131,9 +148,22 @@ export default function RequestLogsPage() {
           />
         </Form.Item>
         <Button type="primary" htmlType="submit">筛选</Button>
-        <Button onClick={() => { form.resetFields(); applyFilters({}) }}>重置</Button>
+        <Button onClick={resetFilters}>重置</Button>
       </Form>
+      <ListFilterSummary
+        failed={Boolean(error) && !(page.items || []).length}
+        count={hideTable ? null : (page.total || 0)}
+        onReset={resetFilters}
+        chips={[
+          { key: 'tenant_id', label: '租户', value: filters.tenant_id },
+          { key: 'request_id', label: 'Request ID', value: filters.request_id },
+          { key: 'route', label: '路由', value: filters.route },
+          { key: 'status', label: '状态', value: filters.status },
+          { key: 'kind', label: '类型', value: filters.kind === 'mcp' ? 'MCP' : filters.kind === 'api' ? 'API' : '' },
+        ]}
+      />
       {hideTable ? null : (
+        <div className="table-scroll">
         <Table
           rowKey="id"
           loading={loading}
@@ -144,16 +174,17 @@ export default function RequestLogsPage() {
             emptyText: (
               <EmptyState
                 filtered={hasFilters}
-                onReset={() => { form.resetFields(); applyFilters({}) }}
+                onReset={resetFilters}
                 description={hasFilters ? undefined : '还没有请求日志'}
               />
             ),
           }}
           pagination={{
-            current: Math.floor((page.offset || 0) / (page.limit || 50)) + 1,
-            pageSize: page.limit || 50,
+            current: filters.page || 1,
+            pageSize: page.limit || PAGE_SIZE,
             total: page.total || 0,
-            onChange: (current) => load(filters, (current - 1) * (page.limit || 50)),
+            showSizeChanger: false,
+            onChange: (current) => applyFilters({ ...filters, page: current }),
           }}
           expandable={{
             expandedRowRender: (row) => (
@@ -177,11 +208,12 @@ export default function RequestLogsPage() {
             { title: '类型', dataIndex: 'kind', width: 80, render: (value) => <Tag>{value === 'mcp' ? 'MCP' : 'API'}</Tag> },
             { title: '路由', dataIndex: 'route_name', render: (value, row) => <EllipsisText value={value || row.mcp_server_name || row.path} maxWidth={180} /> },
             { title: '方法', dataIndex: 'method', width: 90 },
-            { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={200} /> },
+            { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={200} code /> },
             { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={statusColor(value)}>{value}</Tag> },
             { title: '延迟 ms', dataIndex: 'latency_ms', width: 100, className: 'tabular-nums', align: 'right' },
           ]}
         />
+        </div>
       )}
     </div>
   )

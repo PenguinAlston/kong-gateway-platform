@@ -64,10 +64,13 @@ export function statusLabel(value, kind = 'status') {
   return lookup(kind, raw)?.label || raw
 }
 
-export function EnvTag({ value, fallback = '-' }) {
+export function EnvTag({ value, fallback = '-', muted = false }) {
   if (value == null || value === '') return fallback
   const raw = String(value)
   const prod = raw === 'prod'
+  if (muted && !prod) {
+    return <span className="env-muted">{raw}</span>
+  }
   return (
     <Tooltip title={raw}>
       <Tag className={`status-tag ${prod ? 'status-tag-prod' : 'status-tag-env'}`}>{raw}</Tag>

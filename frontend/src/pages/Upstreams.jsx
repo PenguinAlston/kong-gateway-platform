@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Select, Table, Tag, message } from 'antd'
+import { Button, Select, Table, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, gatewayUpstreams } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -10,7 +10,10 @@ import ListSearch from '../components/ListSearch'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag from '../components/StatusTag'
+import ListFilterSummary from '../components/ListFilterSummary'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { matchesQuery } from '../utils/search'
@@ -83,14 +86,16 @@ export default function UpstreamsPage() {
       <PageHeader
         title="Upstreams"
         description={`管理后端节点、负载均衡、健康检查和超时重试。平台保存期望配置，Kong 负责转发和探测。${saveHint(environment, liveSync)}`}
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Link to="/upstreams/new">
+              <Button type="primary" icon={<PlusOutlined />}>新建 Upstream</Button>
+            </Link>
+          </div>
+        ) : null}
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        {canWrite && (
-          <Link to="/upstreams/new">
-            <Button type="primary" icon={<PlusOutlined />}>新建 Upstream</Button>
-          </Link>
-        )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索名称、算法或关联服务" />
         <Select
           allowClear
@@ -111,12 +116,23 @@ export default function UpstreamsPage() {
           value={statusFilter || undefined}
           onChange={(value) => setStatusFilter(value || '')}
           options={[
-            { value: 'enabled', label: 'Enabled' },
-            { value: 'disabled', label: 'Disabled' },
+            { value: 'enabled', label: '启用' },
+            { value: 'disabled', label: '停用' },
           ]}
         />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={() => { setQuery(''); setHealthFilter(''); setStatusFilter('') }}
+        chips={[
+          { key: 'q', label: '搜索', value: debouncedQuery },
+          { key: 'health', label: '健康', value: healthFilter === 'healthy' ? '健康' : healthFilter === 'unhealthy' ? '不健康' : healthFilter === 'unobserved' ? '未观测' : '' },
+          { key: 'status', label: '状态', value: statusFilter === 'enabled' ? '启用' : statusFilter === 'disabled' ? '停用' : '' },
+        ]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
@@ -128,30 +144,30 @@ export default function UpstreamsPage() {
             <EmptyState
               filtered={Boolean(debouncedQuery || healthFilter || statusFilter)}
               onReset={() => { setQuery(''); setHealthFilter(''); setStatusFilter('') }}
-              description="还没有 Upstream。创建后可以把多个后端节点交给 Kong 做负载均衡。"
+              description={(debouncedQuery || healthFilter || statusFilter) ? undefined : '还没有 Upstream。创建后可以把多个后端节点交给 Kong 做负载均衡。'}
             />
           ),
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/upstreams/${row.id}`}><EllipsisText value={row.display_name || value} maxWidth={180} /></Link> },
-          { title: '关联 Service', dataIndex: 'services', render: (value) => (value || []).length ? value.map((name) => <Tag key={name}>{name}</Tag>) : '-' },
-          { title: '算法', dataIndex: 'algorithm', width: 160 },
+          { title: '关联 Service', dataIndex: 'services', render: (value) => (value || []).length ? (value || []).map((name) => <EllipsisText key={name} value={name} maxWidth={140} />) : '-' },
+          { title: '算法', dataIndex: 'algorithm', width: 160, render: (value) => <span className="mono-text">{value || '-'}</span> },
           { title: 'Targets', dataIndex: 'target_count', width: 90, className: 'tabular-nums' },
           { title: '健康', width: 120, render: (_, row) => healthLabel(row) },
-          { title: '状态', dataIndex: 'status', width: 100, render: (value) => <Tag color={value === 'enabled' ? 'green' : 'default'}>{value}</Tag> },
-          { title: '同步', dataIndex: 'sync_state', width: 100, render: (value) => <Tag color={value === 'synced' ? 'blue' : 'gold'}>{value}</Tag> },
+          { title: '状态', dataIndex: 'status', width: 100, render: (value) => <StatusTag value={value} kind="management" /> },
+          { title: '同步', dataIndex: 'sync_state', width: 100, render: (value) => <StatusTag value={value} /> },
           {
-            title: '操作',
-            width: 160,
+            ...ACTIONS_COLUMN,
+            width: 120,
             render: (_, row) => (
               <TableRowActions>
-                <Link to={`/upstreams/${row.id}`}>详情</Link>
-                {canWrite ? <Button type="link" danger className="danger-action" onClick={() => setPending(row)}>删除</Button> : null}
+                {canWrite ? <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, onClick: () => setPending(row) }]} /> : <Link to={`/upstreams/${row.id}`}>查看</Link>}
               </TableRowActions>
             ),
           },
         ]}
       />
+      </div>
       )}
       <DangerConfirm
         open={Boolean(pending)}

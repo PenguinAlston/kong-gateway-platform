@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Collapse, Form, Input, InputNumber, Select, Table, message } from 'antd'
 import FormGrid from '../components/FormGrid'
@@ -9,18 +9,23 @@ import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
 import PageHeader from '../components/PageHeader'
 import ListSearch from '../components/ListSearch'
+import ListFilterSummary from '../components/ListFilterSummary'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
-import TableRowActions from '../components/TableRowActions'
-import StatusTag, { EnvTag } from '../components/StatusTag'
+import TableRowActions, { ACTIONS_COLUMN } from '../components/TableRowActions'
+import RowMoreMenu from '../components/RowMoreMenu'
+import StatusTag, { EnvTag, statusLabel } from '../components/StatusTag'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
-import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { clampPage, useListQueryState, useSyncedSearchQuery } from '../hooks/useListQueryState'
 import { ENVIRONMENTS } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
 import { isLoadFailedEmpty } from '../utils/listState'
+
+const LIST_DEFAULTS = { q: '', status: '', page: 1 }
+const PAGE_SIZE = 10
 
 export default function ServicesPage() {
   const [list, setList] = useState([])
@@ -31,11 +36,12 @@ export default function ServicesPage() {
   const [pending, setPending] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [query, setQuery] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [form] = Form.useForm()
   const { environment, canWrite, liveSync } = useConsole()
-  const debouncedQuery = useDebouncedValue(query)
+  const [params, setParams] = useListQueryState(LIST_DEFAULTS)
+  const commitQuery = useCallback((value) => setParams({ q: value }), [setParams])
+  const [query, setQuery, debouncedQuery] = useSyncedSearchQuery(params.q, commitQuery)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -54,10 +60,21 @@ export default function ServicesPage() {
   useConsoleLoad(load, [reloadKey])
 
   const filtered = useMemo(
-    () => list.filter((row) => matchesQuery([row.name, row.host, row.path, row.protocol, row.status, row.id], debouncedQuery)),
-    [list, debouncedQuery],
+    () => list.filter((row) => {
+      if (!matchesQuery([row.name, row.host, row.path, row.protocol, row.status, row.id], debouncedQuery)) return false
+      if (params.status && row.status !== params.status) return false
+      return true
+    }),
+    [list, debouncedQuery, params.status],
   )
   const hideTable = isLoadFailedEmpty(error, list)
+  const hasFilters = Boolean(debouncedQuery || params.status)
+  const currentPage = clampPage(params.page, filtered.length, PAGE_SIZE)
+
+  const resetFilters = () => {
+    setQuery('')
+    setParams({ q: '', status: '', page: 1 })
+  }
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -117,31 +134,60 @@ export default function ServicesPage() {
       <PageHeader
         title="服务"
         description={`高级入口：管理 Kong Service。日常接入请从 API 列表或接入向导开始。${saveHint(environment, liveSync)}`}
+        extra={canWrite ? (
+          <div className="page-header-extra">
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建服务</Button>
+          </div>
+        ) : null}
       />
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <div className="page-toolbar">
-        {canWrite && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新建服务
-          </Button>
-        )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索服务名称、主机或路径" />
+        <Select
+          allowClear
+          placeholder="状态"
+          style={{ width: 140 }}
+          value={params.status || undefined}
+          onChange={(value) => setParams({ status: value || '' })}
+          options={[
+            { value: 'active', label: '启用' },
+            { value: 'disabled', label: '停用' },
+            { value: 'inactive', label: '停用' },
+          ]}
+        />
       </div>
+      <ListFilterSummary
+        failed={Boolean(error) && list.length === 0}
+        count={hideTable ? null : filtered.length}
+        onReset={resetFilters}
+        chips={[
+          { key: 'q', label: '搜索', value: debouncedQuery },
+          { key: 'status', label: '状态', value: params.status ? statusLabel(params.status) : '' },
+        ]}
+      />
       {hideTable ? null : (
+      <div className="table-scroll">
       <Table
         rowKey="id"
         loading={loading}
         dataSource={filtered}
         size="middle"
         scroll={{ x: 960 }}
+        pagination={{
+          current: currentPage,
+          pageSize: PAGE_SIZE,
+          total: filtered.length,
+          showSizeChanger: false,
+          onChange: (page) => setParams({ page }, { resetPage: false }),
+        }}
         locale={{
           emptyText: (
             <EmptyState
-              filtered={Boolean(debouncedQuery)}
-              onReset={() => setQuery('')}
+              filtered={hasFilters}
+              onReset={resetFilters}
               onCreate={canWrite ? openCreate : undefined}
               createLabel="新建服务"
-              description={debouncedQuery ? undefined : (
+              description={hasFilters ? undefined : (
                 <>还没有服务。创建后即可配置路由和插件，或从 <Link to="/guide">API 接入向导</Link> 按业务任务接入。</>
               )}
             />
@@ -149,20 +195,25 @@ export default function ServicesPage() {
         }}
         columns={[
           { title: '名称', dataIndex: 'name', render: (value, row) => <Link to={`/services/${row.id}`}><EllipsisText value={value} maxWidth={180} /></Link> },
-          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} /> },
+          { title: '环境', dataIndex: 'environment', width: 100, render: (value) => <EnvTag value={value} muted={Boolean(environment)} /> },
           { title: '协议', dataIndex: 'protocol', width: 80 },
           { title: '主机', dataIndex: 'host', render: (value) => <EllipsisText value={value} maxWidth={180} code /> },
           { title: '端口', dataIndex: 'port', width: 80, className: 'tabular-nums' },
           { title: '路径', dataIndex: 'path', render: (value) => <EllipsisText value={value} maxWidth={140} code /> },
           { title: '状态', dataIndex: 'status', width: 90, render: (value) => <StatusTag value={value} /> },
-          { title: '操作', width: 188, render: (_, row) => canWrite ? (
-            <TableRowActions>
-              <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
-              <Button type="link" danger className="danger-action" onClick={() => askDelete(row)}>删除</Button>
-            </TableRowActions>
-          ) : <Link to={`/services/${row.id}`}>查看</Link> },
+          {
+            ...ACTIONS_COLUMN,
+            width: 168,
+            render: (_, row) => canWrite ? (
+              <TableRowActions>
+                <Button type="link" icon={<EditOutlined />} onClick={() => { setEditing(row); setOpen(true) }}>编辑</Button>
+                <RowMoreMenu items={[{ key: 'delete', label: '删除', danger: true, onClick: () => askDelete(row) }]} />
+              </TableRowActions>
+            ) : <Link to={`/services/${row.id}`}>查看</Link>,
+          },
         ]}
       />
+      </div>
       )}
       <FormModal
         title={editing ? '编辑服务' : '新建服务'}
