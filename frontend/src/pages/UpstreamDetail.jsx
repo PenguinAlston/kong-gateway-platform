@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import {
   Alert,
   Button,
@@ -26,6 +26,7 @@ import EmptyState from '../components/EmptyState'
 import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import useDetailTab from '../hooks/useDetailTab'
 import { deleteHint, saveHint } from '../utils/lifecycle'
 
 function healthColor(status) {
@@ -37,6 +38,10 @@ function healthColor(status) {
 export default function UpstreamDetailPage() {
   const { id } = useParams()
   const { canWrite, liveSync } = useConsole()
+  const [activeTab, setActiveTab] = useDetailTab(
+    ['overview', 'targets', 'lb', 'health', 'failover', 'metrics'],
+    'overview',
+  )
   const [upstream, setUpstream] = useState(null)
   const [targets, setTargets] = useState([])
   const [health, setHealth] = useState(null)
@@ -143,15 +148,18 @@ export default function UpstreamDetailPage() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <Link to="/upstreams">返回 Upstream 列表</Link>
-      </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
       <PageHeader
+        breadcrumbs={[
+          { label: 'Upstream 列表', to: '/upstreams' },
+          { label: upstream?.display_name || upstream?.name || 'Upstream 详情' },
+        ]}
         title={upstream?.display_name || upstream?.name || 'Upstream 详情'}
         description={`管理状态和健康状态分开显示。未发布的配置不会显示为已生效。${saveHint(upstream?.environment, liveSync)}`}
       />
       <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'overview',

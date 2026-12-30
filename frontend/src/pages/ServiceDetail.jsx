@@ -21,7 +21,7 @@ import {
 import FormDrawer from '../components/FormDrawer'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
-import { ArrowLeftOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { errorMessage, plugins, quotas, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import DangerConfirm from '../components/DangerConfirm'
@@ -35,6 +35,7 @@ import EllipsisText from '../components/EllipsisText'
 import TableRowActions from '../components/TableRowActions'
 import PluginFields, { configFromValues, valuesFromPlugin } from '../components/PluginFields'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import useDetailTab from '../hooks/useDetailTab'
 import { isSystemPlugin, parseList, parseObject, routeName } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
@@ -49,6 +50,10 @@ function pluginBelongsToService(plugin, serviceID, routeIDs) {
 export default function ServiceDetailPage() {
   const { id } = useParams()
   const { environment, canWrite, liveSync } = useConsole()
+  const [activeTab, setActiveTab] = useDetailTab(
+    ['routes', 'plugins', 'upstream', 'policies', 'quota', 'test'],
+    'routes',
+  )
   const [service, setService] = useState(null)
   const [routeList, setRouteList] = useState([])
   const [pluginList, setPluginList] = useState([])
@@ -260,16 +265,17 @@ export default function ServiceDetailPage() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <Link to="/services"><ArrowLeftOutlined /> 返回服务列表</Link>
-      </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <PageHeader
+        breadcrumbs={[
+          { label: '服务列表', to: '/services' },
+          { label: service?.name || '服务详情' },
+        ]}
+        title={service?.name || '服务详情'}
+        description={`在此工作区管理该 API 的路由、插件、限流，并做在线测试。日常策略在此编辑。${saveHint(environment, liveSync)}跨服务发现与高级管理仍可使用插件列表。`}
+      />
       {loading && !service ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <>
-          <PageHeader
-            title={service?.name || '服务详情'}
-            description={`在此工作区管理该 API 的路由、插件、限流，并做在线测试。日常策略在此编辑。${saveHint(environment, liveSync)}跨服务发现与高级管理仍可使用插件列表。`}
-          />
           <Descriptions size="small" style={{ marginBottom: 16 }} column={3}>
             <Descriptions.Item label="环境">{service?.environment || '-'}</Descriptions.Item>
             <Descriptions.Item label="上游">
@@ -278,6 +284,8 @@ export default function ServiceDetailPage() {
             <Descriptions.Item label="状态">{service?.status ? <Tag color={service.status === 'active' ? 'green' : 'default'}>{service.status}</Tag> : '-'}</Descriptions.Item>
           </Descriptions>
           <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
             items={[
               {
                 key: 'routes',

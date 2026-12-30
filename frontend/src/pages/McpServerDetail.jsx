@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Button,
@@ -16,7 +16,7 @@ import {
   message,
 } from 'antd'
 import FormDrawer from '../components/FormDrawer'
-import { ArrowLeftOutlined, ApiOutlined, EditOutlined } from '@ant-design/icons'
+import { ApiOutlined, EditOutlined } from '@ant-design/icons'
 import { errorMessage, mcp, mcpConsumers, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import CopyButton from '../components/CopyButton'
@@ -34,6 +34,7 @@ import DebugResultCard from '../components/DebugResultCard'
 import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import { useDebugScope } from '../components/DebugScopeBar'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import useDetailTab from '../hooks/useDetailTab'
 import { confirmDiscard } from '../utils/unsaved'
 import {
   AUTH_OPTIONS,
@@ -76,7 +77,7 @@ function serverUpdateBody(server, patch, environment) {
 export default function McpServerDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const { environment, canWrite, liveSync } = useConsole()
   const [server, setServer] = useState(null)
   const [capabilities, setCapabilities] = useState(null)
@@ -146,7 +147,6 @@ export default function McpServerDetailPage() {
   const { environment: scopeEnv, blockReason, canSend } = useDebugScope(server?.tenant_id, server?.env)
   const allowed = allowedTransportOptions(capabilities, server?.mode).map((item) => item.value)
   const onboard = searchParams.get('onboard') === '1'
-  const requestedTab = searchParams.get('tab')
   const tabKeys = useMemo(() => {
     const keys = ['overview', 'upstream']
     if (showTools) keys.push('tools')
@@ -158,14 +158,7 @@ export default function McpServerDetailPage() {
     keys.push('client')
     return keys
   }, [showTools, showResources, showPrompts])
-  const activeTab = tabKeys.includes(requestedTab) ? requestedTab : (onboard ? 'client' : 'overview')
-
-  const openTab = (key) => {
-    const next = new URLSearchParams(searchParams)
-    next.set('tab', key)
-    if (onboard) next.set('onboard', '1')
-    setSearchParams(next, { replace: true })
-  }
+  const [activeTab, openTab] = useDetailTab(tabKeys, onboard ? 'client' : 'overview')
 
   const openEdit = () => {
     form.setFieldsValue({
@@ -478,22 +471,23 @@ export default function McpServerDetailPage() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <Link to="/mcp"><ArrowLeftOutlined /> 返回 MCP 列表</Link>
-      </div>
       {error ? <LoadError message={error} onRetry={() => setReloadKey((value) => value + 1)} /> : null}
+      <PageHeader
+        breadcrumbs={[
+          { label: 'MCP 列表', to: '/mcp' },
+          { label: server?.name || 'MCP Server 详情' },
+        ]}
+        title={server?.name || 'MCP Server 详情'}
+        description={`在此工作区查看 Gateway Server 与 Upstream、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。${saveHint(environment, liveSync)}`}
+        extra={server && canWrite ? (
+          <Space>
+            <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>
+            <Button danger onClick={() => setPending(server)}>删除</Button>
+          </Space>
+        ) : null}
+      />
       {loading && !server ? <Skeleton active paragraph={{ rows: 6 }} /> : server ? (
         <>
-          <PageHeader
-            title={server.name || 'MCP Server 详情'}
-            description={`在此工作区查看 Gateway Server 与 Upstream、Tools、策略、调试和客户端配置。日常认证与限流在策略页签编辑。${saveHint(environment, liveSync)}`}
-            extra={canWrite ? (
-              <Space>
-                <Button icon={<EditOutlined />} onClick={openEdit}>编辑</Button>
-                <Button danger onClick={() => setPending(server)}>删除</Button>
-              </Space>
-            ) : null}
-          />
           {!showTools && (
             <Alert
               type="info"

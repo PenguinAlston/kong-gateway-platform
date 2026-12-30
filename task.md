@@ -11,8 +11,8 @@ Keep React 18 + JSX + Ant Design 5. Do not change backend APIs, deployment appro
 
 - [x] **PR 1 — Docs and guidelines**: fix `form.submit()` in `agents.md`; add agent UI/copy/motion rules; add `docs/frontend-ui-guidelines.md` (and `.en`) with the mandatory self-review checklist
 - [x] **PR 2 — Shared primitives**: unified status tags with Chinese labels, Asia/Shanghai time formatter, visual tokens, and reduced-motion-safe transitions
-- [ ] **PR 3 — List pages**: URL-persisted filters, honest loading/empty/filtered-empty/error states, and the list-page benchmark
-- [ ] **PR 4 — Detail pages**: `?tab=` deep links, structured approval/debug cards with collapsible raw JSON, and the detail-page benchmark
+- [x] **PR 3 — Global layout**: responsive drawer navigation, unified detail breadcrumbs, and `?tab=` deep links
+- [ ] **PR 4 — List pages**: URL-persisted filters, honest loading/empty/filtered-empty/error states, and the list-page benchmark
 - [ ] **PR 5 — Remaining console surfaces**: apply the same hierarchy, copy, and shared components to leftover pages without dropping existing links or actions
 - [ ] **PR 6 — Verification pass**: 390 / 768 / 1280 / 1440px checks, extreme data, read-only and prod flows, and the checklist verdict
 
