@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import { formatTime } from '../utils/format'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 function showValue(value) {
   if (value == null) return ''
@@ -63,6 +64,7 @@ export default function AuditLogsPage() {
   }
 
   const hasFilters = Boolean(filters.action || filters.resource_type || filters.user_id)
+  const hideTable = isLoadFailedEmpty(error, page.items)
 
   return (
     <div>
@@ -90,6 +92,7 @@ export default function AuditLogsPage() {
         <Button loading={exporting === 'json'} onClick={() => onExport('json')}>导出 JSON</Button>
         <Button loading={exporting === 'csv'} onClick={() => onExport('csv')}>导出 CSV</Button>
       </Form>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -136,6 +139,7 @@ export default function AuditLogsPage() {
           { title: '差异字段', dataIndex: 'changes', render: (value) => <EllipsisText value={(value || []).map((item) => item.field).join(', ')} maxWidth={220} /> },
         ]}
       />
+      )}
     </div>
   )
 }

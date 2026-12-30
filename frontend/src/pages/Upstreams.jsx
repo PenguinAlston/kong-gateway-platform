@@ -15,6 +15,7 @@ import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { matchesQuery } from '../utils/search'
 import { deleteHint, saveHint } from '../utils/lifecycle'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 function healthLabel(row) {
   if (!row.health_observed) return '未观测'
@@ -60,6 +61,7 @@ export default function UpstreamsPage() {
     if (healthFilter === 'unobserved' && row.health_observed) return false
     return true
   }), [list, debouncedQuery, healthFilter, statusFilter])
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const onDelete = async () => {
     if (!pending) return
@@ -114,6 +116,7 @@ export default function UpstreamsPage() {
           ]}
         />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -149,6 +152,7 @@ export default function UpstreamsPage() {
           },
         ]}
       />
+      )}
       <DangerConfirm
         open={Boolean(pending)}
         title="删除 Upstream"

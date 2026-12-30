@@ -17,6 +17,7 @@ import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 const { Paragraph } = Typography
 
@@ -69,6 +70,7 @@ export default function McpConsumersPage() {
     () => list.filter((row) => matchesQuery([row.name, row.slug, row.app_name, row.kong_username, row.status, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -186,6 +188,7 @@ export default function McpConsumersPage() {
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建 MCP Consumer</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索名称、标识或 Consumer" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -223,6 +226,7 @@ export default function McpConsumersPage() {
           },
         ]}
       />
+      )}
       <FormModal
         title={editing ? '编辑 MCP Consumer' : '新建 MCP Consumer'}
         open={open}

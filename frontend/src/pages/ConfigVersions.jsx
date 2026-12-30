@@ -15,6 +15,7 @@ import EllipsisText from '../components/EllipsisText'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS, formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 function ValidateErrors({ result }) {
   if (!result) return null
@@ -82,6 +83,8 @@ export default function ConfigVersionsPage() {
   const versionByID = Object.fromEntries((list || []).map((row) => [row.id, row]))
   const rollbackVersion = rollback?.version
   const rollbackEnv = rollback?.job?.environment || rollbackVersion?.environment
+  const hideSnapshots = isLoadFailedEmpty(error, list)
+  const hideJobs = isLoadFailedEmpty(error, jobs)
 
   const load = (isCancelled = () => false) => {
     setLoading(true)
@@ -492,6 +495,7 @@ export default function ConfigVersionsPage() {
         <Button loading={previewing === 'export'} onClick={onExport}>导出 decK YAML</Button>
         {canWrite && <Button onClick={() => setImportOpen(true)}>导入 decK YAML</Button>}
       </Space>
+      {hideSnapshots ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -514,6 +518,7 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
+      )}
       <PageHeader title="观测状态与漂移" description="只读对比最近成功修订与默认集群上的已生效对象。未打平台标签的外来对象只报告、不自动删除。租户只能看到本租户范围和未标记对象。" />
       {drift ? (
         <div id="drift" style={{ marginBottom: 24 }}>
@@ -541,6 +546,7 @@ export default function ConfigVersionsPage() {
         </div>
       ) : null}
       <PageHeader title="成功 Deployment" description="回滚只能指向成功 Deployment 记录的修订，不能回滚到未发布的快照。预览仍展示 Diff。prod 回滚需要输入修订名确认。" />
+      {hideJobs ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -558,7 +564,9 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
+      )}
       <PageHeader title="Deployment 任务" description="发布、环境提升和回滚会生成带状态、日志和失败原因的任务。成功前会校验已生效对象。失败任务可重试。保存版本快照只创建修订。" />
+      {hideJobs ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -586,6 +594,7 @@ export default function ConfigVersionsPage() {
           ) },
         ]}
       />
+      )}
       {canWrite && (
         <Form
           id="sync"

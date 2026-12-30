@@ -10,6 +10,7 @@ import EllipsisText from '../components/EllipsisText'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { confirmDiscard } from '../utils/unsaved'
 import { formatTime } from '../utils/format'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 function healthTag(status) {
   if (status === 'healthy') return <Tag color="green">健康</Tag>
@@ -147,6 +148,7 @@ export default function ClustersPage() {
           description={[health?.control_plane?.error, health?.data_plane?.error].filter(Boolean).join('；')}
         />
       ) : null}
+      {isLoadFailedEmpty(error, list) ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -169,6 +171,7 @@ export default function ClustersPage() {
           ) },
         ]}
       />
+      )}
       <FormModal
         title="编辑默认集群"
         open={open}

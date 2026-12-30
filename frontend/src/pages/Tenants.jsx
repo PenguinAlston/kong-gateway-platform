@@ -14,6 +14,7 @@ import LoadError from '../components/LoadError'
 import EllipsisText from '../components/EllipsisText'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function TenantsPage() {
   const [list, setList] = useState([])
@@ -34,7 +35,7 @@ export default function TenantsPage() {
   const load = (isCancelled = () => false) => {
     setLoading(true)
     setError('')
-    Promise.all([tenants.list(), users.list().catch(() => [])])
+    Promise.all([tenants.list(), users.list()])
       .then(([tenantRows, userRows]) => {
         if (isCancelled()) return
         setList(tenantRows || [])
@@ -57,6 +58,7 @@ export default function TenantsPage() {
     () => userList.filter((row) => matchesQuery([row.username, row.role, row.tenant_id, row.status, row.id], debouncedQuery)),
     [userList, debouncedQuery],
   )
+  const hideTables = isLoadFailedEmpty(error, list) && userList.length === 0
 
   const tenantName = (id) => list.find((item) => item.id === id)?.name || id
 
@@ -101,6 +103,8 @@ export default function TenantsPage() {
         {canWrite && <Button onClick={() => setUserOpen(true)}>新建用户</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索租户、编码、用户或 ID" />
       </div>
+      {hideTables ? null : (
+      <>
       <Table
         rowKey="id"
         loading={loading}
@@ -143,6 +147,8 @@ export default function TenantsPage() {
           { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value}</Tag> },
         ]}
       />
+      </>
+      )}
       <FormModal title="新建租户" open={open} onCancel={() => confirmDiscard(form, () => setOpen(false))} onOk={() => form.submit()} confirmLoading={saving} destroyOnClose>
         <Form form={form} layout="vertical" validateTrigger="onBlur" onFinish={onCreate} initialValues={{ plan: 'free', quota_routes: 50, quota_qps: 100 }}>
           <FormGrid>

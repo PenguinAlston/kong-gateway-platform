@@ -19,6 +19,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { ENVIRONMENTS } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function ApisPage() {
   const [list, setList] = useState([])
@@ -55,6 +56,7 @@ export default function ApisPage() {
     () => list.filter((row) => matchesQuery([row.name, row.slug, row.description, row.status, row.current_version, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -117,6 +119,7 @@ export default function ApisPage() {
         )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索 API 名称、标识或版本" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -152,6 +155,7 @@ export default function ApisPage() {
           ) : <Link to={`/apis/${row.id}`}>查看</Link> },
         ]}
       />
+      )}
       <FormModal
         title={editing ? '编辑 API' : '新建 API'}
         open={open}

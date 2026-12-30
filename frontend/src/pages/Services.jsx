@@ -20,6 +20,7 @@ import { ENVIRONMENTS } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function ServicesPage() {
   const [list, setList] = useState([])
@@ -56,6 +57,7 @@ export default function ServicesPage() {
     () => list.filter((row) => matchesQuery([row.name, row.host, row.path, row.protocol, row.status, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -125,6 +127,7 @@ export default function ServicesPage() {
         )}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索服务名称、主机或路径" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -160,6 +163,7 @@ export default function ServicesPage() {
           ) : <Link to={`/services/${row.id}`}>查看</Link> },
         ]}
       />
+      )}
       <FormModal
         title={editing ? '编辑服务' : '新建服务'}
         open={open}

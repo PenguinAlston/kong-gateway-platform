@@ -16,6 +16,7 @@ import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function AppsPage() {
   const [list, setList] = useState([])
@@ -52,6 +53,7 @@ export default function AppsPage() {
     () => list.filter((row) => matchesQuery([row.name, row.slug, row.description, row.status, row.kong_username, row.id], debouncedQuery)),
     [list, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const closeModal = () => {
     confirmDiscard(form, () => {
@@ -117,6 +119,7 @@ export default function AppsPage() {
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建应用</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索应用名称、标识或 Consumer" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -154,6 +157,7 @@ export default function AppsPage() {
           },
         ]}
       />
+      )}
       <FormModal
         title={editing ? '编辑应用' : '新建应用'}
         open={open}

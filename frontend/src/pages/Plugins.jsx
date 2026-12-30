@@ -18,6 +18,7 @@ import { isSystemPlugin, routeName, serviceName } from '../utils/format'
 import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
+import { isLoadFailedEmpty } from '../utils/listState'
 
 export default function PluginsPage() {
   const [list, setList] = useState([])
@@ -74,6 +75,7 @@ export default function PluginsPage() {
     ], debouncedQuery)),
     [list, svcList, routeList, appList, debouncedQuery],
   )
+  const hideTable = isLoadFailedEmpty(error, list)
 
   const onSave = async (values) => {
     if (saving) return
@@ -152,6 +154,7 @@ export default function PluginsPage() {
         {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>启用插件</Button>}
         <ListSearch value={query} onChange={setQuery} placeholder="搜索插件、服务或路由" />
       </div>
+      {hideTable ? null : (
       <Table
         rowKey="id"
         loading={loading}
@@ -199,6 +202,7 @@ export default function PluginsPage() {
           ) : null },
         ]}
       />
+      )}
       <FormDrawer
         title={editing ? '编辑插件' : '启用插件'}
         open={open}
