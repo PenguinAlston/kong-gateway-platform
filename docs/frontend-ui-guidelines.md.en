@@ -1,0 +1,237 @@
+# Console UI, Copy, and Motion Guidelines
+
+This document is the full ruleset for later console UI changes. Coding agents read section 7 of `agents.md` first, then follow this file. The goal is a console that gateway operators and admins can understand at a glance, with clean, smooth, restrained visual polish on the existing React 18 + JSX + Ant Design 5 stack.
+
+These rules do not change backend APIs, deployment approvals, production safeguards, or RBAC.
+
+## 1. Name the primary task before changing a page
+
+Before editing a page, write the operator's primary task in one sentence, for example:
+
+- `/services`: find a service and open its detail, or create a service when writable
+- `/services/:id`: inspect that service's routes, plugins, and policies, then save or debug in the current environment
+- `/versions`: validate, publish, approve, roll back, or inspect drift
+
+The primary task must sit above the fold. Secondary notes, advanced entry points, and raw JSON come after it.
+
+## 2. Reuse existing shared components
+
+Reuse these components. Do not rebuild the same UI on each page:
+
+| Component | Use |
+|-----------|-----|
+| `PageHeader` | Page title, one-line description, primary action |
+| `EmptyState` | True empty and filtered-empty; filtered-empty offers reset |
+| `LoadError` | Load failure and retry; do not show partial data |
+| `DangerConfirm` | Destructive actions; `prod` requires typing the resource name |
+| `TableRowActions` | Row actions, with danger actions separated |
+| `EllipsisText` | Long text with ellipsis and tooltip; use `code` for paths, hosts, and IDs |
+
+After a unified status tag and an Asia/Shanghai time formatter land, pages must use them instead of local `formatTime` helpers or raw enum values.
+
+Keep using `FormModal`, `FormDrawer`, `FormGrid`, `CopyButton`, and `ListSearch`. All requests still go through `frontend/src/api/client.js`.
+
+## 3. Visual layout and typography
+
+Direction: clear hierarchy, restrained whitespace, low card nesting, quiet surfaces. The feel should follow Apple website typography and rhythm. No decorative animation, gradients, or glassmorphism.
+
+### 3.1 Hierarchy
+
+- One main title per page, via `PageHeader`
+- Title, description, and primary action descend in visual weight
+- Body and secondary text keep readable contrast; muted text uses the existing muted color
+- Numeric columns use tabular figures (`tabular-nums`)
+
+### 3.2 Whitespace and surfaces
+
+- Organize sections with whitespace and hairline dividers, not deeply nested white `Card`s
+- Page background, content surface, and one nested block: at most two surface layers
+- Borders stay light and thin; shadows belong on overlays (modals, drawers, dropdowns), not ordinary content cards
+- Do not add color blocks, illustrations, or background texture for decoration
+
+### 3.3 Type and monospace
+
+- UI copy uses the existing Ant Design font stack
+- Paths, hosts, identifiers other than ports, UUIDs, Kong IDs, Request IDs, curl, YAML, and JSON use monospace
+- Long values use `EllipsisText`; the full value goes in a tooltip or a copyable code block
+- Do not truncate so far that the resource is unrecognizable; wrap when needed, but the page itself must not gain unintended horizontal overflow
+
+### 3.4 Spacing
+
+- Keep a stable rhythm under the title, under the toolbar, and above the table
+- Primary actions, search, and filters share one toolbar alignment
+- Keep the existing minimum hit target; do not shrink actions into unclickable text for density
+
+## 4. Status tags
+
+Operators must be able to read status. Do not render internal enum values as the label.
+
+| Internal value | Operator-facing Chinese |
+|----------------|-------------------------|
+| `active` | 启用 |
+| `inactive` / `disabled` | 停用 |
+| `firing` | 告警中 |
+| `resolved` | 已恢复 |
+| `pending` | 待处理 |
+| `running` | 进行中 |
+| `succeeded` / `published` | 成功 / 已发布 |
+| `failed` | 失败 |
+| `approved` | 已批准 |
+| `rejected` | 已拒绝 |
+
+Rules:
+
+- The same meaning keeps the same color across the console: success/enabled green, failure/firing red, in progress blue, attention gold, neutral default
+- The `prod` environment tag stays prominent; do not restyle it as ordinary blue or gray
+- System-managed, read-only, and draft badges stay separate from the main status
+- After the unified status tag lands, lists, detail pages, the workbench, and the release center all use the same mapping
+
+Table and field names such as `usage_stats` appear only in code, logs, or collapsed raw JSON, never as column titles or empty-state copy.
+
+## 5. Time formatting
+
+The backend stores and transmits UTC. The console displays **Asia/Shanghai** with a timezone label.
+
+- Display format: `YYYY-MM-DD HH:mm:ss CST` (or an equivalent `UTC+8` label)
+- Missing values show `-`; business empties such as a credential that never expires keep their Chinese copy and do not invent a timestamp
+- Do not only strip formatting with `replace('T', ' ').replace('Z', '')`; that shows UTC as if it had no timezone
+- After the shared formatter lands, audit, alerts, request logs, credentials, release records, and the workbench all use it
+- Time columns keep `timestamp-cell` and tabular figures
+
+## 6. Motion and micro-interactions
+
+Motion only confirms that an action was received and clarifies spatial change (opening a drawer, switching a tab). Duration is **150–220ms**, easing is **ease-out**.
+
+Allowed:
+
+- A slight background or opacity change on button press
+- A very light table-row hover fill
+- Short drawer, modal, and tab transitions
+- The existing `:focus-visible` ring
+
+Not allowed:
+
+- Decorative looping animation, parallax, bounce, or flash
+- Gradient backgrounds, glassmorphism, or large blurs
+- Animation that delays the primary task, or a loading state that looks like success
+
+Under `prefers-reduced-motion: reduce`, transition and animation durations drop to near zero and scrolling becomes instant. Keep the existing reduced-motion rules in `console.css`; new transitions must not bypass them.
+
+Hover must not be the only way to reach a critical action. Touch and keyboard must reach it too.
+
+## 7. Copy and safety
+
+- Operator-facing labels, buttons, empty states, and errors use clear Chinese
+- Keep product names such as Kong and MCP, and the environment names `dev` / `staging` / `prod`
+- Never remove or weaken: the `prod` warning, the save-versus-publish distinction, approval flows, read-only RBAC hints, the no-tenant read-only notice, or the note that credentials take effect immediately
+- Destructive actions still go through `DangerConfirm`; `prod` delete and rollback still require typing the resource name
+- Read-only accounts (`tenant_user`, and `platform_admin` with no tenant selected) cannot submit writes, or the submit is rejected explicitly
+- Secrets are shown once; the UI, docs, and assistant memory never echo a full secret
+
+## 8. UX and reliability
+
+### 8.1 URL state
+
+- List filters (search text, status, in-environment filters) persist in URL query parameters and survive refresh
+- Detail tabs use `?tab=` deep links; opening the link must land on that tab. `/mcp/:id?tab=client` is the existing precedent
+- Release-center anchors `#sync`, `#deck`, and `#drift` must keep working
+- Tab switches update the query with `replace` so each click does not stack history
+
+### 8.2 Honest states
+
+Every data page must distinguish:
+
+1. Loading
+2. True empty
+3. Filtered empty
+4. Load error
+5. Read-only
+6. `prod`
+
+On load failure, show `LoadError` and retry. Do not display counts as `0`, and do not fall through to the empty state. Do not flash an empty table before data arrives.
+
+### 8.3 Chinese IME
+
+Search fields and confirm inputs must be IME-safe. `Enter` submits or searches only when composition is not active. During composition (`isComposing` or `keyCode === 229`), ignore Enter so an intermediate pinyin string is not treated as a query or confirmation.
+
+### 8.4 Copyable content
+
+curl, gateway URLs, client config, OpenAPI, YAML, and JSON use a copyable code block or the existing `CopyButton`. Copy success gets brief feedback. Code blocks may wrap so they do not break the layout.
+
+### 8.5 Approvals and debug
+
+- Approval, publish, and debug results use structured cards: outcome, key fields, next step
+- Raw JSON stays collapsed until requested
+- Debug results still show status code, latency, matched route, and `X-Request-ID`
+- Failure reasons sit on the card, not only inside collapsed JSON
+
+## 9. Benchmark pages
+
+Later page work must stay consistent with two existing Ant Design pages:
+
+- **Benchmark list page**: `/services`. It already has `PageHeader`, a toolbar, search, loading, true empty, filtered empty, `LoadError`, row actions, and a read-only view link
+- **Benchmark detail page**: `/mcp/:id`. It already has a detail title, `?tab=` deep links, capability-gated tabs, and copyable client config
+
+After `/services/:id` gains `?tab=` deep links, it should match the benchmark detail page tab behavior. New pages align to these two benchmarks before introducing local differences.
+
+## 10. Out of scope
+
+- Do not change the React / Ant Design major version or add another UI framework
+- Do not change backend APIs, approval rules, production safeguards, or RBAC
+- Do not hide publish, rollback, import/export, approval, or read-only hints for visual effect
+- A docs-only guidelines PR does not edit `frontend/` or `backend/`
+
+## 11. Mandatory UI PR self-review and verification checklist
+
+Every PR that changes console UI must complete this checklist and put the result in the PR description.
+
+### 11.1 Above the fold and layout
+
+- [ ] The primary task is visible above the fold
+- [ ] No clipping and no unintended horizontal overflow
+- [ ] Long URLs, service names, missing fields, and large tables remain readable and operable
+
+### 11.2 States
+
+Check each state: loading / empty / filtered-empty / error / read-only / `prod`.
+
+- [ ] Failure is not shown as empty, and counts are not a fake `0`
+- [ ] Read-only accounts cannot submit writes
+- [ ] `prod` warnings, approval, and name confirmation are still present
+
+### 11.3 Real browser end-to-end
+
+- [ ] Filters survive refresh
+- [ ] Detail deep links open the correct `?tab=`
+- [ ] `#sync`, `#deck`, `#drift`, import/export, approvals, and rollbacks still work
+- [ ] The browser console has zero errors
+
+### 11.4 Before/after inventory
+
+Before editing a page, list every link, action, and deep link, for example `#sync`, `#deck`, `#drift`, import/export, approvals, and rollbacks. After the change, confirm none were dropped.
+
+### 11.5 Edge cases and mobile widths
+
+- [ ] Use realistic extreme data: very long gateway URLs and service names, missing fields, large tables
+- [ ] Capture before/after screenshots at 390 / 768 / 1280 / 1440px
+- [ ] Closing a drawer returns focus to the control that opened it
+- [ ] Mobile inputs do not auto-zoom because the font size is too small
+- [ ] Critical actions are not hover-only
+
+### 11.6 Verdict
+
+Put exactly one verdict in the PR:
+
+- `PASS`: checklist items were verified and passed
+- `REVISE`: issues must be fixed first
+- `ESCALATE`: product semantics, safety, or risk that this PR cannot verify
+
+Unverified items must be listed explicitly. They do not count as passed.
+
+### 11.7 Optional: `impeccable detect`
+
+PRs may trial `impeccable detect` as a report-only step. It does not gate CI until the false-positive rate is verified.
+
+## 12. Chinese version
+
+The Chinese source is `docs/frontend-ui-guidelines.md`.
