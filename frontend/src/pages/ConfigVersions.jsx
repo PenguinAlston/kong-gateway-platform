@@ -18,7 +18,7 @@ import { ENVIRONMENTS, formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
 import { isLoadFailedEmpty } from '../utils/listState'
 
-const { Paragraph, Text } = Typography
+const { Paragraph } = Typography
 
 const HASH_TABS = {
   sync: 'sync',
@@ -538,9 +538,6 @@ export default function ConfigVersionsPage() {
           ) : (
             <Tag>审批未开启</Tag>
           )}
-          {approvalRequired ? (
-            <Text type="secondary">审批状态：{latestApproval?.status === 'approved' ? '已批准' : latestApproval?.status === 'rejected' ? '已拒绝' : latestApproval?.status === 'pending' ? '待处理' : '未提交'}</Text>
-          ) : null}
         </div>
         <div className="release-status-actions">
           {approvalRequired && canWrite ? <Button loading={busy} onClick={onRequestApproval}>提交审批</Button> : null}
@@ -584,11 +581,13 @@ export default function ConfigVersionsPage() {
                   <Button loading={previewing === 'validate'} onClick={() => onValidate()}>校验</Button>
                 </Space>
                 {hideSnapshots ? null : (
+                <div className="table-scroll">
                 <Table
                   rowKey="id"
                   loading={loading}
                   dataSource={list}
                   size="middle"
+                  scroll={{ x: 1080 }}
                   locale={{ emptyText: <EmptyState description="还没有版本快照" /> }}
                   columns={[
                     { title: '版本', dataIndex: 'version_number', width: 80, className: 'tabular-nums' },
@@ -606,15 +605,18 @@ export default function ConfigVersionsPage() {
                     ) },
                   ]}
                 />
+                </div>
                 )}
                 <Typography.Title level={5} style={{ marginTop: 24 }}>成功 Deployment</Typography.Title>
                 <Paragraph type="secondary">回滚只能指向成功 Deployment 记录的修订。prod 回滚需要输入修订名确认。</Paragraph>
                 {hideJobs ? null : (
+                <div className="table-scroll">
                 <Table
                   rowKey="id"
                   loading={loading}
                   dataSource={succeededJobs}
                   size="middle"
+                  scroll={{ x: 860 }}
                   locale={{ emptyText: <EmptyState description="还没有成功的 Deployment" /> }}
                   columns={[
                     { title: '动作', dataIndex: 'action', width: 120, render: actionLabel },
@@ -627,15 +629,18 @@ export default function ConfigVersionsPage() {
                     ) },
                   ]}
                 />
+                </div>
                 )}
                 <Typography.Title level={5} style={{ marginTop: 24 }}>Deployment 任务</Typography.Title>
                 <Paragraph type="secondary">发布、环境提升和回滚会生成带状态、日志和失败原因的任务。失败任务可重试。</Paragraph>
                 {hideJobs ? null : (
+                <div className="table-scroll">
                 <Table
                   rowKey="id"
                   loading={loading}
                   dataSource={jobs}
                   size="middle"
+                  scroll={{ x: 960 }}
                   locale={{ emptyText: <EmptyState description="还没有 Deployment 任务" /> }}
                   columns={[
                     { title: '动作', dataIndex: 'action', width: 120, render: actionLabel },
@@ -658,6 +663,7 @@ export default function ConfigVersionsPage() {
                     ) },
                   ]}
                 />
+                </div>
                 )}
               </div>
             ),
@@ -680,9 +686,11 @@ export default function ConfigVersionsPage() {
                       style={{ marginBottom: 12 }}
                       message={drift.in_sync ? `修订 ${drift.revision_id || '当前期望配置'} 与已生效配置一致` : `发现漂移：缺失 ${drift.missing?.length || 0}，多余 ${drift.extra?.length || 0}，字段差异 ${drift.mismatched?.length || 0}，未标记外来对象 ${drift.foreign?.length || 0}`}
                     />
+                    <div className="table-scroll">
                     <Table
                       size="small"
                       pagination={false}
+                      scroll={{ x: 900 }}
                       rowKey={(row, index) => `${row.status}-${row.kind}-${row.kong_id || row.id}-${row.field}-${index}`}
                       dataSource={[...(drift.missing || []), ...(drift.extra || []), ...(drift.mismatched || []), ...(drift.foreign || [])]}
                       locale={{ emptyText: <EmptyState description="没有漂移项" /> }}
@@ -695,6 +703,7 @@ export default function ConfigVersionsPage() {
                         { title: '说明', dataIndex: 'message', render: (value) => <EllipsisText value={value} maxWidth={280} /> },
                       ]}
                     />
+                    </div>
                   </div>
                 ) : (
                   <EmptyState description="尚未检测漂移。点击「检测漂移」查看默认集群与最近成功修订的差异。" />
