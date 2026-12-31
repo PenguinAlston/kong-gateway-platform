@@ -133,7 +133,7 @@ export default function AssistantDrawer({ open, onClose }) {
       onClose={onClose}
       width={440}
       destroyOnClose={false}
-      className="assistant-drawer"
+      className="console-drawer assistant-drawer"
     >
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Text type="secondary">

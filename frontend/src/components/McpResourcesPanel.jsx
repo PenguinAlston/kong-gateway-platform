@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Form, Input, Switch, Table, message } from 'antd'
+import { Button, Form, Input, Table, message } from 'antd'
 import FormDrawer from './FormDrawer'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, mcp } from '../api/client'
@@ -10,6 +10,7 @@ import LoadError from './LoadError'
 import EllipsisText from './EllipsisText'
 import TableRowActions from './TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
+import MotionSwitch from './MotionSwitch'
 
 export default function McpResourcesPanel({ server, canWrite }) {
   const [rows, setRows] = useState([])
@@ -103,7 +104,7 @@ export default function McpResourcesPanel({ server, canWrite }) {
             dataIndex: 'enabled',
             width: 80,
             render: (value, row) => (
-              <Switch
+              <MotionSwitch
                 checked={value}
                 disabled={!canWrite}
                 onChange={async (checked) => {
@@ -156,7 +157,7 @@ export default function McpResourcesPanel({ server, canWrite }) {
           <Form.Item name="content" label="内容" rules={[{ required: true, message: '请输入内容' }]}>
             <Input.TextArea rows={10} />
           </Form.Item>
-          <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="enabled" label="启用" valuePropName="checked"><MotionSwitch /></Form.Item>
         </Form>
       </FormDrawer>
       <DangerConfirm

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd'
 import FormDrawer from '../components/FormDrawer'
 import FormModal from '../components/FormModal'
 import { configVersions, currentUser, deployments as deploymentApi, environments, errorMessage, releaseApprovals, releasePolicy, services as serviceApi } from '../api/client'
@@ -17,6 +17,7 @@ import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { ENVIRONMENTS, formatTime } from '../utils/format'
 import { confirmDiscard } from '../utils/unsaved'
 import { isLoadFailedEmpty } from '../utils/listState'
+import MotionSwitch from '../components/MotionSwitch'
 
 const { Paragraph } = Typography
 
@@ -523,8 +524,8 @@ export default function ConfigVersionsPage() {
           message={approvalRequired ? 'prod Deploy 已开启审批：编辑人提交后，须由另一位管理员批准才能 Deploy。' : 'prod Deploy 审批当前关闭。开启后，Deploy 需要与编辑人不同的审批人。'}
           action={canWrite ? (
             <Space>
-              <Switch checked={Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, false)} checkedChildren="租户审批开" unCheckedChildren="租户审批关" />
-              {role === 'platform_admin' ? <Switch checked={policy?.source === 'platform' && Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, true)} checkedChildren="平台默认开" unCheckedChildren="平台默认关" /> : null}
+              <MotionSwitch checked={Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, false)} checkedChildren="租户审批开" unCheckedChildren="租户审批关" />
+              {role === 'platform_admin' ? <MotionSwitch checked={policy?.source === 'platform' && Boolean(policy?.require_prod_approval)} loading={busy} onChange={(checked) => onTogglePolicy(checked, true)} checkedChildren="平台默认开" unCheckedChildren="平台默认关" /> : null}
             </Space>
           ) : null}
         />
@@ -732,14 +733,14 @@ export default function ConfigVersionsPage() {
                       {(fields, { add, remove }) => (
                         <div>
                           {fields.map((field) => (
-                            <Space key={field.key} align="baseline">
+                            <div key={field.key} className="form-list-row">
                               <Form.Item name={[field.name, 'service']} label="服务">
                                 <Select style={{ width: 180 }} options={svcList.map((item) => ({ value: item.name, label: item.name }))} />
                               </Form.Item>
                               <Form.Item name={[field.name, 'host']} label="目标 Host"><Input placeholder="prod.internal" /></Form.Item>
                               <Form.Item name={[field.name, 'port']} label="目标端口"><InputNumber min={1} max={65535} /></Form.Item>
-                              <Button type="link" onClick={() => remove(field.name)}>移除</Button>
-                            </Space>
+                              <Button type="link" className="form-list-row-remove" onClick={() => remove(field.name)}>移除</Button>
+                            </div>
                           ))}
                           <Button onClick={() => add({ service: svcList[0]?.name })} style={{ marginRight: 8 }}>添加上游覆盖</Button>
                         </div>

@@ -11,6 +11,7 @@ import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import EllipsisText from '../components/EllipsisText'
 import StatusTag from '../components/StatusTag'
+import NumberFlow from '@number-flow/react'
 import { formatTime } from '../utils/format'
 
 const EMPTY_DASHBOARD = {
@@ -321,7 +322,7 @@ export default function Dashboard() {
               <>
                 <span className="resource-strip-label">{item.title}</span>
                 {loading && !hasData ? <Skeleton.Button active size="small" /> : (
-                  <span className="resource-strip-value tabular-nums">{value}</span>
+                  <span className="resource-strip-value tabular-nums">{typeof value === 'number' ? <NumberFlow value={value} /> : value}</span>
                 )}
               </>
             )

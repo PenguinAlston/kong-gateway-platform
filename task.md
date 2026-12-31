@@ -5,6 +5,16 @@
 
 ---
 
+## UI motion & form layout optimization (2026-12-31)
+
+- [x] Shared MotionSwitch replacing default Switch site-wide (spring-like 180ms ease-out, reduced-motion safe)
+- [x] FormModal/FormDrawer + native Modal/Drawer motion alignment, width tiers, scroll fade hints
+- [x] FormGrid adaptive columns, full-span fields, form sections, switch rows, multi-row table-input card rows
+- [x] Motion tokens unified; Dashboard numbers via NumberFlow if compatible
+- [x] Verify `npm run build` (passed 2026-12-31) and preview smoke test (HTTP 200); patch produced for review (no push)
+
+---
+
 ## Console UI & UX optimization (6-PR track)
 
 Keep React 18 + JSX + Ant Design 5. Do not change backend APIs, deployment approvals, production safeguards, or RBAC. Full rules: `docs/frontend-ui-guidelines.md`.

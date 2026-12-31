@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Form, Input, InputNumber, Select, Switch, Table, Tag, message } from 'antd'
+import { Button, Form, Input, InputNumber, Select, Table, Tag, message } from 'antd'
 import FormDrawer from './FormDrawer'
 import FormGrid from './FormGrid'
 import { PlusOutlined } from '@ant-design/icons'
@@ -13,6 +13,7 @@ import TableRowActions from './TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { parseList } from '../utils/format'
 import { METHOD_OPTIONS, parseJSONField } from '../utils/mcp'
+import MotionSwitch from './MotionSwitch'
 
 export default function McpToolsPanel({ server, canWrite, services: svcList, routes: routeList }) {
   const aggregated = Boolean(server?.aggregated || (server?.upstreams || []).length > 1)
@@ -136,7 +137,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
             dataIndex: 'enabled',
             width: 80,
             render: (value, row) => (
-              <Switch
+              <MotionSwitch
                 checked={value}
                 disabled={!canWrite}
                 onChange={async (checked) => {
@@ -180,7 +181,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
         onClose={() => { setOpen(false); setEditing(null) }}
         onSubmit={() => form.submit()}
         confirmLoading={saving}
-        width={640}
+        size="wide"
       >
         <Form form={form} layout="vertical" onFinish={onSave}>
           <FormGrid>
@@ -257,7 +258,7 @@ export default function McpToolsPanel({ server, canWrite, services: svcList, rou
           </Form.Item>
           <FormGrid>
             <Form.Item name="timeout_ms" label="超时 (ms)"><InputNumber min={1000} max={120000} style={{ width: '100%' }} /></Form.Item>
-            <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked"><MotionSwitch /></Form.Item>
           </FormGrid>
         </Form>
       </FormDrawer>

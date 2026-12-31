@@ -278,7 +278,7 @@ export default function Layout() {
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       {narrow ? (
         <Drawer
-          className="nav-drawer"
+          className="console-drawer nav-drawer"
           placement="left"
           width={232}
           open={navOpen}
