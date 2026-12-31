@@ -112,7 +112,7 @@ export default function CommandPalette({ open, items, onClose, onSelect }) {
 
   return (
     <Modal
-      className="command-palette"
+      className="console-modal command-palette"
       title="快速跳转"
       open={open}
       onCancel={onClose}

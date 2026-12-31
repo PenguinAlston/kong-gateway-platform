@@ -8,7 +8,6 @@ import {
   Input,
   InputNumber,
   Select,
-  Switch,
   Table,
   Tabs,
   Tag,
@@ -28,6 +27,7 @@ import TableRowActions from '../components/TableRowActions'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import useDetailTab from '../hooks/useDetailTab'
 import { deleteHint, saveHint } from '../utils/lifecycle'
+import MotionSwitch from '../components/MotionSwitch'
 
 function healthColor(status) {
   if (status === 'healthy') return 'green'
@@ -249,7 +249,7 @@ export default function UpstreamDetailPage() {
                   message={health?.observed ? '健康状态已读取' : (health?.reason || '健康状态尚未观测')}
                 />
                 <Form form={healthForm} layout="vertical" onFinish={(values) => saveSection(() => gatewayUpstreams.updateHealthCheck(id, values), liveSync === false ? '已保存健康检查草稿' : '健康检查已保存')}>
-                  <Form.Item name="active_enabled" label="主动健康检查" valuePropName="checked"><Switch /></Form.Item>
+                  <Form.Item name="active_enabled" label="主动健康检查" valuePropName="checked"><MotionSwitch /></Form.Item>
                   <Form.Item name="active_type" label="协议"><Select options={['http', 'https', 'tcp'].map((value) => ({ value }))} /></Form.Item>
                   <Form.Item name="active_http_path" label="路径"><Input /></Form.Item>
                   <Form.Item name="healthy_interval" label="健康节点检查间隔"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
@@ -257,7 +257,7 @@ export default function UpstreamDetailPage() {
                   <Form.Item name="active_timeout" label="检查超时"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                   <Form.Item name="healthy_successes" label="恢复所需成功次数"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                   <Form.Item name="unhealthy_http_failures" label="HTTP 失败阈值"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-                  <Form.Item name="passive_enabled" label="被动健康检查" valuePropName="checked"><Switch /></Form.Item>
+                  <Form.Item name="passive_enabled" label="被动健康检查" valuePropName="checked"><MotionSwitch /></Form.Item>
                   {canWrite ? <Button type="primary" htmlType="submit" loading={saving}>保存</Button> : null}
                 </Form>
               </>
@@ -307,7 +307,7 @@ export default function UpstreamDetailPage() {
           </FormGrid>
           <FormGrid>
             <Form.Item name="weight" label="权重"><InputNumber min={1} max={65535} style={{ width: '100%' }} /></Form.Item>
-            <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked"><MotionSwitch /></Form.Item>
           </FormGrid>
         </Form>
       </FormModal>

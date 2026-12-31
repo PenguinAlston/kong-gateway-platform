@@ -11,7 +11,6 @@ import {
   Radio,
   Select,
   Skeleton,
-  Switch,
   Table,
   Tabs,
   Tag,
@@ -29,6 +28,7 @@ import DebugPanel from '../components/DebugPanel'
 import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
+import MotionSwitch from '../components/MotionSwitch'
 import EffectivePoliciesPanel from '../components/EffectivePoliciesPanel'
 import ServiceUpstreamPanel from '../components/ServiceUpstreamPanel'
 import EllipsisText from '../components/EllipsisText'
@@ -332,7 +332,7 @@ export default function ServiceDetailPage() {
                         <Form.Item name="name" label="路由名称" rules={[{ required: true, message: '请输入路由名称' }]}><Input /></Form.Item>
                         <Form.Item name="paths" label="路径" rules={[{ required: true, message: '请输入路径' }]}><Input placeholder="/api/demo" /></Form.Item>
                         <Form.Item name="methods" label="方法"><Select mode="multiple" placeholder="方法" options={methods.map((item) => ({ value: item, label: item }))} /></Form.Item>
-                        <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+                        <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><MotionSwitch /></Form.Item>
                         <Button type="primary" htmlType="submit" loading={savingRoute}>添加路由</Button>
                       </Form>
                     )}
@@ -368,7 +368,7 @@ export default function ServiceDetailPage() {
                           dataIndex: 'enabled',
                           width: 80,
                           render: (value, row) => (
-                            <Switch
+                            <MotionSwitch
                               checked={value}
                               disabled={!canWrite}
                               onChange={(checked) => onTogglePlugin(row, checked)}
@@ -460,7 +460,7 @@ export default function ServiceDetailPage() {
             <Form.Item name="methods" label="方法">
               <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
             </Form.Item>
-            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><MotionSwitch /></Form.Item>
           </FormGrid>
         </Form>
       </FormModal>

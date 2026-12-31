@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Form, Input, Select, Switch, Table, Tag, message } from 'antd'
+import { Button, Form, Input, Select, Table, Tag, message } from 'antd'
 import FormGrid from '../components/FormGrid'
 import FormModal from '../components/FormModal'
 import { EditOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons'
@@ -24,6 +24,7 @@ import { matchesQuery } from '../utils/search'
 import { confirmDiscard } from '../utils/unsaved'
 import { deleteHint, saveHint } from '../utils/lifecycle'
 import { isLoadFailedEmpty } from '../utils/listState'
+import MotionSwitch from '../components/MotionSwitch'
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -224,7 +225,7 @@ export default function RoutesPage() {
             <Form.Item name="methods" label="方法">
               <Select mode="multiple" options={methods.map((method) => ({ value: method, label: method }))} />
             </Form.Item>
-            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="strip_path" label="strip_path" valuePropName="checked"><MotionSwitch /></Form.Item>
           </FormGrid>
         </Form>
       </FormModal>

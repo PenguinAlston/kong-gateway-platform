@@ -1,6 +1,7 @@
-import { Form, Input, InputNumber, Select, Switch } from 'antd'
+import { Form, Input, InputNumber, Select } from 'antd'
 import FormGrid from './FormGrid'
 import { linesOf, parseObject } from '../utils/format'
+import MotionSwitch from './MotionSwitch'
 
 export const PLUGIN_OPTIONS = [
   { value: 'rate-limiting', label: 'rate-limiting 限流' },
@@ -140,7 +141,7 @@ function StructuredFields({ pluginName }) {
     return (
       <FormGrid>
         <Form.Item name="key_names" label="密钥头，逗号分隔"><Input /></Form.Item>
-        <Form.Item name="hide_credentials" label="隐藏凭证" valuePropName="checked"><Switch /></Form.Item>
+        <Form.Item name="hide_credentials" label="隐藏凭证" valuePropName="checked"><MotionSwitch /></Form.Item>
       </FormGrid>
     )
   }
@@ -149,7 +150,7 @@ function StructuredFields({ pluginName }) {
       <>
         <FormGrid>
           <Form.Item name="key_claim_name" label="Key Claim"><Input /></Form.Item>
-          <Form.Item name="secret_is_base64" label="Secret 为 Base64" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="secret_is_base64" label="Secret 为 Base64" valuePropName="checked"><MotionSwitch /></Form.Item>
         </FormGrid>
         <Form.Item name="claims_to_verify" label="校验声明">
           <Select mode="multiple" options={['exp', 'nbf'].map((item) => ({ value: item, label: item }))} />
@@ -166,7 +167,7 @@ function StructuredFields({ pluginName }) {
         </Form.Item>
         <Form.Item name="cors_headers" label="Headers，每行一个"><Input.TextArea rows={3} /></Form.Item>
         <FormGrid>
-          <Form.Item name="credentials" label="允许凭证" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="credentials" label="允许凭证" valuePropName="checked"><MotionSwitch /></Form.Item>
           <Form.Item name="max_age" label="Max Age"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
         </FormGrid>
       </>
@@ -204,8 +205,8 @@ export default function PluginFields() {
         </Form.Item>
       </FormGrid>
       <FormGrid>
-        <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
-        <Form.Item name="advanced" label="高级 JSON 模式" valuePropName="checked"><Switch /></Form.Item>
+        <Form.Item name="enabled" label="启用" valuePropName="checked"><MotionSwitch /></Form.Item>
+        <Form.Item name="advanced" label="高级 JSON 模式" valuePropName="checked"><MotionSwitch /></Form.Item>
       </FormGrid>
       {advanced ? (
         <Form.Item name="config_text" label="配置 JSON" validateTrigger="onBlur" rules={[{ validator: validateJSON }]}>

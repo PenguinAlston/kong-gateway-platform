@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Select, Space, Steps, Switch, Typography, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Select, Space, Steps, Typography, message } from 'antd'
 import { apis, credentials, errorMessage, routes, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
 import PageHeader from '../components/PageHeader'
 import CopyButton from '../components/CopyButton'
 import { saveHint } from '../utils/lifecycle'
+import MotionSwitch from '../components/MotionSwitch'
 
 const { Paragraph, Text } = Typography
 
@@ -162,7 +163,7 @@ export default function GuidePage() {
           <Form.Item name="methods" label="方法">
             <Select mode="multiple" options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((item) => ({ value: item, label: item }))} />
           </Form.Item>
-          <Form.Item name="strip_path" label="去掉路径前缀" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="strip_path" label="去掉路径前缀" valuePropName="checked"><MotionSwitch /></Form.Item>
         </div>
         <div style={{ display: step === 3 ? 'block' : 'none' }}>
           <Form.Item name="auth" label="认证" rules={[{ required: true, message: '请选择认证方式' }]}>

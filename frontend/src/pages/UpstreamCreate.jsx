@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Alert, Button, Form, Input, InputNumber, Select, Space, Steps, Switch, Table, Typography, message } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Select, Space, Steps, Table, Typography, message } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { errorMessage, gatewayUpstreams, services } from '../api/client'
 import { useConsole } from '../context/ConsoleContext'
@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader'
 import LoadError from '../components/LoadError'
 import { useConsoleLoad } from '../hooks/useConsoleLoad'
 import { saveHint } from '../utils/lifecycle'
+import MotionSwitch from '../components/MotionSwitch'
 
 const { Paragraph, Text } = Typography
 
@@ -182,6 +183,7 @@ export default function UpstreamCreatePage() {
             {(fields, { add, remove }) => (
               <>
                 <Table
+                  className="form-list-table"
                   rowKey="key"
                   pagination={false}
                   dataSource={fields}
@@ -200,7 +202,7 @@ export default function UpstreamCreatePage() {
                       ),
                     },
                     { title: '权重', width: 120, render: (_, field) => <Form.Item name={[field.name, 'weight']} style={{ margin: 0 }} rules={[{ required: true }]}><InputNumber min={1} max={65535} /></Form.Item> },
-                    { title: '启用', width: 80, render: (_, field) => <Form.Item name={[field.name, 'enabled']} valuePropName="checked" style={{ margin: 0 }}><Switch /></Form.Item> },
+                    { title: '启用', width: 80, render: (_, field) => <Form.Item name={[field.name, 'enabled']} valuePropName="checked" style={{ margin: 0 }}><MotionSwitch /></Form.Item> },
                     { title: '操作', width: 80, render: (_, field) => <Button type="link" danger onClick={() => remove(field.name)}>删除</Button> },
                   ]}
                 />
@@ -210,7 +212,7 @@ export default function UpstreamCreatePage() {
           </Form.List>
         </div>
         <div style={{ display: step === 2 ? 'block' : 'none' }}>
-          <Form.Item name="active_enabled" label="开启主动健康检查" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="active_enabled" label="开启主动健康检查" valuePropName="checked"><MotionSwitch /></Form.Item>
           <Form.Item name="active_type" label="检查协议"><Select options={['http', 'https', 'tcp'].map((value) => ({ value }))} /></Form.Item>
           <Form.Item name="active_http_path" label="检查路径"><Input /></Form.Item>
           <Form.Item name="healthy_interval" label="检查间隔（秒）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>

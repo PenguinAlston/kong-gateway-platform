@@ -9,7 +9,8 @@ export default function FormDrawer({
   confirmLoading,
   okText = '保存',
   cancelText = '取消',
-  width = 560,
+  size = 'default',
+  width,
   footer,
   extraFooter,
   children,
@@ -21,11 +22,11 @@ export default function FormDrawer({
 }) {
   return (
     <Drawer
-      className={['form-drawer', className].filter(Boolean).join(' ')}
+      className={['form-drawer', `form-drawer--${size}`, className].filter(Boolean).join(' ')}
       title={title}
       open={open}
       onClose={onClose}
-      width={width}
+      width={width ?? ({ default: 560, wide: 720, table: 880 }[size] ?? 560)}
       destroyOnClose={destroyOnClose}
       maskClosable={maskClosable && !confirmLoading}
       afterOpenChange={(next) => {

@@ -23,6 +23,8 @@ export default function DangerConfirm({
 
   return (
     <Modal
+      className="console-modal danger-confirm"
+      centered
       open={open}
       title={title}
       okText={okText || '确认'}

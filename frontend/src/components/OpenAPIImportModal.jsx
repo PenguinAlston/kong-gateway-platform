@@ -118,7 +118,7 @@ export default function OpenAPIImportModal({ open, services, onClose, onImported
       title="导入 OpenAPI / Swagger 路由"
       open={open}
       onClose={close}
-      width={820}
+      size="table"
       autoFocus={step === 'input'}
       footer={step === 'input' ? [
         <Button key="cancel" onClick={() => confirmDiscard(form, onClose)}>取消</Button>,

@@ -1,18 +1,23 @@
 import { Modal } from 'antd'
 import { focusFirstField } from '../utils/focusFields'
 
+const SIZE_WIDTHS = { default: 640, wide: 880, table: 960 }
+
 export default function FormModal({
   afterOpenChange,
   autoFocus = true,
   className,
   centered = true,
+  size = 'default',
+  width,
   styles,
   ...props
 }) {
   return (
     <Modal
       centered={centered}
-      className={['form-modal', className].filter(Boolean).join(' ')}
+      width={width ?? SIZE_WIDTHS[size] ?? SIZE_WIDTHS.default}
+      className={['form-modal', `form-modal--${size}`, className].filter(Boolean).join(' ')}
       styles={{
         ...styles,
         body: {
